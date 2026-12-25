@@ -99,6 +99,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   not exist. It now follows Translate Snap in Godot's Configure Snap dialog
 - Shape draw ignored the grid size picked in the toolbar unless it was changed mid-draw
 - Cutting through a hard edge made both parts of it soft
+- Inserting a shape or importing a mesh could delete the node from the scene when the
+  editor cleared its undo history, and leaked it when the insert was undone for good
 - **Rip along edges opens the selected edges**. It used to leave them joined and tear the
   faces around them instead, or do nothing when no other faces were attached
 - **Staircase underside** faced inwards, so it was invisible from below. Existing

@@ -266,7 +266,7 @@ func insert_shape(
 	ur.add_do_method(parent, "add_child", node, true)
 	ur.add_do_method(node, "set_owner", scene_root)
 	ur.add_undo_method(parent, "remove_child", node)
-	ur.add_undo_reference(node)
+	ur.add_do_reference(node)
 	ur.commit_action()
 
 	var es: EditorSelection = EditorInterface.get_selection()
@@ -382,7 +382,7 @@ func _on_import_mesh_pressed() -> void:
 	ur.add_do_method(parent, "add_child", node, true)
 	ur.add_do_method(node, "set_owner", scene_root)
 	ur.add_undo_method(parent, "remove_child", node)
-	ur.add_undo_reference(node)
+	ur.add_do_reference(node)
 	ur.commit_action()
 
 	var es: EditorSelection = EditorInterface.get_selection()
