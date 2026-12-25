@@ -13,6 +13,8 @@ const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _DELETE_SCRIPT := preload("res://addons/go_build/mesh/operations/delete_operation.gd")
 const _CLIP_SCRIPT := preload("res://addons/go_build/mesh/operations/clip_operation.gd")
+const _TRANSFORM_SCRIPT := preload(
+		"res://addons/go_build/mesh/operations/transform_operation.gd")
 
 
 ## Replace everything behind [param plane], which is in mesh space, with a reflection
@@ -60,7 +62,7 @@ static func append_reflection(
 		var face: GoBuildFace = mesh.faces[fi].clone()
 		for corner: int in face.vertex_indices.size():
 			face.vertex_indices[corner] = twins[face.vertex_indices[corner]]
-		_reflect_face(face, reflection)
+		TransformOperation.apply_to_face(face, reflection)
 		mesh.faces.append(face)
 	for i: int in mesh.hard_edge_pairs.size():
 		var pair: Vector2i = mesh.hard_edge_pairs[i]
@@ -85,11 +87,7 @@ static func make_copy(
 	var flip := Vector3.ONE
 	flip[normal.abs().max_axis_index()] = -1.0
 	var reflection := Transform3D(Basis.from_scale(flip), Vector3.ZERO)
-	for vi: int in mesh.vertices.size():
-		mesh.vertices[vi] = reflection * mesh.vertices[vi]
-	for face: GoBuildFace in mesh.faces:
-		_reflect_face(face, reflection)
-	mesh.rebuild_edges()
+	TransformOperation.apply(mesh, reflection)
 	return _reflection(world_plane) * transform * reflection
 
 
@@ -100,17 +98,3 @@ static func _reflection(plane: Plane) -> Transform3D:
 			Vector3.UP - 2.0 * normal.y * normal,
 			Vector3.BACK - 2.0 * normal.z * normal,
 			2.0 * plane.d * normal)
-
-
-## Turn the winding round and carry the texture axes over, so that every corner keeps
-## its UV.  The vertices are the caller's to move.
-static func _reflect_face(face: GoBuildFace, reflection: Transform3D) -> void:
-	face.vertex_indices.reverse()
-	face.uvs.reverse()
-	face.uv2s.reverse()
-	if face.uv_projection_mode == GoBuildFace.UvMode.AXES:
-		var axes: Basis = reflection.basis.inverse().transposed()
-		face.uv_axis_u = axes * face.uv_axis_u
-		face.uv_axis_v = axes * face.uv_axis_v
-		face.uv_offset -= Vector2(
-				face.uv_axis_u.dot(reflection.origin), face.uv_axis_v.dot(reflection.origin))

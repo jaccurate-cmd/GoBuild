@@ -1,0 +1,264 @@
+## GdUnit4 tests for [GoBuildObjectTools].
+##
+## What must hold for every tool: nothing moves in the world, and undo restores it all.
+@tool
+extends GdUnitTestSuite
+
+# Self-preloads — dependency order, per the self-preload rule.
+const _FACE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
+const _CUBE_SCRIPT          := preload(
+		"res://addons/go_build/mesh/generators/cube_generator.gd")
+const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
+const _TOOLS_SCRIPT         := preload("res://addons/go_build/core/go_build_object_tools.gd")
+
+
+## [UndoRedo] with the interface of [EditorUndoRedoManager], which tests cannot create.
+class FakeUndo:
+	extends RefCounted
+
+	const _NONE := "<none>"
+	var history := UndoRedo.new()
+
+	func create_action(title: String, mode: int = 0) -> void:
+		history.create_action(title, mode)
+
+	func add_do_method(on: Object, name: String, a: Variant = _NONE, b: Variant = _NONE) -> void:
+		history.add_do_method(_call(on, name, a, b))
+
+	func add_undo_method(
+			on: Object, name: String, a: Variant = _NONE, b: Variant = _NONE) -> void:
+		history.add_undo_method(_call(on, name, a, b))
+
+	func add_do_property(on: Object, name: String, value: Variant) -> void:
+		history.add_do_property(on, name, value)
+
+	func add_undo_property(on: Object, name: String, value: Variant) -> void:
+		history.add_undo_property(on, name, value)
+
+	func add_do_reference(on: Object) -> void:
+		history.add_do_reference(on)
+
+	func add_undo_reference(on: Object) -> void:
+		history.add_undo_reference(on)
+
+	func commit_action() -> void:
+		history.commit_action()
+
+	func _call(on: Object, name: String, a: Variant, b: Variant) -> Callable:
+		var args: Array = [a, b].filter(func(arg: Variant) -> bool:
+			return not (arg is String and arg == _NONE))
+		return Callable(on, name).bindv(args)
+
+
+var _root: Node3D
+var _undo: FakeUndo
+
+
+func before_test() -> void:
+	_root = Node3D.new()
+	add_child(_root)
+	_undo = FakeUndo.new()
+
+
+func after_test() -> void:
+	_undo.history.clear_history()
+	_undo.history.free()
+	_root.free()
+
+
+func _add(name: String, parent: Node, transform: Transform3D) -> GoBuildMeshInstance:
+	var node := GoBuildMeshInstance.new()
+	node.name = name
+	node.transform = transform
+	parent.add_child(node)
+	node.owner = _root
+	node.go_build_mesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	return node
+
+
+func _add_plain(name: String, parent: Node, at: Vector3) -> Node3D:
+	var node := Node3D.new()
+	node.name = name
+	node.position = at
+	parent.add_child(node)
+	node.owner = _root
+	return node
+
+
+func _tilted(at: Vector3) -> Transform3D:
+	return Transform3D(
+			Basis(Vector3(1, 2, 0).normalized(), 0.6) * Basis.from_scale(Vector3(2, 1, 0.5)), at)
+
+
+func _world(node: GoBuildMeshInstance) -> PackedVector3Array:
+	return node.global_transform * PackedVector3Array(node.go_build_mesh.vertices)
+
+
+func _check_same(actual: PackedVector3Array, expected: PackedVector3Array) -> void:
+	assert_int(actual.size()).is_equal(expected.size())
+	for i: int in expected.size():
+		assert_vector(actual[i]).is_equal_approx(expected[i], Vector3.ONE * 1e-3)
+
+
+## Every node under the root with its owner, order and transform.
+func _describe() -> String:
+	var text: String = ""
+	for node: Node in _root.find_children("*", "", true, false):
+		text += "%s owned=%s %s\n" % [
+				_root.get_path_to(node), node.owner == _root, node.transform]
+	return text
+
+
+func test_center_origin_moves_nothing_in_the_world() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, _tilted(Vector3(3, 1, 0)))
+	for vi: int in node.go_build_mesh.vertices.size():
+		node.go_build_mesh.vertices[vi] += Vector3(4, 1, -2)
+	var child: Node3D = _add_plain("Child", node, Vector3(1, 2, 3))
+	var before: PackedVector3Array = _world(node)
+	var child_before: Vector3 = child.global_position
+	var tree: String = _describe()
+	GoBuildObjectTools.center_origins([node], _undo)
+	assert_vector(node.go_build_mesh.compute_aabb().get_center()) \
+			.is_equal_approx(Vector3.ZERO, Vector3.ONE * 1e-4)
+	_check_same(_world(node), before)
+	assert_vector(child.global_position).is_equal_approx(child_before, Vector3.ONE * 1e-3)
+	_undo.history.undo()
+	_check_same(_world(node), before)
+	assert_str(_describe()).is_equal(tree)
+
+
+func test_centering_twice_does_nothing_more() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
+	GoBuildObjectTools.center_origins([node], _undo)
+	assert_int(_undo.history.get_history_count()).is_equal(0)
+
+
+func test_move_origin_to_a_point() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, _tilted(Vector3(3, 1, 0)))
+	var before: PackedVector3Array = _world(node)
+	var target: Vector3 = node.global_transform * Vector3(1, 1, 1)
+	GoBuildObjectTools.move_origin(node, Vector3(1, 1, 1), _undo)
+	assert_vector(node.global_position).is_equal_approx(target, Vector3.ONE * 1e-4)
+	_check_same(_world(node), before)
+
+
+func test_bake_scale_on_parent_and_child_together() -> void:
+	var parent: GoBuildMeshInstance = _add("A", _root, Transform3D(
+			Basis.from_scale(Vector3(3, 3, 3)), Vector3(3, 1, 0)))
+	var child: GoBuildMeshInstance = _add("B", parent, _tilted(Vector3(1, 0, 0)))
+	var before: Array = [_world(parent), _world(child)]
+	var tree: String = _describe()
+	GoBuildObjectTools.bake_scales([child, parent], _undo)
+	for node: GoBuildMeshInstance in [parent, child]:
+		assert_vector(node.scale).is_equal_approx(Vector3.ONE, Vector3.ONE * 1e-4)
+	_check_same(_world(parent), before[0])
+	_check_same(_world(child), before[1])
+	_undo.history.undo()
+	assert_str(_describe()).is_equal(tree)
+	_check_same(_world(child), before[1])
+
+
+func test_baking_a_negative_scale_keeps_faces_outward() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, Transform3D(
+			Basis.from_scale(Vector3(-2, 1, 1)), Vector3.ZERO))
+	GoBuildObjectTools.bake_scales([node], _undo)
+	assert_vector(node.scale).is_equal_approx(Vector3.ONE, Vector3.ONE * 1e-4)
+	assert_float(node.go_build_mesh.compute_aabb().size.x).is_equal_approx(4.0, 1e-4)
+	for face: GoBuildFace in node.go_build_mesh.faces:
+		assert_float(node.go_build_mesh.compute_face_normal(face).dot(
+				node.go_build_mesh.compute_centroid(face.vertex_indices))).is_greater(0.0)
+
+
+func test_nodes_sharing_a_mesh_are_not_changed_with_it() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, _tilted(Vector3.ZERO))
+	var twin: GoBuildMeshInstance = _add("B", _root, _tilted(Vector3(5, 0, 0)))
+	var shared: GoBuildMesh = node.go_build_mesh
+	twin.go_build_mesh = shared
+	var before: PackedVector3Array = _world(twin)
+	GoBuildObjectTools.bake_scales([node], _undo)
+	_check_same(_world(twin), before)
+	assert_bool(node.go_build_mesh == shared).is_false()
+	_undo.history.undo()
+	assert_bool(node.go_build_mesh == shared).is_true()
+	_undo.history.redo()
+	GoBuildObjectTools.bake_scales([twin], _undo)
+	_check_same(_world(twin), before)
+
+
+func test_merge_keeps_places_and_children_and_undoes() -> void:
+	var first: GoBuildMeshInstance = _add("A", _root, _tilted(Vector3(3, 1, 0)))
+	_add_plain("Between", _root, Vector3.ZERO)
+	var second: GoBuildMeshInstance = _add("B", _root, _tilted(Vector3(-6, 1, 0)))
+	var lamp: Node3D = _add_plain("Lamp", second, Vector3(0, 4, 0))
+	_add_plain("Bulb", lamp, Vector3(0, 1, 0))
+	var nested: GoBuildMeshInstance = _add("C", lamp, _tilted(Vector3(0, 0, 9)))
+	_add_plain("Last", second, Vector3(1, 1, 1))
+	var expected: PackedVector3Array = _world(first)
+	expected.append_array(_world(nested))
+	expected.append_array(_world(second))
+	var lamp_at: Vector3 = lamp.global_position
+	var tree: String = _describe()
+
+	assert_object(GoBuildObjectTools.merge([first, second, nested], _undo)).is_same(first)
+	_check_same(_world(first), expected)
+	assert_bool(second.is_inside_tree() or nested.is_inside_tree()).is_false()
+	assert_object(lamp.get_parent()).is_same(first)
+	assert_object(lamp.get_node("Bulb").owner).is_same(_root)
+	assert_vector(lamp.global_position).is_equal_approx(lamp_at, Vector3.ONE * 1e-3)
+
+	_undo.history.undo()
+	assert_str(_describe()).is_equal(tree)
+	assert_int(first.go_build_mesh.faces.size()).is_equal(6)
+	_undo.history.redo()
+	_check_same(_world(first), expected)
+	_undo.history.undo()
+	assert_str(_describe()).is_equal(tree)
+
+
+func test_merge_keeps_the_ancestor() -> void:
+	var parent: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
+	var child: GoBuildMeshInstance = _add("B", parent, _tilted(Vector3(5, 0, 0)))
+	assert_object(GoBuildObjectTools.merge([child, parent], _undo)).is_same(parent)
+	assert_int(parent.go_build_mesh.faces.size()).is_equal(12)
+
+
+func test_merged_faces_keep_their_own_uv_setup() -> void:
+	var first: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
+	var second: GoBuildMeshInstance = _add("B", _root, Transform3D.IDENTITY)
+	second.auto_uv_mode = GoBuildFace.UvMode.NONE
+	second.go_build_mesh.faces[0].uvs[0] = Vector2(7, 7)
+	GoBuildObjectTools.merge([first, second], _undo)
+	assert_vector(first.go_build_mesh.faces[6].uvs[0]).is_equal(Vector2(7, 7))
+	assert_int(second.go_build_mesh.faces[0].uv_projection_mode) \
+			.is_equal(GoBuildFace.UvMode.NONE)
+
+
+func test_separate_undoes_a_merge() -> void:
+	var first: GoBuildMeshInstance = _add("A", _root, _tilted(Vector3(3, 1, 0)))
+	var second: GoBuildMeshInstance = _add("B", _root, _tilted(Vector3(-6, 1, 0)))
+	var expected: Array = [_world(first), _world(second)]
+	GoBuildObjectTools.merge([first, second], _undo)
+	var parts: Array[GoBuildMeshInstance] = GoBuildObjectTools.separate([first], _undo)
+	assert_int(parts.size()).is_equal(2)
+	for i: int in 2:
+		_check_same(_world(parts[i]), expected[i])
+		assert_object(parts[i].owner).is_same(_root)
+	assert_vector(parts[1].go_build_mesh.compute_aabb().get_center()) \
+			.is_equal_approx(Vector3.ZERO, Vector3.ONE * 1e-4)
+	_undo.history.undo()
+	assert_int(_root.get_child_count()).is_equal(1)
+	assert_int(first.go_build_mesh.faces.size()).is_equal(12)
+
+
+func test_separate_faces() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
+	var parts: Array[GoBuildMeshInstance] = \
+			GoBuildObjectTools.separate_faces(node, [1, 3], _undo)
+	assert_int(parts[0].go_build_mesh.faces.size()).is_equal(4)
+	assert_int(parts[1].go_build_mesh.faces.size()).is_equal(2)
+	# Taking every face, or a mesh in one piece, leaves nothing to separate.
+	var count: int = _undo.history.get_history_count()
+	GoBuildObjectTools.separate_faces(node, [0, 1, 2, 3], _undo)
+	GoBuildObjectTools.separate([node], _undo)
+	assert_int(_undo.history.get_history_count()).is_equal(count)

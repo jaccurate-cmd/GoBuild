@@ -149,6 +149,20 @@ func _register_op(btn: Button, condition: Callable) -> void:
 	_op_entries.append({"button": btn, "condition": condition})
 
 
+## [code]true[/code] with at least one vertex, edge or face selected.
+func _cond_any_selection() -> bool:
+	if _target == null:
+		return false
+	match _target.selection.get_mode():
+		SelectionManager.Mode.VERTEX:
+			return not _target.selection.get_selected_vertices().is_empty()
+		SelectionManager.Mode.EDGE:
+			return not _target.selection.get_selected_edges().is_empty()
+		SelectionManager.Mode.FACE:
+			return not _target.selection.get_selected_faces().is_empty()
+	return false
+
+
 ## [code]true[/code] in Face mode with at least one face selected.
 func _cond_face_any() -> bool:
 	return _target != null \

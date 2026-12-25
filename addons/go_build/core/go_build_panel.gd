@@ -35,6 +35,8 @@ const _MATERIALS_DRAWER_SCRIPT := \
 		preload("res://addons/go_build/core/go_build_materials_drawer.gd")
 const _GENERAL_DRAWER_SCRIPT   := \
 		preload("res://addons/go_build/core/go_build_general_drawer.gd")
+const _OBJECT_DRAWER_SCRIPT    := \
+		preload("res://addons/go_build/core/go_build_object_drawer.gd")
 const _SHAPE_CATALOG_SCRIPT    := \
 	preload("res://addons/go_build/mesh/generators/shape_creation_catalog.gd")
 const _SEL_HELPERS_SCRIPT      := preload("res://addons/go_build/core/selection_helpers.gd")
@@ -61,6 +63,7 @@ var _texture_drawer:  GoBuildTextureDrawer  = null
 var _surface_drawer:  GoBuildSurfaceDrawer  = null
 var _materials_drawer: GoBuildMaterialsDrawer = null
 var _general_drawer:  GoBuildGeneralDrawer  = null
+var _object_drawer:   GoBuildObjectDrawer   = null
 var _uv_panel:        GoBuildUvPanel        = null
 
 
@@ -71,7 +74,8 @@ var _uv_panel:        GoBuildUvPanel        = null
 func set_plugin(plugin: EditorPlugin) -> void:
 	_plugin = plugin
 	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
-			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer]:
+			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
+			_object_drawer]:
 		if drawer != null:
 			drawer.set_plugin(plugin)
 
@@ -159,6 +163,9 @@ func _ready() -> void:
 	_create_drawer = GoBuildCreateDrawer.new()
 	add_child(_create_drawer)
 
+	_object_drawer = GoBuildObjectDrawer.new()
+	add_child(_object_drawer)
+
 	_vertex_drawer = GoBuildVertexDrawer.new()
 	add_child(_vertex_drawer)
 
@@ -233,7 +240,8 @@ func set_target(target: GoBuildMeshInstance) -> void:
 	_target = target
 	_sync_legacy_handles()
 	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
-			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer]:
+			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
+			_object_drawer]:
 		if drawer != null:
 			drawer.set_target(target)
 
@@ -668,7 +676,8 @@ func _sync_mode_buttons(active_mode: SelectionManager.Mode) -> void:
 ## Called on mode change, selection change, and mesh change.
 func _update_ops_buttons() -> void:
 	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
-			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer]:
+			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
+			_object_drawer]:
 		if drawer != null:
 			drawer.refresh_buttons()
 

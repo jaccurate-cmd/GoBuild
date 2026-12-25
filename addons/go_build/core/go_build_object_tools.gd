@@ -1,0 +1,269 @@
+## Undoable edits to whole [GoBuildMeshInstance] nodes: merge, separate, move the
+## origin and bake the scale.
+##
+## Modelled on the Object mode operations in s&box's Hammer.  Every function adds one
+## action to [param ur], an [EditorUndoRedoManager], or none when there is nothing to
+## do.  The nodes must be in the tree and have a mesh.
+##
+## Children are never disturbed: they stay where they are in the world.
+@tool
+class_name GoBuildObjectTools
+extends RefCounted
+
+# Self-preloads — dependency order.
+const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
+const _FACE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _MERGE_SCRIPT         := preload(
+		"res://addons/go_build/mesh/operations/merge_meshes_operation.gd")
+const _SEPARATE_SCRIPT      := preload(
+		"res://addons/go_build/mesh/operations/separate_operation.gd")
+const _TRANSFORM_SCRIPT     := preload(
+		"res://addons/go_build/mesh/operations/transform_operation.gd")
+const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
+
+
+# ---------------------------------------------------------------------------
+# Origin and scale
+# ---------------------------------------------------------------------------
+
+## Move each node's origin to the middle of its mesh's bounding box.
+static func center_origins(nodes: Array[GoBuildMeshInstance], ur: Object) -> void:
+	_change_frames("Center Origin", nodes, ur,
+			func(node: GoBuildMeshInstance, _transform: Transform3D) -> Transform3D:
+				return _shift(-node.go_build_mesh.compute_aabb().get_center()))
+
+
+## Move [param node]'s origin to [param point], in its mesh space.
+static func move_origin(node: GoBuildMeshInstance, point: Vector3, ur: Object) -> void:
+	_change_frames("Move Origin", [node], ur,
+			func(_node: GoBuildMeshInstance, _transform: Transform3D) -> Transform3D:
+				return _shift(-point))
+
+
+## Put each node's own scale into its mesh, leaving the node with a scale of 1.
+static func bake_scales(nodes: Array[GoBuildMeshInstance], ur: Object) -> void:
+	_change_frames("Bake Scale", nodes, ur,
+			func(_node: GoBuildMeshInstance, transform: Transform3D) -> Transform3D:
+				if is_zero_approx(transform.basis.determinant()):
+					return Transform3D.IDENTITY  # Flattened; cannot be undone in the mesh.
+				var rotation := Basis(transform.basis.get_rotation_quaternion())
+				return Transform3D(rotation.inverse() * transform.basis, Vector3.ZERO))
+
+
+static func _shift(offset: Vector3) -> Transform3D:
+	return Transform3D(Basis.IDENTITY, offset)
+
+
+## Give nodes another transform while everything looks the same.
+## [param change_of] is called as [code]change_of(node, transform)[/code] and returns
+## what to apply to the node's mesh; the node's transform and those of its children
+## make up for it.
+static func _change_frames(
+		action: String, nodes: Array[GoBuildMeshInstance], ur: Object,
+		change_of: Callable) -> void:
+	# Parents first, because they adjust the transforms of their children.
+	var transforms: Dictionary = {}
+	var changes: Dictionary = {}
+	for node: GoBuildMeshInstance in _parents_first(nodes):
+		var transform: Transform3D = transforms.get(node, node.transform)
+		var change: Transform3D = change_of.call(node, transform)
+		if change.is_equal_approx(Transform3D.IDENTITY):
+			continue
+		changes[node] = change
+		transforms[node] = transform * change.affine_inverse()
+		for child: Node in _own_children(node):
+			if child is Node3D and not child.top_level:
+				transforms[child] = change * transforms.get(child, child.transform)
+	if changes.is_empty():
+		return
+
+	ur.create_action(action)
+	# World-space UVs depend on the transforms, so those go first both ways.
+	for node: Node3D in transforms:
+		ur.add_do_property(node, "transform", transforms[node])
+		ur.add_undo_property(node, "transform", node.transform)
+	for node: GoBuildMeshInstance in changes:
+		_edit_mesh(ur, node, TransformOperation.apply.bind(changes[node]))
+	ur.commit_action()
+
+
+# ---------------------------------------------------------------------------
+# Merge
+# ---------------------------------------------------------------------------
+
+## Merge [param nodes] into one of them, which is returned: the first, or a node above
+## it if that is being merged too.  The others are removed, and their children move to
+## the one that stays.
+static func merge(nodes: Array[GoBuildMeshInstance], ur: Object) -> GoBuildMeshInstance:
+	var target: GoBuildMeshInstance = nodes[0]
+	for node: GoBuildMeshInstance in nodes:
+		if node.is_ancestor_of(target):
+			target = node
+	if nodes.size() < 2:
+		return target
+	# Deepest first, so that nothing is removed along with its parent.
+	var sources: Array[GoBuildMeshInstance] = _parents_first(nodes)
+	sources.erase(target)
+	sources.reverse()
+
+	ur.create_action("Merge Meshes")
+	var parts: Array[Array] = []
+	for source: GoBuildMeshInstance in sources:
+		parts.append([_mesh_for_merge(source, target),
+				target.global_transform.affine_inverse() * source.global_transform])
+		for child: Node in _children_to_keep(source, sources):
+			ur.add_do_method(child, "reparent", target)
+		ur.add_do_method(source.get_parent(), "remove_child", source)
+		ur.add_undo_reference(source)
+	_edit_mesh(ur, target, func(mesh: GoBuildMesh) -> void:
+		for part: Array in parts:
+			MergeMeshesOperation.apply(mesh, part[0], part[1]))
+
+	sources.reverse()
+	for source: GoBuildMeshInstance in sources:
+		ur.add_undo_method(source.get_parent(), "add_child", source, true)
+		ur.add_undo_method(source, "set_owner", source.owner)
+		ur.add_undo_method(source, "_update_collision")
+		for child: Node in _children_to_keep(source, sources):
+			ur.add_undo_method(child, "reparent", source)
+			ur.add_undo_property(child, "name", child.name)
+			if child is Node3D:
+				ur.add_undo_property(child, "transform", child.transform)
+	# Only once everything is back can it be put in its old order.
+	var parents: Dictionary = {}
+	for source: GoBuildMeshInstance in sources:
+		parents[source.get_parent()] = true
+		parents[source] = true
+	for parent: Node in parents:
+		var children: Array[Node] = _own_children(parent)
+		for i: int in children.size():
+			ur.add_undo_method(parent, "move_child", children[i], i)
+	ur.commit_action()
+	target.selection.clear()
+	return target
+
+
+## A copy of [param source]'s mesh whose faces remember how it was textured, if
+## [param target] would texture them another way.
+static func _mesh_for_merge(
+		source: GoBuildMeshInstance, target: GoBuildMeshInstance) -> GoBuildMesh:
+	var mesh: GoBuildMesh = _copy_mesh(source.go_build_mesh)
+	if source.auto_uv_mode == target.auto_uv_mode \
+			and source.auto_uv_scale == target.auto_uv_scale \
+			and source.auto_uv_offset == target.auto_uv_offset \
+			and source.auto_uv_seam_rotation == target.auto_uv_seam_rotation:
+		return mesh
+	for face: GoBuildFace in mesh.faces:
+		if face.uv_projection_mode != GoBuildFace.UvMode.NONE:
+			continue
+		face.uv_projection_mode = source.auto_uv_mode
+		if source.auto_uv_mode == GoBuildFace.UvMode.NONE:
+			face.uv_projection_mode = GoBuildFace.UvMode.CUSTOM
+		face.uv_scale = source.auto_uv_scale
+		face.uv_offset = source.auto_uv_offset
+		face.uv_seam_rotation = source.auto_uv_seam_rotation
+	return mesh
+
+
+## The children of [param source] that outlive it.  Those that belong to it as an
+## instanced scene do not.
+static func _children_to_keep(
+		source: GoBuildMeshInstance, sources: Array[GoBuildMeshInstance]) -> Array[Node]:
+	return _own_children(source).filter(func(child: Node) -> bool:
+		return child.owner != source \
+				and not (child is GoBuildMeshInstance and child in sources))
+
+
+# ---------------------------------------------------------------------------
+# Separate
+# ---------------------------------------------------------------------------
+
+## Split the loose parts of each node's mesh into nodes of their own.  Returns all the
+## nodes the parts are in now.  The first part stays in the original node; the others
+## get their origin in the middle.
+static func separate(
+		nodes: Array[GoBuildMeshInstance], ur: Object) -> Array[GoBuildMeshInstance]:
+	var parts: Dictionary = {}
+	for node: GoBuildMeshInstance in nodes:
+		parts[node] = SeparateOperation.find_parts(node.go_build_mesh)
+	return _split(parts, ur)
+
+
+## Move the faces at [param face_indices] of [param node] into a node of their own.
+static func separate_faces(
+		node: GoBuildMeshInstance, face_indices: Array[int],
+		ur: Object) -> Array[GoBuildMeshInstance]:
+	var rest: Array[int] = []
+	for fi: int in node.go_build_mesh.faces.size():
+		if not fi in face_indices:
+			rest.append(fi)
+	return _split({node: [face_indices] if rest.is_empty() else [rest, face_indices]}, ur)
+
+
+## [param parts] maps each node to the lists of faces to split it into.
+static func _split(parts: Dictionary, ur: Object) -> Array[GoBuildMeshInstance]:
+	var result: Array[GoBuildMeshInstance] = []
+	result.assign(parts.keys())
+	if parts.values().all(func(lists: Array) -> bool: return lists.size() < 2):
+		return result
+	ur.create_action("Separate Mesh")
+	for node: GoBuildMeshInstance in parts:
+		var lists: Array = parts[node]
+		if lists.size() < 2:
+			continue
+		for i: int in range(1, lists.size()):
+			var part: GoBuildMesh = _copy_mesh(node.go_build_mesh)
+			SeparateOperation.keep_only(part, lists[i])
+			var center: Vector3 = part.compute_aabb().get_center()
+			TransformOperation.apply(part, _shift(-center))
+			result.append(node.add_copy(ur, part, node.global_transform * _shift(center)))
+		_edit_mesh(ur, node, SeparateOperation.keep_only.bind(lists[0]))
+	ur.commit_action()
+	for node: GoBuildMeshInstance in parts:
+		node.selection.clear()
+	return result
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+## Add [param edit], called with the mesh, to the current action.  Duplicated nodes
+## share one mesh; [param node] gets its own first, so the others are not changed.
+static func _edit_mesh(ur: Object, node: GoBuildMeshInstance, edit: Callable) -> void:
+	var mesh: GoBuildMesh = node.go_build_mesh
+	var shared: bool = _is_shared(node)
+	if shared:
+		ur.add_do_property(node, "go_build_mesh", _copy_mesh(mesh))
+	ur.add_do_method(node, "_do_operation", func() -> void: edit.call(node.go_build_mesh))
+	ur.add_undo_method(node, "restore_and_bake", mesh.take_snapshot())
+	if shared:
+		ur.add_undo_property(node, "go_build_mesh", mesh)
+
+
+static func _is_shared(node: GoBuildMeshInstance) -> bool:
+	var root: Node = node if node.owner == null else node.owner
+	var others: Array[Node] = root.find_children("*", "MeshInstance3D", true, false)
+	others.append(root)
+	return others.any(func(other: Node) -> bool:
+		return other != node and other is GoBuildMeshInstance \
+				and other.go_build_mesh == node.go_build_mesh)
+
+
+static func _copy_mesh(mesh: GoBuildMesh) -> GoBuildMesh:
+	var copy := GoBuildMesh.new()
+	copy.restore_snapshot(mesh.take_snapshot())
+	return copy
+
+
+## The children of [param node] that are part of the scene.  Those without an owner are
+## made by scripts, like the collision body of a mesh node, and are not saved.
+static func _own_children(node: Node) -> Array[Node]:
+	return node.get_children().filter(func(child: Node) -> bool: return child.owner != null)
+
+
+static func _parents_first(nodes: Array[GoBuildMeshInstance]) -> Array[GoBuildMeshInstance]:
+	var sorted: Array[GoBuildMeshInstance] = nodes.duplicate()
+	sorted.sort_custom(func(a: Node, b: Node) -> bool:
+		return a.get_path().get_name_count() < b.get_path().get_name_count())
+	return sorted

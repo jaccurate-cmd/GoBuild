@@ -319,19 +319,6 @@ func _cond_has_mesh() -> bool:
 			and not _target.go_build_mesh.faces.is_empty()
 
 
-func _cond_any_selection() -> bool:
-	if _target == null:
-		return false
-	match _target.selection.get_mode():
-		SelectionManager.Mode.VERTEX:
-			return not _target.selection.get_selected_vertices().is_empty()
-		SelectionManager.Mode.EDGE:
-			return not _target.selection.get_selected_edges().is_empty()
-		SelectionManager.Mode.FACE:
-			return not _target.selection.get_selected_faces().is_empty()
-	return false
-
-
 # ---------------------------------------------------------------------------
 # Operation handlers
 # ---------------------------------------------------------------------------
@@ -621,7 +608,7 @@ func _commit_clip(
 		var back_mesh := GoBuildMesh.new()
 		back_mesh.restore_snapshot(snapshot)
 		ClipOperation.apply(back_mesh, -plane, cap, transform)
-		_add_copy(ur, node, back_mesh, transform)
+		node.add_copy(ur, back_mesh, transform)
 	ur.commit_action()
 	node.selection.clear()
 	node.update_gizmos()
@@ -648,7 +635,7 @@ func _commit_mirror(
 		var copy_transform: Transform3D = MirrorOperation.make_copy(
 				copy_mesh, world_plane, transform)
 		ur.create_action("Mirror")
-		_add_copy(ur, node, copy_mesh, copy_transform)
+		node.add_copy(ur, copy_mesh, copy_transform)
 		ur.commit_action()
 		return
 	var plane: Plane = GoBuildClipController.local_plane(node, world_plane, keep)
@@ -658,23 +645,3 @@ func _commit_mirror(
 		MirrorOperation.apply(node.go_build_mesh, plane, transform), ur)
 	node.selection.clear()
 	node.update_gizmos()
-
-
-## Add a node like [param node] that has [param copy_mesh] to the current undo action,
-## placed at [param global] beside it.
-func _add_copy(
-		ur: EditorUndoRedoManager, node: GoBuildMeshInstance,
-		copy_mesh: GoBuildMesh, global: Transform3D) -> void:
-	var copy: GoBuildMeshInstance = node.copy_with_mesh(copy_mesh)
-	var parent: Node = node.get_parent()
-	if node.owner == null:  # The scene root cannot have a sibling.
-		parent = node
-	copy.transform = global
-	if parent is Node3D and not copy.top_level:
-		copy.transform = parent.global_transform.affine_inverse() * global
-	ur.add_do_method(parent, "add_child", copy, true)
-	ur.add_do_method(copy, "set_owner", node if node.owner == null else node.owner)
-	# World-space Auto UV needs the node to be in the tree.
-	ur.add_do_method(copy, "_do_operation", func() -> void: pass)
-	ur.add_do_reference(copy)
-	ur.add_undo_method(parent, "remove_child", copy)

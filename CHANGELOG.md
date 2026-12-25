@@ -34,6 +34,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Resize handles** — in Object mode the selected mesh has a handle on each side of its
   bounding box. Drag one to resize the mesh; the opposite side and the node stay put.
   Sides snap to the world grid; hold `Ctrl` to turn that off
+- **Object drawer** — operations on whole meshes, for all selected nodes at once:
+  - **Merge Meshes** joins the selected meshes into the first one, stitching open edges
+    that meet. Children of the merged nodes move to it
+  - **Separate** splits loose parts into nodes of their own, or, in Face mode, the
+    selected faces
+  - **Center Origin** and **Origin to Sel.** move a node's origin to the middle of its
+    mesh or of the selected elements, without moving anything else
+  - **Bake Scale** puts the node's scale into the mesh
 - **`[` / `]`** step the grid size in the 3D viewport
 - **Half-edge topology layer** — `GoBuildHalfEdgeGraph` is now the authoritative
   connectivity structure, rebuilt alongside the edge list by `rebuild_edges()`.

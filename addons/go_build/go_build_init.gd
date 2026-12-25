@@ -60,6 +60,12 @@ const _RIP_OP         := preload("res://addons/go_build/mesh/operations/rip_oper
 const _SUBDIVIDE_OP   := preload("res://addons/go_build/mesh/operations/subdivide_operation.gd")
 const _WELD_OP        := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
 const _DELETE_OP      := preload("res://addons/go_build/mesh/operations/delete_operation.gd")
+const _TRANSFORM_OP   := preload(
+		"res://addons/go_build/mesh/operations/transform_operation.gd")
+const _MERGE_MESHES   := preload(
+		"res://addons/go_build/mesh/operations/merge_meshes_operation.gd")
+const _SEPARATE_OP    := preload(
+		"res://addons/go_build/mesh/operations/separate_operation.gd")
 const _DISSOLVE_OP    := preload("res://addons/go_build/mesh/operations/dissolve_operation.gd")
 const _FLIP_NORMALS   := preload("res://addons/go_build/mesh/operations/flip_normals_operation.gd")
 const _MERGE_FACES    := preload("res://addons/go_build/mesh/operations/merge_faces_operation.gd")
@@ -122,6 +128,8 @@ const _VERTEX_DRAWER  := preload("res://addons/go_build/core/go_build_vertex_dra
 const _EDGE_DRAWER    := preload("res://addons/go_build/core/go_build_edge_drawer.gd")
 const _FACE_DRAWER    := preload("res://addons/go_build/core/go_build_face_drawer.gd")
 const _GENERAL_DRAWER := preload("res://addons/go_build/core/go_build_general_drawer.gd")
+const _OBJECT_TOOLS   := preload("res://addons/go_build/core/go_build_object_tools.gd")
+const _OBJECT_DRAWER  := preload("res://addons/go_build/core/go_build_object_drawer.gd")
 const _SURFACE_DRAWER := preload("res://addons/go_build/core/go_build_surface_drawer.gd")
 const _CREATE_DRAWER  := preload("res://addons/go_build/core/go_build_create_drawer.gd")
 const _MATERIALS_DRAW := preload("res://addons/go_build/core/go_build_materials_drawer.gd")

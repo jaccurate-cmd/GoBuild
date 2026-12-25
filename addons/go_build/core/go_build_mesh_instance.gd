@@ -270,6 +270,25 @@ func copy_with_mesh(copy_mesh: GoBuildMesh) -> GoBuildMeshInstance:
 	return copy
 
 
+## Add a node made with [method copy_with_mesh] to the current action of [param ur], an
+## [EditorUndoRedoManager], placed at [param global] beside this one.
+func add_copy(ur: Object, copy_mesh: GoBuildMesh, global: Transform3D) -> GoBuildMeshInstance:
+	var copy: GoBuildMeshInstance = copy_with_mesh(copy_mesh)
+	var parent: Node = get_parent()
+	if owner == null:  # The scene root cannot have a sibling.
+		parent = self
+	copy.transform = global
+	if parent is Node3D and not copy.top_level:
+		copy.transform = parent.global_transform.affine_inverse() * global
+	ur.add_do_method(parent, "add_child", copy, true)
+	ur.add_do_method(copy, "set_owner", self if owner == null else owner)
+	# World-space Auto UV needs the node to be in the tree.
+	ur.add_do_method(copy, "_do_operation", func() -> void: pass)
+	ur.add_do_reference(copy)
+	ur.add_undo_method(parent, "remove_child", copy)
+	return copy
+
+
 ## Fast alternative to [method bake] for use during a vertex-position-only drag.
 ##
 ## Calls [method GoBuildMesh.build_vertex_position_buffers] to rebuild only the
