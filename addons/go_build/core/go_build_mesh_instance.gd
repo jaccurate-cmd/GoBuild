@@ -24,6 +24,7 @@ const _PLANAR_UV_SCRIPT        := preload("res://addons/go_build/uv/planar_proje
 const _BOX_UV_SCRIPT           := preload("res://addons/go_build/uv/box_projection.gd")
 const _CYLINDRICAL_UV_SCRIPT   := preload("res://addons/go_build/uv/cylindrical_projection.gd")
 const _SPHERICAL_UV_SCRIPT     := preload("res://addons/go_build/uv/spherical_projection.gd")
+const _TEXTURE_AXES_SCRIPT     := preload("res://addons/go_build/uv/texture_axes.gd")
 const _MESH_SCRIPT             := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _FACE_SCRIPT             := preload("res://addons/go_build/mesh/go_build_face.gd")
 
@@ -35,7 +36,10 @@ const _FACE_SCRIPT             := preload("res://addons/go_build/mesh/go_build_f
 @export var go_build_mesh: GoBuildMesh:
 	set(value):
 		go_build_mesh = value
-		if auto_uv_mode != GoBuildFace.UvMode.NONE and go_build_mesh != null:
+		# A saved mesh already carries its UVs.  While a scene loads this also runs
+		# before auto_uv_mode is restored, so projecting here would overwrite them.
+		if go_build_mesh != null and go_build_mesh.resource_path.is_empty() \
+				and auto_uv_mode != GoBuildFace.UvMode.NONE:
 			_apply_auto_uv()
 		bake()
 
@@ -147,6 +151,9 @@ func _validate_property(property: Dictionary) -> void:
 				"collision_disable_mode", "collision_input_ray_pickable"]
 		if property.name in hidden:
 			property.usage = property.usage & ~PROPERTY_USAGE_EDITOR
+	if property.name == "auto_uv_mode":
+		# These describe a single face; they are not something to project a mesh with.
+		property.hint_string = property.hint_string.replace(",Custom:5", "").replace(",Axes:6", "")
 	if property.name == "collision_layer" or property.name == "collision_mask":
 		property.hint = PROPERTY_HINT_LAYERS_3D_PHYSICS
 
@@ -238,6 +245,31 @@ func bake_preview() -> void:
 	go_build_mesh.bake_into(_preview_mesh)
 
 
+## Show [param source] on this node in place of [member go_build_mesh], which is left
+## alone, so saving meanwhile keeps the real mesh.  Call [method end_preview] and then
+## [method bake] or [method bake_silently] to go back.
+func show_preview(source: GoBuildMesh) -> void:
+	begin_preview()
+	source.bake_into(_preview_mesh)
+
+
+## Create a node with the same settings, transform and groups as this one that owns
+## [param copy_mesh].  Children are not copied, and it is not added to the scene.
+func copy_with_mesh(copy_mesh: GoBuildMesh) -> GoBuildMeshInstance:
+	var copy := GoBuildMeshInstance.new()
+	var skipped: Array[String] = ["script", "mesh", "go_build_mesh", "unique_name_in_owner"]
+	for property: Dictionary in get_property_list():
+		if property.usage & PROPERTY_USAGE_STORAGE and not property.name in skipped \
+				and not property.name.begins_with("surface_material_override"):
+			copy.set(property.name, get(property.name))
+	for group: StringName in get_groups():
+		if not group.begins_with("_"):
+			copy.add_to_group(group, true)
+	copy.name = name
+	copy.go_build_mesh = copy_mesh
+	return copy
+
+
 ## Fast alternative to [method bake] for use during a vertex-position-only drag.
 ##
 ## Calls [method GoBuildMesh.build_vertex_position_buffers] to rebuild only the
@@ -271,6 +303,12 @@ func bake_vertex_positions() -> void:
 ## Apply [param operation] (a [Callable] that mutates [member go_build_mesh]),
 ## push an undo/redo action via [param ur], and rebake.
 ##
+## [param ur] is an [code]EditorUndoRedoManager[/code].  It is not typed as one
+## because that class only exists in the editor and this script ships in games.
+##
+## Pass [constant UndoRedo.MERGE_ENDS] as [param merge_mode] when a control fires
+## repeatedly, so one adjustment makes one undo step.
+##
 ## [b]Usage:[/b]
 ## [codeblock]
 ## node.apply_operation("Extrude Face",
@@ -280,10 +318,11 @@ func bake_vertex_positions() -> void:
 func apply_operation(
 		action_name: String,
 		operation: Callable,
-		ur: EditorUndoRedoManager,
+		ur: Object,
+		merge_mode: UndoRedo.MergeMode = UndoRedo.MERGE_DISABLE,
 ) -> void:
 	var snapshot := go_build_mesh.take_snapshot()
-	ur.create_action(action_name)
+	ur.create_action(action_name, merge_mode)
 	ur.add_do_method(self, "_do_operation", operation)
 	ur.add_undo_method(self, "restore_and_bake", snapshot)
 	ur.commit_action()
@@ -358,6 +397,8 @@ func _apply_face_projection(
 				face.uv_scale, projection_xform,
 				face.uv_offset, face.uv_seam_rotation,
 			)
+		GoBuildFace.UvMode.AXES:
+			TextureAxes.apply(go_build_mesh, indices)
 
 
 func _get_uv_projection_transform() -> Transform3D:
@@ -479,6 +520,29 @@ func _ensure_vertex_alpha_materials() -> void:
 # ---------------------------------------------------------------------------
 # Collision
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Export support
+# ---------------------------------------------------------------------------
+
+## Children that exist only to serve physics or editor display, and so must
+## never be written into an exported file: the generated collision body and the
+## editor-only collision debug overlay.
+##
+## [GlbExporter] detaches these for the duration of an export.  [GLTFDocument]
+## walks every child it is given, and the debug overlay is a [MeshInstance3D],
+## so without this it lands in the file as a second translucent copy of the
+## collision hull — stuck at the pre-export transform into the bargain.
+func get_non_exportable_children() -> Array[Node]:
+	var result: Array[Node] = []
+	if _collision_body != null and is_instance_valid(_collision_body) \
+			and _collision_body.get_parent() == self:
+		result.append(_collision_body)
+	if _collision_debug_mesh != null and is_instance_valid(_collision_debug_mesh) \
+			and _collision_debug_mesh.get_parent() == self:
+		result.append(_collision_debug_mesh)
+	return result
+
 
 func _update_collision() -> void:
 	if use_collision:

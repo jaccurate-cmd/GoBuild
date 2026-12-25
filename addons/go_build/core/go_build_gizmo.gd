@@ -9,6 +9,13 @@
 ## - EDGE mode   — edge lines only (selected = orange, unselected = white).
 ## - FACE mode   — faint context edges + face-centre handle dots.
 ##
+## While a face or an edge is selected, open (boundary) edges — those with a
+## single adjacent face — are drawn as a dashed magenta run instead of a solid
+## ribbon, so holes in the surface read at a glance.  With nothing selected they
+## draw solid like any other edge; see [method _should_style_open_edges].
+## Selection still wins over the dashes: a selected open edge draws solid orange
+## like any other selection.
+##
 ## Redraw is triggered from [code]plugin.gd[/code] via [method Node3D.update_gizmos]
 ## whenever the [SelectionManager] emits a signal.
 ##
@@ -92,6 +99,12 @@ const _EDGE_SELECTED_RIBBON_RATIO: float = GoBuildConstants.EDGE_SELECTED_RIBBON
 ## Half-width ratio for unselected-edge ribbons (relative to VERTEX_CUBE_HALF).
 ## Unselected edges are drawn thinner so they're visible but subordinate.
 const _EDGE_UNSELECTED_RIBBON_RATIO: float = 0.13
+
+## Dash and gap lengths for open (boundary) edges, before gizmo scaling.
+## Centralised in [GoBuildConstants] so every consumer stays in step.
+const _EDGE_BOUNDARY_DASH_LEN: float = GoBuildConstants.EDGE_BOUNDARY_DASH_LEN
+const _EDGE_BOUNDARY_GAP_LEN: float = GoBuildConstants.EDGE_BOUNDARY_GAP_LEN
+const _EDGE_BOUNDARY_MAX_DASHES: int = GoBuildConstants.EDGE_BOUNDARY_MAX_DASHES
 ## Offset of each planar-handle square's centre from the selection centroid along
 ## each of its two axes (local mesh units × gizmo scale).
 ## Must match [constant GoBuildGizmoPlugin.PLANE_INNER_OFFSET].
@@ -184,13 +197,22 @@ func _redraw() -> void:
 		SelectionManager.Mode.EDGE:
 			var edge_norm: Material = plugin.mat_edge_normal_depth \
 					if not plugin.xray_mode else plugin.mat_edge_normal
+			var edge_bound: Variant = null
+			if _should_style_open_edges(sel):
+				edge_bound = plugin.mat_edge_boundary_depth \
+						if not plugin.xray_mode else plugin.mat_edge_boundary
 			_draw_edges(gbm, sel, edge_norm, plugin.mat_edge_selected,
-					plugin.get("mat_edge_selected_ribbon"), gizmo_s, cam_fwd_local)
+					plugin.get("mat_edge_selected_ribbon"), gizmo_s, cam_fwd_local,
+					edge_bound)
 
 		SelectionManager.Mode.FACE:
 			var edge_mat: Material = plugin.mat_edge_context_depth \
 					if not plugin.xray_mode else plugin.mat_edge_context
-			_draw_context_edges(gbm, edge_mat, cam_fwd_local, gizmo_s)
+			var bound_mat: Variant = null
+			if _should_style_open_edges(sel):
+				bound_mat = plugin.mat_edge_boundary_context_depth \
+						if not plugin.xray_mode else plugin.mat_edge_boundary_context
+			_draw_context_edges(gbm, edge_mat, cam_fwd_local, gizmo_s, bound_mat)
 			_draw_face_centres(gbm, sel, plugin.mat_face_normal, plugin.mat_face_fill)
 
 	# Normal visualiser overlay (drawn in all sub-element modes when toggled on).
@@ -214,32 +236,73 @@ func _redraw() -> void:
 # Drawing sub-routines
 # ---------------------------------------------------------------------------
 
+## Returns [code]true[/code] when open (boundary) edges should be drawn with
+## their dashed styling rather than as ordinary solid ribbons.
+##
+## Gated on an actual face or edge selection.  The dashes exist to answer "where
+## are the holes" while working on a specific element; shown unconditionally they
+## are permanent viewport noise on any mesh that is legitimately open.
+##
+## Vertex and Object mode never qualify: [method SelectionManager.set_mode]
+## clears every element set on a mode change, so a selected edge can only exist
+## in Edge mode and a selected face only in Face mode.
+static func _should_style_open_edges(sel: SelectionManager) -> bool:
+	match sel.get_mode():
+		SelectionManager.Mode.EDGE:
+			return not sel.get_selected_edges().is_empty()
+		SelectionManager.Mode.FACE:
+			return not sel.get_selected_faces().is_empty()
+	return false
+
+
+## Batch [param verts] into a single triangle [ArrayMesh] and hand it to the
+## gizmo under [param mat].  No-op when there is nothing to draw.
+##
+## Every edge and handle pass funnels through here so each material costs
+## exactly one [method EditorNode3DGizmo.add_mesh] call per redraw.
+func _add_ribbon_mesh(verts: PackedVector3Array, mat: Material) -> void:
+	if verts.is_empty() or mat == null:
+		return
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	add_mesh(m, mat)
+
+
 ## Draw all edges as thin prisms — provides spatial context in vertex / face modes.
 ## Half-width is [constant _EDGE_UNSELECTED_RIBBON_RATIO] × [constant VERTEX_CUBE_HALF] × scale.
+##
+## When [param mat_boundary] is supplied, open edges (one adjacent face) are
+## split into a dashed pass under that material so holes stay visible while
+## editing vertices or faces.  Pass [code]null[/code] to draw every edge solid.
 func _draw_context_edges(
 		gbm: GoBuildMesh,
 		mat: Material,
 		cam_forward: Vector3 = Vector3.FORWARD,
 		scale: float = 1.0,
+		mat_boundary: Variant = null,
 ) -> void:
 	if gbm.edges.is_empty():
 		return
 	var hw: float = VERTEX_CUBE_HALF * _EDGE_UNSELECTED_RIBBON_RATIO * scale
+	var dash: float = _EDGE_BOUNDARY_DASH_LEN * scale
+	var gap: float = _EDGE_BOUNDARY_GAP_LEN * scale
+	var split_boundary: bool = mat_boundary != null
 	var ribbon_verts := PackedVector3Array()
+	var boundary_verts := PackedVector3Array()
 	for edge: GoBuildEdge in gbm.edges:
 		var va: Vector3 = gbm.vertices[edge.vertex_a]
 		var vb: Vector3 = gbm.vertices[edge.vertex_b]
-		var tris: PackedVector3Array = _edge_prism_tris(va, vb, hw, cam_forward)
-		if not tris.is_empty():
-			ribbon_verts.append_array(tris)
-	if ribbon_verts.is_empty():
-		return
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = ribbon_verts
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	add_mesh(m, mat)
+		if split_boundary and edge.is_boundary():
+			boundary_verts.append_array(
+					_edge_dashed_prism_tris(va, vb, hw, cam_forward, dash, gap))
+		else:
+			ribbon_verts.append_array(_edge_prism_tris(va, vb, hw, cam_forward))
+	_add_ribbon_mesh(ribbon_verts, mat)
+	if split_boundary:
+		_add_ribbon_mesh(boundary_verts, mat_boundary as Material)
 
 
 ## Draw all edges, colouring selected ones as orange prism quads and
@@ -259,6 +322,12 @@ func _draw_context_edges(
 ## [param scale] — gizmo scale from [method GoBuildGizmoPlugin.compute_world_gizmo_scale].
 ## [param cam_forward] — camera forward direction in local space, used to orient
 ## the prism faces towards the viewer.
+## [param mat_boundary] — material for open (boundary) edges, which are drawn as
+## a dashed run instead of a solid ribbon.  Pass [code]null[/code] to draw every
+## unselected edge solid.
+##
+## Selection wins over boundary styling: a selected open edge draws solid orange
+## like any other selection, so selection feedback is never weakened by the dashes.
 func _draw_edges(
 		gbm: GoBuildMesh,
 		sel: SelectionManager,
@@ -267,13 +336,18 @@ func _draw_edges(
 		mat_selected_ribbon: Variant = null,
 		scale: float = 1.0,
 		cam_forward: Vector3 = Vector3.FORWARD,
+		mat_boundary: Variant = null,
 ) -> void:
 	var lines_selected_fb   := PackedVector3Array()
 	var sel_ribbon_verts    := PackedVector3Array()
 	var norm_ribbon_verts   := PackedVector3Array()
+	var boundary_verts      := PackedVector3Array()
 	var use_ribbon: bool    = mat_selected_ribbon != null
+	var split_boundary: bool = mat_boundary != null
 	var hw_sel: float       = VERTEX_CUBE_HALF * _EDGE_SELECTED_RIBBON_RATIO * scale
 	var hw_norm: float       = VERTEX_CUBE_HALF * _EDGE_UNSELECTED_RIBBON_RATIO * scale
+	var dash: float         = _EDGE_BOUNDARY_DASH_LEN * scale
+	var gap: float          = _EDGE_BOUNDARY_GAP_LEN * scale
 
 	for idx: int in gbm.edges.size():
 		var edge: GoBuildEdge = gbm.edges[idx]
@@ -285,24 +359,19 @@ func _draw_edges(
 			else:
 				lines_selected_fb.append(va)
 				lines_selected_fb.append(vb)
+		elif split_boundary and edge.is_boundary():
+			boundary_verts.append_array(
+					_edge_dashed_prism_tris(va, vb, hw_norm, cam_forward, dash, gap))
 		else:
 			norm_ribbon_verts.append_array(_edge_prism_tris(va, vb, hw_norm, cam_forward))
 
-	if not norm_ribbon_verts.is_empty():
-		var arrays: Array = []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = norm_ribbon_verts
-		var m := ArrayMesh.new()
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		add_mesh(m, mat_normal)
+	if split_boundary:
+		_add_ribbon_mesh(boundary_verts, mat_boundary as Material)
 
-	if use_ribbon and not sel_ribbon_verts.is_empty():
-		var arrays: Array = []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = sel_ribbon_verts
-		var m := ArrayMesh.new()
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		add_mesh(m, mat_selected_ribbon as Material)
+	_add_ribbon_mesh(norm_ribbon_verts, mat_normal)
+
+	if use_ribbon:
+		_add_ribbon_mesh(sel_ribbon_verts, mat_selected_ribbon as Material)
 	elif not lines_selected_fb.is_empty():
 		add_lines(lines_selected_fb, mat_selected)
 
@@ -349,7 +418,59 @@ func _solid_cube_tris_at(pos: Vector3, half: float) -> PackedVector3Array:
 ## face always faces the camera.
 ##
 ## Returns an empty array when the edge is degenerate (zero length).
-func _edge_prism_tris(
+## Build the prism triangles for a dashed run from [param va] to [param vb].
+##
+## Emits one prism per dash via [method _edge_prism_tris], so the output batches
+## into the same [ArrayMesh] as the solid ribbons and still costs a single
+## [method EditorNode3DGizmo.add_mesh] call.
+##
+## [param dash_len] and [param gap_len] arrive already multiplied by the gizmo
+## scale, so the pattern keeps a constant size on screen as the camera moves.
+##
+## An edge shorter than one dash is emitted whole: an open edge must never
+## vanish just because it is small, which is exactly when a hole is easiest to
+## miss.
+static func _edge_dashed_prism_tris(
+		va: Vector3,
+		vb: Vector3,
+		hw: float,
+		cam_forward: Vector3,
+		dash_len: float,
+		gap_len: float,
+) -> PackedVector3Array:
+	var result := PackedVector3Array()
+	var delta: Vector3 = vb - va
+	var total: float = delta.length()
+	if total < 1e-6:
+		return result
+	var dash: float = dash_len
+	var period: float = dash_len + gap_len
+	if dash <= 1e-6 or period <= 1e-6 or total <= dash:
+		return _edge_prism_tris(va, vb, hw, cam_forward)
+
+	# Dash size shrinks with the gizmo scale, which shrinks as the camera closes
+	# in.  Without a ceiling a long edge at close range emits tens of thousands
+	# of prisms and stalls the redraw, so stretch the period to fit the cap
+	# instead — the edge stays dashed, it just coarsens.
+	var count: int = int(floor((total - 1e-6) / period)) + 1
+	if count > _EDGE_BOUNDARY_MAX_DASHES:
+		var duty: float = dash / period
+		count = _EDGE_BOUNDARY_MAX_DASHES
+		period = total / float(count)
+		dash = period * duty
+
+	# Indexed rather than accumulated: `travelled += period` drifts by a float
+	# ulp per step and tips an exact-multiple edge into one extra empty dash.
+	var dir: Vector3 = delta / total
+	for i: int in count:
+		var start: float = float(i) * period
+		var seg_end: float = minf(start + dash, total)
+		result.append_array(_edge_prism_tris(
+				va + dir * start, va + dir * seg_end, hw, cam_forward))
+	return result
+
+
+static func _edge_prism_tris(
 		va: Vector3,
 		vb: Vector3,
 		hw: float,
@@ -496,7 +617,7 @@ func _draw_vertices(
 ##
 ## - Unselected faces: a billboard centre dot (teal) so the user can see all
 ##   faces even when none are selected.
-## - Selected faces: a fan-triangulated semi-transparent filled mesh so the
+## - Selected faces: a semi-transparent filled mesh so the
 ##   entire face surface is highlighted, plus no centre dot (the fill is
 ##   visually sufficient).
 ##
@@ -520,12 +641,9 @@ func _draw_face_centres(
 			continue
 
 		if sel.is_face_selected(idx):
-			# Fan-triangulate the face to build the fill mesh.
-			var v0: Vector3 = gbm.vertices[face.vertex_indices[0]]
-			for tri: int in range(face.vertex_indices.size() - 2):
-				fill_verts.append(v0)
-				fill_verts.append(gbm.vertices[face.vertex_indices[tri + 1]])
-				fill_verts.append(gbm.vertices[face.vertex_indices[tri + 2]])
+			for tri: Array in gbm.face_triangles(idx):
+				for li: int in tri:
+					fill_verts.append(gbm.vertices[face.vertex_indices[li]])
 		else:
 			# Centre dot for unselected faces.
 			var centre := Vector3.ZERO

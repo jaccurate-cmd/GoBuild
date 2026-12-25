@@ -1,16 +1,19 @@
 ## Auto UV planar projection for GoBuild faces.
 ##
 ## Projects each selected face onto the plane implied by its dominant normal
-## axis, using 1 mesh unit = 1 texture tile by default. This gives the desired
-## blockout behaviour for checker or metre textures: a face spanning 2 units
+## axis, using 1 mesh unit = 1 texture tile by default. A face spanning 2 units
 ## across U produces a UV span of 2 and therefore repeats twice.
+##
+## Coordinates are measured from the mesh origin, not from each face's own corner,
+## so a texture runs on unbroken across neighbouring faces and stays put when a
+## face is split, extruded or resized.
 class_name PlanarProjection
 extends RefCounted
 
 # Self-preloads — dependency order:
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
-const _UV_UTILS_SCRIPT := preload("res://addons/go_build/uv/uv_projection_utils.gd")
+const _BOX_SCRIPT := preload("res://addons/go_build/uv/box_projection.gd")
 
 
 ## Reproject [param face_indices] onto their dominant axis planes.
@@ -26,41 +29,5 @@ static func apply(
 		units_per_tile: float = 1.0,
 		offset: Vector2 = Vector2.ZERO,
 ) -> void:
-	if mesh == null or units_per_tile <= 0.0:
-		return
-	for face_idx: int in face_indices:
-		if face_idx < 0 or face_idx >= mesh.faces.size():
-			continue
-		_apply_to_face(mesh, mesh.faces[face_idx], units_per_tile, offset)
-
-
-static func _apply_to_face(
-		mesh: GoBuildMesh,
-		face: GoBuildFace,
-		units_per_tile: float,
-		offset: Vector2,
-) -> void:
-	var vc: int = face.vertex_indices.size()
-	if vc < 3:
-		return
-
-	var normal: Vector3 = mesh.compute_face_normal(face)
-	var projected: Array[Vector2] = []
-	projected.resize(vc)
-
-	var min_u: float = INF
-	var min_v: float = INF
-	for i: int in vc:
-		var point: Vector3 = mesh.vertices[face.vertex_indices[i]]
-		var uv: Vector2 = UVProjectionUtils.project_to_dominant_axis(point, normal)
-		projected[i] = uv
-		min_u = minf(min_u, uv.x)
-		min_v = minf(min_v, uv.y)
-
-	face.uvs.resize(vc)
-	for i: int in vc:
-		var uv: Vector2 = projected[i]
-		face.uvs[i] = Vector2(
-			(uv.x - min_u) / units_per_tile,
-			(uv.y - min_v) / units_per_tile,
-		) + offset
+	# Box projection in the mesh's own space.
+	BoxProjection.apply(mesh, face_indices, units_per_tile, Transform3D.IDENTITY, offset)

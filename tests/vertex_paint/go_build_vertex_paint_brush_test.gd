@@ -52,10 +52,10 @@ func assert_color_equal(actual: Color, expected: Color, delta: float = 0.001) ->
 	assert_float(actual.a).is_equal_approx(expected.a, delta)
 
 
-func test_paint_near_origin_selects_nearby_vertices() -> void:
+func test_paint_near_corner_selects_nearby_vertices() -> void:
 	var mesh := _make_unit_cube()
 	GoBuildVertexPaintBrush.paint_vertices_in_radius(
-		mesh, Vector3.ZERO, 1.0,
+		mesh, Vector3(0.5, 0.5, 0.5), 1.0,
 		Color.RED, VertexColorOperation.BlendMode.MIX,
 		VertexColorOperation.CHANNEL_ALL, 1.0)
 	var red_count: int = 0
@@ -111,29 +111,41 @@ func test_paint_channel_mask_r_only() -> void:
 	var mesh := _make_unit_cube()
 	GoBuildVertexPaintBrush.paint_vertices_in_radius(
 		mesh, Vector3.ZERO, 10.0,
-		Color.RED, VertexColorOperation.BlendMode.MIX,
+		Color(0.25, 0.0, 0.0), VertexColorOperation.BlendMode.MIX,
 		VertexColorOperation.CHANNEL_R, 1.0)
+	# The cube starts white; only red may change.
 	for c: Color in mesh.vertex_colors:
-		assert_float(c.r).is_equal_approx(1.0, 0.001)
-		assert_float(c.g).is_equal_approx(0.0, 0.001)
-		assert_float(c.b).is_equal_approx(0.0, 0.001)
-		assert_float(c.a).is_equal_approx(1.0, 0.001)
+		assert_color_equal(c, Color(0.25, 1.0, 1.0))
+
+
+func _make_paint_node() -> GoBuildMeshInstance:
+	var node: GoBuildMeshInstance = auto_free(GoBuildMeshInstance.new())
+	node.go_build_mesh = _make_unit_cube()
+	return node
 
 
 func test_begin_end_stroke_lifecycle() -> void:
 	var brush := GoBuildVertexPaintBrush.new()
 	assert_bool(brush.is_active()).is_false()
-	brush.begin_stroke(null)
+	brush.begin_stroke(_make_paint_node())
 	assert_bool(brush.is_active()).is_true()
 	brush.end_stroke(null, null)
 	assert_bool(brush.is_active()).is_false()
 
 
-func test_cancel_stroke_deactivates() -> void:
+func test_cancel_stroke_restores_the_colors() -> void:
+	var brush := GoBuildVertexPaintBrush.new()
+	var node := _make_paint_node()
+	brush.begin_stroke(node)
+	node.go_build_mesh.vertex_colors[0] = Color.RED
+	brush.cancel_stroke(node)
+	assert_bool(brush.is_active()).is_false()
+	assert_color_equal(node.go_build_mesh.vertex_colors[0], Color.WHITE)
+
+
+func test_begin_stroke_without_a_mesh_does_nothing() -> void:
 	var brush := GoBuildVertexPaintBrush.new()
 	brush.begin_stroke(null)
-	assert_bool(brush.is_active()).is_true()
-	brush.cancel_stroke(null)
 	assert_bool(brush.is_active()).is_false()
 
 

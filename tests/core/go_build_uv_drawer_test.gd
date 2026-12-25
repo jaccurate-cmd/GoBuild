@@ -3,7 +3,8 @@
 ## Verified here (scene-runner approach — drawer added to test-suite scene tree):
 ##   - [method GoBuildUvDrawer.uv_action_name] returns correct strings for every mode.
 ##   - All projection buttons are disabled when no target is set.
-##   - All projection buttons are disabled when target is in non-face mode.
+##   - All projection buttons are disabled in Vertex and Edge mode.
+##   - All projection buttons are enabled in Object mode.
 ##   - All projection buttons are disabled in Face mode with no selection.
 ##   - All projection buttons are enabled in Face mode with at least one face selected.
 ##   - [method GoBuildUvDrawer.cancel_preview] is safe to call when no preview is active.
@@ -98,16 +99,17 @@ func test_all_buttons_disabled_without_target() -> void:
 # Button state — non-face modes
 # ---------------------------------------------------------------------------
 
-func test_all_buttons_disabled_in_object_mode() -> void:
+func test_all_buttons_enabled_in_object_mode() -> void:
+	# Object mode projects every face.
 	var d    := _make_drawer()
 	var node := _make_node_with_quad()
 	d.set_target(node)
 	node.selection.set_mode(SelectionManager.Mode.OBJECT)
 	d.refresh_buttons()
-	assert_bool(d._planar_uv_btn.disabled).is_true()
-	assert_bool(d._box_uv_btn.disabled).is_true()
-	assert_bool(d._cylindrical_uv_btn.disabled).is_true()
-	assert_bool(d._spherical_uv_btn.disabled).is_true()
+	assert_bool(d._planar_uv_btn.disabled).is_false()
+	assert_bool(d._box_uv_btn.disabled).is_false()
+	assert_bool(d._cylindrical_uv_btn.disabled).is_false()
+	assert_bool(d._spherical_uv_btn.disabled).is_false()
 
 
 func test_all_buttons_disabled_in_vertex_mode() -> void:

@@ -200,4 +200,7 @@ static func apply(
 
 	if changed:
 		ds.prev_uv = canvas_uv
+		for fi: int in sel_faces:
+			if fi >= 0 and fi < mesh.faces.size():
+				mesh.faces[fi].uv_projection_mode = GoBuildFace.UvMode.CUSTOM
 	return changed

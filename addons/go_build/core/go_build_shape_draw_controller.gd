@@ -181,7 +181,6 @@ func start(
 	_drawn_height = 0.0
 	_drag_dir_x = 1.0
 	_drag_dir_z = 1.0
-	_snap_step = _TRANSFORM_HELPERS_SCRIPT.get_snap_step(-1.0)
 	_state = DrawState.POSITION
 	_last_drawn_key = ""
 	_last_topology_key = ""
@@ -210,7 +209,6 @@ func start_at_position(
 	_drawn_height = 0.0
 	_drag_dir_x = 1.0
 	_drag_dir_z = 1.0
-	_snap_step = _TRANSFORM_HELPERS_SCRIPT.get_snap_step(-1.0)
 	_state = DrawState.POSITION
 	_last_drawn_key = ""
 	_last_topology_key = ""

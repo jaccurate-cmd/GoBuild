@@ -1,7 +1,8 @@
 ## Draws the interactive cut tool's preview into the 3D viewport overlay.
 ##
 ## Consumes the screen-space dictionary produced by
-## [method GoBuildCutController.overlay_data]: a marker on each cut point, a
+## [method GoBuildCutController.overlay_data] or
+## [method GoBuildClipController.overlay_data]: a marker on each cut point, a
 ## dashed rubber-band line between them, and the status line naming the step the
 ## tool is waiting on.
 ##

@@ -64,10 +64,10 @@ static func apply(
 
 	# Both splits happen before the face is divided.  Neither renumbers an
 	# existing vertex, face, or edge, so the indices captured above stay valid.
-	var vert_a: int = _split_edge(mesh, edge_a, points["a"])
-	var vert_b: int = _split_edge(mesh, edge_b, points["b"])
+	var vert_a: int = _vertex_at(mesh, edge_a, points["a"])
+	var vert_b: int = _vertex_at(mesh, edge_b, points["b"])
 
-	_split_face(mesh, face_index, vert_a, vert_b)
+	split_face(mesh, face_index, vert_a, vert_b)
 	mesh.rebuild_edges()
 	return mesh.find_edge(vert_a, vert_b)
 
@@ -189,20 +189,30 @@ static func _cut_is_valid(n: int, point_a: Dictionary, point_b: Dictionary) -> b
 # Edge splitting
 # ---------------------------------------------------------------------------
 
-## Resolve [param point] to a vertex index, creating one on [param ei] and
-## threading it through every adjacent face when the point is mid-edge.
-static func _split_edge(mesh: GoBuildMesh, ei: int, point: Dictionary) -> int:
-	if point.has("vertex"):
-		return point["vertex"]
+## Resolve [param point] to a vertex index, splitting [param ei] when the point is
+## mid-edge.
+static func _vertex_at(mesh: GoBuildMesh, ei: int, point: Dictionary) -> int:
+	return point["vertex"] if point.has("vertex") else split_edge(mesh, ei, point["edge_t"])
 
+
+## Put a vertex at [param t] along the edge [param ei], threading it through every
+## face on the edge.  Both parts of a hard edge stay hard.  Returns the new vertex.
+##
+## No existing vertex, face, or edge is renumbered, so several edges can be split in
+## a row; call [method GoBuildMesh.rebuild_edges] once afterwards.
+static func split_edge(mesh: GoBuildMesh, ei: int, t: float) -> int:
 	var edge: GoBuildEdge = mesh.edges[ei]
 	var va: int = edge.vertex_a
 	var vb: int = edge.vertex_b
-	var t: float = point["edge_t"]
 	var pos: Vector3 = mesh.vertices[va].lerp(mesh.vertices[vb], t)
 	var mid: int = mesh.append_vertex_lerp(va, vb, pos, t)
 	for fi: int in edge.face_indices:
 		_insert_into_face(mesh.faces[fi], va, vb, mid, t)
+	if edge.is_hard:
+		mesh.hard_edge_pairs.erase(Vector2i(mini(va, vb), maxi(va, vb)))
+		# The new vertex always has the highest index.
+		mesh.hard_edge_pairs.append(Vector2i(va, mid))
+		mesh.hard_edge_pairs.append(Vector2i(vb, mid))
 	return mid
 
 
@@ -254,7 +264,10 @@ static func _insert_uv(
 
 ## Replace [param face_index] with the side of the cut running from
 ## [param vert_a] to [param vert_b], and append the other side.
-static func _split_face(
+##
+## Both vertices have to be on the face already, and not next to each other.
+## [method GoBuildMesh.rebuild_edges] is left to the caller.
+static func split_face(
 		mesh: GoBuildMesh,
 		face_index: int,
 		vert_a: int,
@@ -292,10 +305,5 @@ static func _slice_face(face: GoBuildFace, from: int, to: int) -> GoBuildFace:
 		for c: int in corners:
 			result.uv2s.append(face.uv2s[c])
 
-	result.material_index     = face.material_index
-	result.smooth_group       = face.smooth_group
-	result.uv_projection_mode = face.uv_projection_mode
-	result.uv_scale           = face.uv_scale
-	result.uv_offset          = face.uv_offset
-	result.uv_seam_rotation   = face.uv_seam_rotation
+	result.copy_settings_from(face)
 	return result

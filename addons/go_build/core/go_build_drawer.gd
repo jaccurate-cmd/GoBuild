@@ -149,6 +149,24 @@ func _register_op(btn: Button, condition: Callable) -> void:
 	_op_entries.append({"button": btn, "condition": condition})
 
 
+## [code]true[/code] in Face mode with at least one face selected.
+func _cond_face_any() -> bool:
+	return _target != null \
+			and _target.selection.get_mode() == SelectionManager.Mode.FACE \
+			and not _target.selection.get_selected_faces().is_empty()
+
+
+## [code]true[/code] in Face mode with at least two faces selected.
+func _cond_face_multiple() -> bool:
+	return _cond_face_any() and _target.selection.get_selected_faces().size() >= 2
+
+
+## [code]true[/code] in Face mode with a selection, or in Object mode with a mesh.
+func _cond_face_any_or_object() -> bool:
+	return _cond_face_any() or (_target != null and _target.go_build_mesh != null
+			and _target.selection.get_mode() == SelectionManager.Mode.OBJECT)
+
+
 ## Apply [param op_callable] as a single undo/redo [param action_name] on the
 ## active target, then optionally clear the selection and refresh gizmos.
 ##

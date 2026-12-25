@@ -26,9 +26,9 @@
 ##      the direction gets the duplicate.
 ##
 ## Algorithm for edge rip:
-##   1. Collect all vertex indices from selected edges and the faces adjacent
-##      to those edges.
-##   2. Delegate to [method apply_vertices] with the computed vertex and face sets.
+##   1. Follow the selected edges and collect the faces on one side of them
+##      ([method edge_rip_faces]).
+##   2. Delegate to [method apply_vertices] with the edge vertices and those faces.
 ##
 ## Drag variants apply the rip, then translate the duplicate vertices along
 ## [param direction] by [param distance].  Because the param preview system restores
@@ -230,24 +230,14 @@ static func apply_vertex_drag(
 		distance: float,
 ) -> Array[int]:
 	var ripped: Array[int] = apply_vertices(mesh, vertex_indices, face_indices, direction)
-	GoBuildDebug.log("[Rip] apply_vertex_drag: ripped=%s direction=%s distance=%.3f" \
-			% [str(ripped), str(direction), distance])
-	if ripped.is_empty():
-		return ripped
-
-	var offset: Vector3 = direction * distance
-	GoBuildDebug.log("[Rip] applying offset=%s to %d ripped vertices" % [str(offset), ripped.size()])
-	for vi: int in ripped:
-		mesh.vertices[vi] = mesh.vertices[vi] + offset
-
+	_translate(mesh, ripped, direction * distance)
 	return ripped
 
 
 ## Rip along [param edge_indices] on [param mesh].
 ##
-## Collects the two endpoint vertices of each selected edge and the faces adjacent
-## to those edges, then delegates to [method apply_vertices] with the computed
-## vertex and face sets.
+## The faces on one side of the edges ([method edge_rip_faces]) come away from
+## the rest of the mesh along them.
 ##
 ## [method GoBuildMesh.rebuild_edges] is called automatically on completion.
 ##
@@ -261,28 +251,14 @@ static func apply_edges(
 
 	mesh.rebuild_edges()
 
-	var sel_edges: Dictionary = {}
-	for ei: int in edge_indices:
-		if ei >= 0 and ei < mesh.edges.size():
-			sel_edges[ei] = true
-
-	var vertex_set: Dictionary = {}
-	var face_set: Dictionary = {}
-	for ei: int in sel_edges:
-		var edge: GoBuildEdge = mesh.edges[ei]
-		vertex_set[edge.vertex_a] = true
-		vertex_set[edge.vertex_b] = true
-		for fi: int in edge.face_indices:
-			face_set[fi] = true
-
 	var verts: Array[int] = []
-	for vi: int in vertex_set:
-		verts.append(vi)
-	var faces: Array[int] = []
-	for fi: int in face_set:
-		faces.append(fi)
-
-	return apply_vertices(mesh, verts, faces)
+	for ei: int in edge_indices:
+		if ei < 0 or ei >= mesh.edges.size():
+			continue
+		for vi: int in [mesh.edges[ei].vertex_a, mesh.edges[ei].vertex_b]:
+			if not verts.has(vi):
+				verts.append(vi)
+	return apply_vertices(mesh, verts, edge_rip_faces(mesh, edge_indices))
 
 
 ## Rip along [param edge_indices] and drag the ripped piece by [param distance]
@@ -297,29 +273,30 @@ static func apply_edge_drag(
 		direction: Vector3,
 		distance: float,
 ) -> Array[int]:
-	if mesh == null or edge_indices.is_empty():
-		return []
+	var ripped: Array[int] = apply_edges(mesh, edge_indices)
+	_translate(mesh, ripped, direction * distance)
+	return ripped
 
-	mesh.rebuild_edges()
 
-	var vertex_set: Dictionary = {}
-	var face_set: Dictionary = {}
-	for ei: int in edge_indices:
-		if ei >= 0 and ei < mesh.edges.size():
-			var edge: GoBuildEdge = mesh.edges[ei]
-			vertex_set[edge.vertex_a] = true
-			vertex_set[edge.vertex_b] = true
-			for fi: int in edge.face_indices:
-				face_set[fi] = true
-
-	var verts: Array[int] = []
-	for vi: int in vertex_set:
-		verts.append(vi)
-	var faces: Array[int] = []
-	for fi: int in face_set:
-		faces.append(fi)
-
-	return apply_vertex_drag(mesh, verts, faces, direction, distance)
+## Return the faces that come away when ripping along [param edge_indices]: those
+## on one side of the edges.  Connected edges all use the same side.
+##
+## Where the rip runs on through a vertex, or ends at the border of the mesh, every
+## face on that side of the vertex is included, so the seam opens fully.
+## Requires an up-to-date edge list ([method GoBuildMesh.rebuild_edges]).
+static func edge_rip_faces(mesh: GoBuildMesh, edge_indices: Array[int]) -> Array[int]:
+	var side_of_edge: Dictionary = _pick_sides(mesh, edge_indices)
+	var faces: Dictionary = {}
+	for ei: int in side_of_edge:
+		var edge: GoBuildEdge = mesh.edges[ei]
+		faces[side_of_edge[ei]] = true
+		if edge.face_indices.size() < 2:
+			continue
+		for vi: int in [edge.vertex_a, edge.vertex_b]:
+			faces.merge(_faces_on_side(mesh, vi, side_of_edge[ei], side_of_edge))
+	var result: Array[int] = []
+	result.assign(faces.keys())
+	return result
 
 
 ## Compute the average outward normal of the ripped faces (in local space).
@@ -367,3 +344,73 @@ static func _remove_degenerate_faces(mesh: GoBuildMesh) -> void:
 		if seen.size() >= 3:
 			new_faces.append(face)
 	mesh.faces = new_faces
+
+
+static func _translate(mesh: GoBuildMesh, vertex_indices: Array[int], offset: Vector3) -> void:
+	for vi: int in vertex_indices:
+		mesh.vertices[vi] += offset
+
+
+## Map each selected edge to the face on its ripped side.  Connected edges are
+## walked in one direction, so that they all pick the same side.
+static func _pick_sides(mesh: GoBuildMesh, edge_indices: Array[int]) -> Dictionary:
+	var sides: Dictionary = {}
+	for seed_edge: int in edge_indices:
+		if seed_edge < 0 or seed_edge >= mesh.edges.size():
+			continue
+		# Each entry is an edge and the vertex it is walked from.
+		var stack: Array[Vector2i] = [Vector2i(seed_edge, mesh.edges[seed_edge].vertex_a)]
+		while not stack.is_empty():
+			var step: Vector2i = stack.pop_back()
+			if sides.has(step.x):
+				continue
+			var from: int = step.y
+			var to: int = _other_end(mesh, step.x, from)
+			sides[step.x] = _face_beside(mesh, step.x, from, to)
+			for ei: int in mesh.edges_of_vertex(to):
+				if edge_indices.has(ei):
+					stack.append(Vector2i(ei, to))
+			for ei: int in mesh.edges_of_vertex(from):
+				if edge_indices.has(ei):
+					stack.append(Vector2i(ei, _other_end(mesh, ei, from)))
+	return sides
+
+
+static func _other_end(mesh: GoBuildMesh, edge_index: int, vertex_index: int) -> int:
+	var edge: GoBuildEdge = mesh.edges[edge_index]
+	return edge.vertex_b if edge.vertex_a == vertex_index else edge.vertex_a
+
+
+## The face wound along [param from] → [param to], or the edge's first face when
+## there is none, as on the border of the mesh.
+static func _face_beside(mesh: GoBuildMesh, edge_index: int, from: int, to: int) -> int:
+	var candidates: Array[int] = mesh.edges[edge_index].face_indices
+	for fi: int in candidates:
+		var ring: Array[int] = mesh.faces[fi].vertex_indices
+		if ring[(ring.find(from) + 1) % ring.size()] == to:
+			return fi
+	return candidates[0]
+
+
+## The faces around [param vertex_index] reachable from [param start_face] without
+## crossing a ripped edge.  Empty when they lead round to the other side of one:
+## the rip ends there, inside the mesh.
+static func _faces_on_side(
+		mesh: GoBuildMesh, vertex_index: int, start_face: int, side_of_edge: Dictionary,
+) -> Dictionary:
+	var reached: Dictionary = {}
+	var stack: Array[int] = [start_face]
+	while not stack.is_empty():
+		var fi: int = stack.pop_back()
+		if reached.has(fi):
+			continue
+		reached[fi] = true
+		for ei: int in mesh.edges_of_vertex(vertex_index):
+			var edge: GoBuildEdge = mesh.edges[ei]
+			if not edge.face_indices.has(fi):
+				continue
+			if not side_of_edge.has(ei):
+				stack.append_array(edge.face_indices)
+			elif side_of_edge[ei] != fi:
+				return {}
+	return reached

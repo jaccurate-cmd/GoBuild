@@ -92,6 +92,10 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 					cc_avg += cc[vi]
 				cc[c_idx] = cc_avg / float(vc)
 
+		var uv_centre := Vector2.ZERO
+		for uv: Vector2 in face.uvs:
+			uv_centre += uv / float(vc)
+
 		var new_quads: Array[GoBuildFace] = []
 		for k: int in vc:
 			var va: int = face.vertex_indices[k]
@@ -108,9 +112,13 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 			# CCW-from-outside convention used throughout GoBuildMesh operations.
 			var q := GoBuildFace.new()
 			q.vertex_indices = [va, mid_next, c_idx, mid_prev]
-			q.uvs = [Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)]
-			q.material_index = face.material_index
-			q.smooth_group   = face.smooth_group
+			if face.uvs.size() == vc:
+				var uv: Vector2 = face.uvs[k]
+				q.uvs = [uv, (uv + face.uvs[(k + 1) % vc]) * 0.5, uv_centre,
+						(uv + face.uvs[(k - 1 + vc) % vc]) * 0.5]
+			else:
+				q.uvs = [Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)]
+			q.copy_settings_from(face)
 			new_quads.append(q)
 
 		replacements.append(new_quads)

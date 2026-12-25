@@ -173,8 +173,7 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 		for vi: int in ring:
 			merged_face.vertex_indices.append(vi)
 		var first_face: GoBuildFace = mesh.faces[group[0]]
-		merged_face.material_index = first_face.material_index
-		merged_face.smooth_group = first_face.smooth_group
+		merged_face.copy_settings_from(first_face)
 		var uv_map: Dictionary = {}
 		for fi: int in group:
 			var face: GoBuildFace = mesh.faces[fi]

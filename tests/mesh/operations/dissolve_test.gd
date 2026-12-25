@@ -51,12 +51,12 @@ func _make_cube() -> GoBuildMesh:
 		Vector3(0, 1, 0), Vector3(1, 1, 0), Vector3(1, 1, 1), Vector3(0, 1, 1),
 	]
 	var faces_data: Array = [
-		[0, 1, 5, 4],  # Front
-		[1, 2, 6, 5],  # Right
-		[2, 3, 7, 6],  # Back
-		[3, 0, 4, 7],  # Left
-		[4, 5, 6, 7],  # Top
-		[0, 3, 2, 1],  # Bottom
+		[4, 5, 1, 0],  # Back
+		[5, 6, 2, 1],  # Right
+		[6, 7, 3, 2],  # Front
+		[7, 4, 0, 3],  # Left
+		[7, 6, 5, 4],  # Top
+		[1, 2, 3, 0],  # Bottom
 	]
 	for fd: Array in faces_data:
 		var f := GoBuildFace.new()
@@ -143,13 +143,11 @@ func test_dissolve_vertex_cube_corner_winding() -> void:
 			merged = f
 			break
 	assert_not_null(merged, "Should find a hexagonal face")
-	# Compute its normal — should point outward (positive Y or positive X-ish).
 	var normal: Vector3 = mesh.compute_face_normal(merged)
-	# The corner at vertex 1 (1,0,0) should produce a normal that points
-	# roughly outward from the corner. It should have positive components
-	# in the directions of the original faces (front=+Z, right=+X, bottom=-Y).
+	# Vertex 1 is the corner of the right (+X), bottom (-Y) and back (-Z) faces.
 	assert_float(normal.x).is_greater(0.0, "Normal should point outward (+X)")
-	assert_float(normal.z).is_greater(0.0, "Normal should point outward (+Z)")
+	assert_float(normal.y).is_less(0.0)
+	assert_float(normal.z).is_less(0.0)
 
 
 func test_dissolve_vertex_skips_two_face_corner() -> void:

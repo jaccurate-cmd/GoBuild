@@ -20,14 +20,107 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Clip tool** — `ClipOperation.apply(mesh, plane, cap, transform)` slices the whole
+  mesh along a plane and keeps the part in front of it. In the viewport (`Shift+X`, or
+  Clip in the General drawer) drag a line over the mesh, adjust its ends with a live
+  preview, and apply with `Enter`, or `Space` to go on clipping. `Shift+X` switches
+  between the front, the back, and both as two meshes; `C` closes the cut with a face.
+  Works on one mesh at a time. Ring-shaped openings, such as a cut through a pipe, stay
+  open
+- **`[` / `]`** step the grid size in the 3D viewport
+- **Half-edge topology layer** — `GoBuildHalfEdgeGraph` is now the authoritative
+  connectivity structure, rebuilt alongside the edge list by `rebuild_edges()`.
+  Each face corner becomes a directed `GoBuildHalfEdge` (`origin`/`twin`/`next`/
+  `prev`/`face`/`edge`) linked into a cyclic face loop, and every edge with only one
+  adjacent face gains a synthesised boundary half-edge, so twins are total and holes
+  are walkable. `GoBuildEdge.half_edge` is the entry point from an edge selection.
+  New mesh API: `half_edge_between`, `half_edges_of_face`, `outgoing_half_edges`,
+  `half_edge_destination`, `face_across_edge`, `is_manifold`, `is_closed`,
+  `non_manifold_edges`, `boundary_vertex_loops`. Non-manifold input (an edge used by
+  3+ faces, or by two faces wound the same way) is recorded rather than fatal: the
+  surplus half-edges degrade to boundaries so a broken mesh stays editable
+- **Weld Mesh** — `EdgeMergeOperation.weld_topology(mesh, epsilon)` merges vertices
+  sharing a position and drops faces duplicating another face's vertex set, so every
+  interior edge ends up shared by exactly two faces. Returns a report dictionary
+  (vertices merged, faces removed, manifold, boundary loop count). Button in the
+  General drawer; aimed at imported geometry, which arrives as loose triangles
+- **Merge Edges** — `EdgeMergeOperation.merge_edges(mesh, edge_indices)` merges two
+  selected edges into one: endpoints are paired by whichever pairing is closer (so
+  selection order does not matter), pulled to their midpoint, and welded, closing a
+  seam without adding geometry. Coincident partners move with their group. Refuses
+  edges that share a vertex or a face. Edge drawer button + context menu (ID 28)
+- **Merge Line** — `EdgeMergeOperation.merge_collinear(mesh, edge_indices, angle)`
+  joins collinear edges by removing the vertex between them, undoing a subdivision or
+  tidying up after a cut. A vertex qualifies at valence 2 within the angle tolerance;
+  corners and triangle vertices are left alone. Edge drawer button + context menu (ID 29)
+
+- **Open edges are drawn dashed** — edges with a single adjacent face render as a dashed
+  magenta run instead of a solid ribbon, so holes in a surface read at a glance rather
+  than having to be inferred from shading. Shown only while a face or an edge is actually
+  selected (`GoBuildGizmo._should_style_open_edges`), so the dashes stay out of the way on
+  a mesh that is legitimately open; Vertex and Object mode never show them, since a mode
+  change clears every element set. Selection still wins: a selected open edge draws solid
+  orange like any other selection. Dash and gap sizes scale with the gizmo so the pattern holds
+  a constant size on screen; `GoBuildConstants.EDGE_BOUNDARY_DASH_LEN` /
+  `EDGE_BOUNDARY_GAP_LEN` / `EDGE_BOUNDARY_MAX_DASHES` tune it. New materials
+  `mat_edge_boundary` and `mat_edge_boundary_context` plus their `_depth` twins
 - **Cut tool** — draw a line from a point on one edge to a point on another edge
   of the same face to split it in two. Click to place each point; the preview line
   turns red when the cut would be rejected. Points snap to corners, `Ctrl` snaps to
   quarter steps along the edge, `Esc` drops the anchor and then leaves the tool.
   Mid-edge cut points are inserted into neighbouring faces too, so the surface stays
   watertight. Panel button in the Edge drawer or the `K` shortcut; one undo step per cut
+- **Face Texture drawer** — each face can now keep its own texture axes, scale and offset,
+  which stay in place as the mesh is edited. In Face mode:
+  - **Align** to the world grid, to the face or to the current view, and turn by any angle
+  - **Fit** the texture to a face, or one axis of it, with repeats; "Treat selection as one"
+    spreads it across every selected face
+  - **Wrap** the first selected face's texture over the others, unbroken around corners
+- **Bevel segments** — the Edge drawer sets how many quads round off each bevelled edge
+- **Tangents** in baked meshes, so normal maps light correctly on every face
+- **`Custom` UV mode** — set automatically on faces whose UVs were edited by hand, packed
+  or imported. Auto UV leaves these faces alone; projecting a face again clears it
+
+### Changed
+- **Planar UVs are measured from the mesh origin** instead of restarting on each face, so
+  textures run on across neighbouring faces. Planar faces that are re-projected can shift
+- **Planar and Box UVs place textures upright** and match "To Grid" in the Face Texture
+  drawer. They used to be flipped on floors and front walls and upside down on side walls,
+  so textures on existing meshes turn the next time the mesh is edited
+- **Cylindrical UVs place textures upright** too. Existing ones flip vertically the next
+  time the mesh is edited
+- **Pack Islands shrinks islands until they all fit**. Ones that did not fit used to stay
+  piled up in the corner, and shrunken ones could overlap
+- `WeldOperation._apply_remap_and_clean` is now public as `apply_remap_and_clean`,
+  shared with `EdgeMergeOperation` rather than duplicated
 
 ### Fixed
+- Grid snap set to "Editor" was always 1 m, because it read an editor setting that does
+  not exist. It now follows Translate Snap in Godot's Configure Snap dialog
+- Shape draw ignored the grid size picked in the toolbar unless it was changed mid-draw
+- Cutting through a hard edge made both parts of it soft
+- **Rip along edges opens the selected edges**. It used to leave them joined and tear the
+  faces around them instead, or do nothing when no other faces were attached
+- **Staircase underside** faced inwards, so it was invisible from below. Existing
+  staircases keep it until they are recreated or the bottom faces are flipped
+- **UV islands** are found by shared edges. Faces that only covered the same UVs, like the
+  sides of a new cube, counted as one island for Select Island, Pack, Stitch and Prep Tex
+- **Isolate view** no longer leaves the isolated channel behind as the vertex colours of a
+  mesh that had none
+- **Collision was missing from exported GLB files** — two separate faults in the same
+  path. glTF 2.0 has no collision primitive, so the generated `StaticBody3D` /
+  `CollisionShape3D` children were silently dropped by `GLTFDocument`; the exported mesh
+  node now carries Godot's scene-importer name hint (`-col` for concave, `-convcol` for
+  convex) so re-importing the GLB rebuilds the body and its shape. Opt out with
+  `GlbExporter.export_file(mi, path, false)`. Note the suffix is a Godot convention —
+  Blender, Unity and three.js read it as part of the node name
+- **The collision debug overlay was exported as real geometry** — `_collision_debug_mesh`
+  is a `MeshInstance3D` created only when `Engine.is_editor_hint()` is true, which is
+  exactly when an export runs, so `GLTFDocument.append_from_scene` walked into it and
+  wrote the translucent collision hull into every GLB as a second mesh — stranded at the
+  pre-export transform, since only the mesh node was zeroed. `GlbExporter` now detaches
+  the physics and editor-only children (`GoBuildMeshInstance.get_non_exportable_children`)
+  for the duration of the export and restores them afterwards
 - **Edge extrude created inverted normals** — the new quad walked its shared edge in the
   same direction as the face it grew from, which is the winding rule for two faces that
   disagree about which side is outward. It now walks it in the opposite direction, so the
@@ -36,6 +129,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   returning `AFTER_GUI_INPUT_STOP` from `_forward_3d_gui_input` stops further viewport
   handling but never accepts the event, so it went on to the Scene dock shortcut. `Delete`
   is now claimed in the global `_input` handler while the 3D viewport holds focus
+- **Extruding neighbouring faces left walls inside the mesh** — they now move as one region
+- **Bevelling edges that meet left holes, and `segments` was ignored** — corners are now
+  capped and the mesh stays closed; the width is limited to what fits
+- **Concave faces were filled wrongly** in the bake, picking, area and Triangulate
+- **UVs were lost** — hand edits by the next operation, saved UVs on scene load, and
+  original UVs by Subdivide and Loop Cut
+- **Undoing then redoing a UV canvas drag did not restore the drag**
+- **Hard edges jumped to other edges** when an operation removed unused vertices
+- **Imported Godot meshes were inside out**, and meshes without UVs raised errors
+- **Very small faces reported an upward normal** whatever way they faced
+- **Edits slowed sharply on larger meshes** — rebuilding connectivity at 2,400 faces takes
+  about a third of the time
 
 ---
 

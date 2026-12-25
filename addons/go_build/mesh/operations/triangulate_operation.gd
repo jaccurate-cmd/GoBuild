@@ -53,31 +53,10 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 
 		GoBuildDebug.log("[Triangulate] fi=%d vc=%d verts=%s" % [fi, vc, str(face.vertex_indices)])
 
-		# Compute the face normal for ear-clipping projection.
-		var normal: Vector3 = mesh.compute_face_normal(face)
-		GoBuildDebug.log("[Triangulate] normal=%s" % str(normal))
-
-		# Build 3D point array for ear_clip.
-		var points: Array[Vector3] = []
-		points.resize(vc)
-		for k: int in vc:
-			points[k] = mesh.vertices[face.vertex_indices[k]]
-
-		# Ear-clip returns triangles as arrays of 3 local indices (CCW).
-		var tris: Array = Triangulate.ear_clip(points, normal)
-		GoBuildDebug.log("[Triangulate] ear_clip returned %d triangles" % tris.size())
-		if tris.is_empty():
-			# Ear-clip can fail on non-planar faces where the 2D projection
-			# self-intersects. Fall back to fan triangulation.
-			# Fan returns CW-from-outside indices ([0, tri+2, tri+1]), but
-			# GoBuildFace stores CCW-from-outside. Swap the last two indices.
-			GoBuildDebug.log(
-					"[Triangulate] ear_clip failed for fi=%d, falling back to fan"
-					% fi)
-			var fan_tris: Array = Triangulate.fan(vc)
-			tris = []
-			for ft: Array in fan_tris:
-				tris.append([ft[0], ft[2], ft[1]])
+		# face_triangles is CW-from-outside, faces are stored CCW — so swap two corners.
+		var tris: Array = []
+		for tri: Array in mesh.face_triangles(fi):
+			tris.append([tri[0], tri[2], tri[1]])
 
 		# Build replacement triangle faces.
 		var new_faces: Array[GoBuildFace] = []
@@ -98,12 +77,7 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 					uvs[li] = Vector2.ZERO
 			tface.vertex_indices = vis
 			tface.uvs = uvs
-			tface.material_index = face.material_index
-			tface.smooth_group = face.smooth_group
-			tface.uv_projection_mode = face.uv_projection_mode
-			tface.uv_scale = face.uv_scale
-			tface.uv_offset = face.uv_offset
-			tface.uv_seam_rotation = face.uv_seam_rotation
+			tface.copy_settings_from(face)
 			new_faces[ti] = tface
 
 		# Replace original face with first triangle, append the rest.

@@ -1768,6 +1768,9 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Extrude Edge", 21)
 				popup.add_item("Rip  (V)", 26)
 				popup.add_item("Dissolve", 27)
+				if sel.get_selected_edges().size() == 2:
+					popup.add_item("Merge Edges", 28)
+				popup.add_item("Merge Line (Collinear)", 29)
 				popup.add_separator()
 				popup.add_item("Hard Edge", 24)
 				popup.add_item("Soft Edge", 25)
@@ -1917,6 +1920,12 @@ func _on_context_menu_pressed(
 		27:  # Dissolve edge
 			if _panel != null:
 				_panel.trigger_dissolve()
+		28:  # Merge two selected edges
+			if _panel != null:
+				_panel.trigger_merge_edges()
+		29:  # Merge collinear edges
+			if _panel != null:
+				_panel.trigger_merge_line()
 		34:  # Flat shading
 			if _panel != null:
 				_panel.trigger_flat()

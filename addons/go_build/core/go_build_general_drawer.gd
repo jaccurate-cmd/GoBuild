@@ -1,8 +1,8 @@
 ## General-purpose operations drawer for the GoBuild editor panel.
 ##
 ## Hosts the Delete button (mode-aware across Vertex / Edge / Face modes),
-## the Debug logging toggle, the Show back-faces toggle, and the Auto UV
-## mode selector.
+## the Weld Mesh repair button, the Debug logging toggle, the Show back-faces
+## toggle, and the Auto UV mode selector.
 ##
 ## Drop into any [VBoxContainer] with [method Node.add_child].  After adding:
 ##   - Call [method GoBuildDrawer.set_plugin] once.
@@ -20,11 +20,18 @@ const _DRAWER_SCRIPT_G      := preload("res://addons/go_build/core/go_build_draw
 const _FACE_SCRIPT_G        := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _DELETE_SCRIPT_G      := \
 		preload("res://addons/go_build/mesh/operations/delete_operation.gd")
+const _CLIP_SCRIPT_G        := \
+		preload("res://addons/go_build/mesh/operations/clip_operation.gd")
+const _CLIP_CTRL_SCRIPT_G   := preload("res://addons/go_build/core/go_build_clip_controller.gd")
 const _DEBUG_SCRIPT_G       := preload("res://addons/go_build/core/go_build_debug.gd")
+const _EDGE_MERGE_SCRIPT_G  := \
+		preload("res://addons/go_build/mesh/operations/edge_merge_operation.gd")
 const _UNDO_SPIN_SCRIPT_G   := preload("res://addons/go_build/core/go_build_undo_spin_box.gd")
 
 # Widgets — exposed for tests where useful.
 var _delete_btn:    Button    = null
+var _weld_btn:      Button    = null
+var _clip_btn:      Button    = null
 var _cull_check:    CheckBox  = null
 var _xray_check:    CheckBox  = null
 var _face_n_check:   CheckBox  = null
@@ -59,6 +66,24 @@ func _ready() -> void:
 	_delete_btn.pressed.connect(_on_delete_pressed)
 	general_grid.add_child(_delete_btn)
 	_register_op(_delete_btn, _cond_any_selection)
+
+	_weld_btn = _op_button("Weld Mesh",
+		"Weld the whole mesh into one connected surface: vertices sharing a\n"
+		+ "position are merged and duplicate faces dropped, so each interior\n"
+		+ "edge ends up shared by exactly two faces.\n"
+		+ "Use it on imported geometry, which arrives as loose triangles.")
+	_weld_btn.pressed.connect(_on_weld_pressed)
+	general_grid.add_child(_weld_btn)
+	_register_op(_weld_btn, _cond_has_mesh)
+
+	_clip_btn = _op_button("Clip",
+		"Slice the whole mesh along a line drawn over it (Shift+X).\n"
+		+ "Shift+X switches the side to keep, or keeps both as separate meshes.\n"
+		+ "C closes the cut with a face.  Ring-shaped openings, such as a cut\n"
+		+ "through a pipe, stay open.")
+	_clip_btn.pressed.connect(_on_clip_pressed)
+	general_grid.add_child(_clip_btn)
+	_register_op(_clip_btn, _cond_has_mesh)
 
 	# ── Debug logging toggle ─────────────────────────────────────────────
 	var dbg_toggle := CheckBox.new()
@@ -257,9 +282,26 @@ func trigger_delete() -> void:
 	_on_delete_pressed()
 
 
+## Equivalent to pressing the Clip button — arms the interactive clip tool.
+func trigger_clip() -> void:
+	_on_clip_pressed()
+
+
+## Equivalent to pressing the Weld Mesh button.
+func trigger_weld() -> void:
+	_on_weld_pressed()
+
+
 # ---------------------------------------------------------------------------
 # Conditions
 # ---------------------------------------------------------------------------
+
+## Weld repairs the whole mesh, so it only needs geometry to work on rather
+## than a selection.
+func _cond_has_mesh() -> bool:
+	return _target != null and _target.go_build_mesh != null \
+			and not _target.go_build_mesh.faces.is_empty()
+
 
 func _cond_any_selection() -> bool:
 	if _target == null:
@@ -519,3 +561,61 @@ func cancel_auto_uv_params() -> void:
 	_target.bake()
 	_auto_uv_snapshot = {}
 	_sync_auto_uv_params(_target)
+
+
+## Weld the active mesh and log what changed, so a no-op is distinguishable
+## from a repair that actually merged something.
+func _on_weld_pressed() -> void:
+	if _target == null or _plugin == null or _target.go_build_mesh == null:
+		return
+	var mesh: GoBuildMesh = _target.go_build_mesh
+	var op := func() -> void:
+		var report: Dictionary = EdgeMergeOperation.weld_topology(mesh)
+		GoBuildDebug.log("[WeldMesh] merged=%d verts, removed=%d faces, manifold=%s" \
+			% [report["vertices_merged"], report["faces_removed"], str(report["is_manifold"])])
+	_run_op("Weld Mesh", op)
+
+
+## Arm the interactive clip tool.  Each clip is its own undo step.
+func _on_clip_pressed() -> void:
+	if _plugin != null and _cond_has_mesh():
+		_plugin.call("begin_clip_tool", _commit_clip.bind(_target))
+
+
+## Clip [param node] along [param world_plane].  Keeping both parts leaves the front
+## in the node and puts the back in a new one beside it.
+func _commit_clip(
+		world_plane: Plane, keep: GoBuildClipController.Keep, cap: bool,
+		node: GoBuildMeshInstance) -> void:
+	if not is_instance_valid(node) or _plugin == null:
+		return
+	var plane: Plane = GoBuildClipController.local_plane(node, world_plane, keep)
+	if not ClipOperation.can_apply(node.go_build_mesh, plane):
+		return
+	var transform: Transform3D = node.global_transform
+	var snapshot: Dictionary = node.go_build_mesh.take_snapshot()
+	var clip := func() -> void:
+		ClipOperation.apply(node.go_build_mesh, plane, cap, transform)
+
+	var ur: EditorUndoRedoManager = _plugin.get_undo_redo()
+	ur.create_action("Clip")
+	ur.add_do_method(node, "_do_operation", clip)
+	ur.add_undo_method(node, "restore_and_bake", snapshot)
+	if keep == GoBuildClipController.Keep.BOTH:
+		var back_mesh := GoBuildMesh.new()
+		back_mesh.restore_snapshot(snapshot)
+		ClipOperation.apply(back_mesh, -plane, cap, transform)
+		var back: GoBuildMeshInstance = node.copy_with_mesh(back_mesh)
+		var parent: Node = node.get_parent()
+		if node.owner == null:  # The scene root cannot have a sibling.
+			parent = node
+			back.transform = Transform3D.IDENTITY
+		ur.add_do_method(parent, "add_child", back, true)
+		ur.add_do_method(back, "set_owner", node if node.owner == null else node.owner)
+		# World-space Auto UV needs the node to be in the tree.
+		ur.add_do_method(back, "_do_operation", func() -> void: pass)
+		ur.add_do_reference(back)
+		ur.add_undo_method(parent, "remove_child", back)
+	ur.commit_action()
+	node.selection.clear()
+	node.update_gizmos()

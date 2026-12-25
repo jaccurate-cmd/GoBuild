@@ -1357,7 +1357,7 @@ func _commit_island_drag() -> void:
 			action_name = "Scale UV Island"
 	var ur: EditorUndoRedoManager = _plugin.get_undo_redo()
 	ur.create_action(action_name)
-	ur.add_do_method(self, "_noop")
+	ur.add_do_method(_target, "restore_and_bake", _target.go_build_mesh.take_snapshot())
 	ur.add_undo_method(_target, "restore_and_bake", snapshot)
 	ur.commit_action()
 
@@ -1371,12 +1371,6 @@ func _cancel_island_drag() -> void:
 	_island_dragging = false
 	_island_drag_state = null
 	queue_redraw()
-
-
-## No-op used as the "do" step of an island transform undo action
-## (the transform has already been applied live during the drag).
-func _noop() -> void:
-	pass
 
 
 # ---------------------------------------------------------------------------
@@ -1445,7 +1439,7 @@ func _commit_vert_drag() -> void:
 	var snapshot := _vert_drag_state.snapshot
 	var ur: EditorUndoRedoManager = _plugin.get_undo_redo()
 	ur.create_action("Move UV Vertices")
-	ur.add_do_method(self, "_noop")
+	ur.add_do_method(_target, "restore_and_bake", _target.go_build_mesh.take_snapshot())
 	ur.add_undo_method(_target, "restore_and_bake", snapshot)
 	ur.commit_action()
 

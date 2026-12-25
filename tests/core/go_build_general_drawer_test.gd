@@ -121,3 +121,23 @@ func test_delete_enabled_in_face_mode_with_selection() -> void:
 	node.selection.select_face(0)
 	d.refresh_buttons()
 	assert_bool(d._delete_btn.disabled).is_false()
+
+
+# ---------------------------------------------------------------------------
+# Weld Mesh
+# ---------------------------------------------------------------------------
+
+func test_weld_button_disabled_without_target() -> void:
+	var d := _make_drawer()
+	d.refresh_buttons()
+	assert_bool(d._weld_btn.disabled).is_true()
+
+
+## Weld repairs the whole mesh, so unlike Delete it must not need a selection.
+func test_weld_button_enabled_with_a_mesh_and_no_selection() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	d.set_target(node)
+	node.selection.clear()
+	d.refresh_buttons()
+	assert_bool(d._weld_btn.disabled).is_false()

@@ -6,6 +6,8 @@
 ##   - Extrude/Bevel/Loop Cut/Hard/Soft enabled in Edge mode with ≥1 edge selected.
 ##   - All buttons disabled in Edge mode with no edges selected.
 ##   - Bridge disabled with only 1 boundary edge; enabled with ≥2 boundary edges.
+##   - Merge enabled only with exactly 2 edges selected.
+##   - Merge Line enabled with ≥1 edge selected.
 @tool
 extends GdUnitTestSuite
 
@@ -144,3 +146,74 @@ func test_bridge_enabled_with_two_boundary_edges() -> void:
 	node.selection.select_edge(1)
 	d.refresh_buttons()
 	assert_bool(d._bridge_btn.disabled).is_false()
+
+
+# ---------------------------------------------------------------------------
+# Merge / Merge Line
+# ---------------------------------------------------------------------------
+
+func test_merge_buttons_disabled_without_target() -> void:
+	var d := _make_drawer()
+	d.refresh_buttons()
+	assert_bool(d._merge_btn.disabled).is_true()
+	assert_bool(d._merge_line_btn.disabled).is_true()
+
+
+func test_merge_disabled_with_one_edge_selected() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	d.set_target(node)
+	node.selection.set_mode(SelectionManager.Mode.EDGE)
+	node.selection.set_selected_edges([0])
+	d.refresh_buttons()
+	assert_bool(d._merge_btn.disabled).is_true()
+
+
+func test_merge_enabled_with_exactly_two_edges_selected() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	d.set_target(node)
+	node.selection.set_mode(SelectionManager.Mode.EDGE)
+	node.selection.set_selected_edges([0, 1])
+	d.refresh_buttons()
+	assert_bool(d._merge_btn.disabled).is_false()
+
+
+func test_merge_disabled_with_three_edges_selected() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	d.set_target(node)
+	node.selection.set_mode(SelectionManager.Mode.EDGE)
+	node.selection.set_selected_edges([0, 1, 2])
+	d.refresh_buttons()
+	assert_bool(d._merge_btn.disabled).is_true()
+
+
+func test_merge_disabled_in_object_mode() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	d.set_target(node)
+	node.selection.set_mode(SelectionManager.Mode.OBJECT)
+	d.refresh_buttons()
+	assert_bool(d._merge_btn.disabled).is_true()
+	assert_bool(d._merge_line_btn.disabled).is_true()
+
+
+func test_merge_line_enabled_with_one_edge_selected() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	d.set_target(node)
+	node.selection.set_mode(SelectionManager.Mode.EDGE)
+	node.selection.set_selected_edges([0])
+	d.refresh_buttons()
+	assert_bool(d._merge_line_btn.disabled).is_false()
+
+
+func test_merge_line_disabled_with_no_selection() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	d.set_target(node)
+	node.selection.set_mode(SelectionManager.Mode.EDGE)
+	node.selection.clear()
+	d.refresh_buttons()
+	assert_bool(d._merge_line_btn.disabled).is_true()

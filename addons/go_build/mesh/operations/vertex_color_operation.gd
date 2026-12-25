@@ -184,18 +184,11 @@ static func set_vertices(
 static func swap_channel_to_vertex_colors(mesh: GoBuildMesh, target: TargetChannel) -> Array[Color]:
 	if mesh == null:
 		return []
-	var src: Array[Color] = _get_channel(mesh, target)
-	if src.is_empty():
-		_ensure_channel(mesh, target)
-		src = _get_channel(mesh, target)
-	var stash: Array[Color] = []
-	stash.resize(mesh.vertex_colors.size())
-	for i: int in mesh.vertex_colors.size():
-		stash[i] = mesh.vertex_colors[i]
-	mesh.vertex_colors.clear()
-	mesh.vertex_colors.resize(mesh.vertices.size())
-	for i: int in mesh.vertices.size():
-		mesh.vertex_colors[i] = src[i] if i < src.size() else Color()
+	# A mesh without colours needs a full stash too: an empty one cannot be restored.
+	_ensure_channel(mesh, TargetChannel.COLOR)
+	_ensure_channel(mesh, target)
+	var stash: Array[Color] = mesh.vertex_colors.duplicate()
+	mesh.vertex_colors = _get_channel(mesh, target).duplicate()
 	return stash
 
 

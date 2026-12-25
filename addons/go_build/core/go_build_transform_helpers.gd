@@ -13,20 +13,60 @@ const _EDGE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_edge
 const _SEL_MGR_SCRIPT       := preload("res://addons/go_build/core/selection_manager.gd")
 
 
-## Return the grid-snap step from EditorSettings ([code]editors/3d/grid_step[/code]).
-##
-## If [param snap_step_override] is positive, it is returned directly.
-## Falls back to [code]1.0[/code] if the key is absent or the editor is not
-## running (headless / tests).
+## Return the grid-snap step: [param snap_step_override] if it is positive, otherwise
+## the Translate Snap from the 3D editor's Configure Snap dialog.
+## Outside the editor (headless / tests) that falls back to [code]1.0[/code].
 static func get_snap_step(snap_step_override: float = -1.0) -> float:
 	if snap_step_override > 0.0:
 		return snap_step_override
 	if not Engine.is_editor_hint():
 		return 1.0
-	var es: EditorSettings = EditorInterface.get_editor_settings()
-	if es.has_setting("editors/3d/grid_step"):
-		return maxf(float(es.get_setting("editors/3d/grid_step")), 0.001)
-	return 1.0
+	var step: float = EditorInterface.get_node_3d_translate_snap()
+	# Godot reports a tenth of the step while Shift is held.  Here Shift has other
+	# jobs, such as Extrude, that must not change the grid.
+	if Input.is_key_pressed(KEY_SHIFT):
+		step *= 10.0
+	return maxf(step, 0.001)
+
+
+## Index of the grid size in [param presets] one step finer ([param direction] < 0) or
+## coarser than [param current], or [code]-1[/code] at the end of the list.
+## Presets are in ascending order; entries that are not positive are skipped.
+static func next_snap_preset(
+		presets: Array[float], current: float, direction: int) -> int:
+	var found: int = -1
+	for i: int in presets.size():
+		if presets[i] <= 0.0 or is_equal_approx(presets[i], current):
+			continue
+		if direction > 0 and presets[i] > current:
+			return i
+		if direction < 0 and presets[i] < current:
+			found = i
+	return found
+
+
+## Snap [param point], which lies on [param plane], to the world grid while staying on
+## the plane: the nearest point where a grid line passes through it.  On a plane along
+## the grid that is a grid corner.
+static func snap_to_plane_grid(point: Vector3, plane: Plane, step: float) -> Vector3:
+	var best: Vector3 = point
+	var best_distance: float = INF
+	for axis: int in 3:
+		# Grid lines that run along the plane never pass through it.
+		if absf(plane.normal[axis]) < 1e-3:
+			continue
+		var u: int = (axis + 1) % 3
+		var v: int = (axis + 2) % 3
+		for corner: int in 4:
+			var on_line: Vector3 = point
+			on_line[u] = (floorf(point[u] / step) + (corner & 1)) * step
+			on_line[v] = (floorf(point[v] / step) + (corner >> 1)) * step
+			on_line[axis] -= plane.distance_to(on_line) / plane.normal[axis]
+			var distance: float = point.distance_squared_to(on_line)
+			if distance < best_distance:
+				best_distance = distance
+				best = on_line
+	return best
 
 
 ## Return the local-space unit vector for axis index 0=X, 1=Y, 2=Z.

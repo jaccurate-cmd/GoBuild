@@ -72,7 +72,7 @@ static func apply_merge(mesh: GoBuildMesh, vertex_indices: Array[int]) -> void:
 	for i: int in range(1, valid.size()):
 		remap[valid[i]] = canonical
 
-	_apply_remap_and_clean(mesh, remap)
+	apply_remap_and_clean(mesh, remap)
 
 
 ## Merge all vertex pairs on [param mesh] within [param threshold] distance.
@@ -86,22 +86,12 @@ static func apply_weld_by_threshold(mesh: GoBuildMesh, threshold: float = 0.0001
 	if mesh == null or mesh.vertices.size() < 2:
 		return
 
-	var n: int = mesh.vertices.size()
-	var parent: Array[int] = []
-	parent.resize(n)
-	for i: int in n:
-		parent[i] = i
-
-	var t_sq: float = threshold * threshold
-	for i: int in n:
-		for j: int in range(i + 1, n):
-			if mesh.vertices[i].distance_squared_to(mesh.vertices[j]) <= t_sq:
-				_union(parent, i, j)
+	var canonical_of: Array[int] = group_by_distance(mesh.vertices, threshold)
 
 	# Group members by canonical root.
 	var groups: Dictionary = {}   # root → Array[int]
-	for i: int in n:
-		var root: int = _find(parent, i)
+	for i: int in canonical_of.size():
+		var root: int = canonical_of[i]
 		if not groups.has(root):
 			groups[root] = [] as Array
 		(groups[root] as Array).append(i)
@@ -144,7 +134,7 @@ static func apply_weld_by_threshold(mesh: GoBuildMesh, threshold: float = 0.0001
 		mesh.rebuild_edges()
 		return
 
-	_apply_remap_and_clean(mesh, remap)
+	apply_remap_and_clean(mesh, remap)
 
 
 # ---------------------------------------------------------------------------
@@ -156,13 +146,18 @@ static func apply_weld_by_threshold(mesh: GoBuildMesh, threshold: float = 0.0001
 ##
 ## [param remap] maps old vertex index → canonical survivor index.
 ## Vertices not in the map are left unchanged.
-static func _apply_remap_and_clean(mesh: GoBuildMesh, remap: Dictionary) -> void:
+##
+## Public because every operation that collapses vertices together needs the
+## identical clean-up; see [EdgeMergeOperation].
+static func apply_remap_and_clean(mesh: GoBuildMesh, remap: Dictionary) -> void:
 	# Rewrite face indices through the remap.
 	for face: GoBuildFace in mesh.faces:
 		for k: int in face.vertex_indices.size():
 			var old_vi: int = face.vertex_indices[k]
 			if remap.has(old_vi):
 				face.vertex_indices[k] = remap[old_vi]
+
+	mesh.remap_hard_edges(remap)
 
 	# Remove degenerate faces: any face where the set of distinct vertex indices
 	# has fewer than 3 elements is no longer a valid polygon.
@@ -184,20 +179,63 @@ static func _has_enough_distinct_verts(face: GoBuildFace) -> bool:
 	return seen.size() >= 3
 
 
+## Group [param positions] lying within [param threshold] of each other.
+##
+## Returns an array parallel to [param positions] holding, for each entry, the
+## lowest index in its group.  Membership is transitive: a chain of points each
+## within range of the next forms one group.
+##
+## Points are bucketed into a grid so only neighbours are compared, keeping the
+## cost close to linear.
+static func group_by_distance(positions: Array[Vector3], threshold: float) -> Array[int]:
+	var n: int = positions.size()
+	var parent: Array[int] = []
+	parent.assign(range(n))
+
+	var cell: float = maxf(threshold * 4.0, 1e-3)
+	# Off-round shift, so coordinates on tidy grid values do not sit exactly on a
+	# cell border and have to search the cells on both sides.
+	var shift := Vector3.ONE * cell * 0.37
+	var reach := Vector3.ONE * threshold
+	var t_sq: float = threshold * threshold
+	var cells: Dictionary = {}   # Vector3i → Array[int]
+	for i: int in n:
+		var pos: Vector3 = positions[i]
+		var lo := Vector3i(((pos + shift - reach) / cell).floor())
+		var hi := Vector3i(((pos + shift + reach) / cell).floor())
+		for x: int in range(lo.x, hi.x + 1):
+			for y: int in range(lo.y, hi.y + 1):
+				for z: int in range(lo.z, hi.z + 1):
+					for j: int in cells.get(Vector3i(x, y, z), []):
+						if pos.distance_squared_to(positions[j]) <= t_sq:
+							union_roots(parent, i, j)
+		var own := Vector3i(((pos + shift) / cell).floor())
+		if cells.has(own):
+			(cells[own] as Array).append(i)
+		else:
+			cells[own] = [i]
+
+	for i: int in n:
+		parent[i] = find_root(parent, i)
+	return parent
+
+
 # ---------------------------------------------------------------------------
 # Union-find helpers
 # ---------------------------------------------------------------------------
 
-static func _find(parent: Array[int], i: int) -> int:
+## Return the root (lowest index) of the group containing [param i].
+static func find_root(parent: Array[int], i: int) -> int:
 	while parent[i] != i:
 		parent[i] = parent[parent[i]]   # Path compression (halving).
 		i = parent[i]
 	return i
 
 
-static func _union(parent: Array[int], a: int, b: int) -> void:
-	var ra: int = _find(parent, a)
-	var rb: int = _find(parent, b)
+## Join the groups containing [param a] and [param b].
+static func union_roots(parent: Array[int], a: int, b: int) -> void:
+	var ra: int = find_root(parent, a)
+	var rb: int = find_root(parent, b)
 	if ra != rb:
 		# Always attach the higher root to the lower so the canonical root
 		# is also the lowest index in the group.

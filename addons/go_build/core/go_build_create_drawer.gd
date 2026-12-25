@@ -359,7 +359,7 @@ func _on_import_mesh_pressed() -> void:
 	if not src_mesh is ArrayMesh:
 		push_warning("GoBuild: mesh must be an ArrayMesh (imported GLTF/OBJ or generated)")
 		return
-	var go_mesh: GoBuildMesh = MeshImport.from_array_mesh(src_mesh as ArrayMesh)
+	var go_mesh: GoBuildMesh = MeshImport.from_array_mesh(src_mesh as ArrayMesh, true)
 	if go_mesh.faces.is_empty():
 		push_warning("GoBuild: imported mesh has no geometry")
 		return

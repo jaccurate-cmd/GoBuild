@@ -24,6 +24,7 @@ func _make_quad() -> GoBuildMesh:
 	f.vertex_indices = [0, 1, 2, 3]
 	f.uvs = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
 	mesh.faces.append(f)
+	mesh.vertex_colors = [Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]
 	mesh.rebuild_edges()
 	return mesh
 
@@ -383,6 +384,18 @@ func test_restore_vertex_colors_clears_stash() -> void:
 	assert_int(stash.size()).is_equal(0)
 
 
+func test_restore_vertex_colors_on_a_mesh_without_colors() -> void:
+	# Leaving the isolate view must not keep the isolated channel as the colours.
+	var mesh := _make_quad()
+	mesh.vertex_colors.clear()
+	var stash: Array[Color] = VertexColorOperation.swap_channel_to_vertex_colors(
+		mesh, VertexColorOperation.TargetChannel.CUSTOM0)
+	VertexColorOperation.restore_vertex_colors(mesh, stash)
+	assert_int(mesh.vertex_colors.size()).is_equal(4)
+	for c: Color in mesh.vertex_colors:
+		assert_color_equal(c, Color.WHITE)
+
+
 func test_restore_vertex_colors_empty_stash_is_noop() -> void:
 	var mesh := _make_quad()
 	mesh.vertex_colors[0] = Color.RED
@@ -429,6 +442,7 @@ func test_sync_channel_empty_custom_channel_is_noop() -> void:
 
 func test_swap_then_modify_then_restore() -> void:
 	var mesh := _make_two_quads()
+	VertexColorOperation.fill_all(mesh, Color.WHITE)
 	mesh.vertex_colors[0] = Color.RED
 	mesh.vertex_colors[1] = Color.GREEN
 	VertexColorOperation.fill_all(mesh, Color(0.0, 0.0, 0.0, 0.0),

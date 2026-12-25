@@ -54,3 +54,10 @@ func test_stitch_empty_selection() -> void:
 	gbm.vertices = [Vector3.ZERO]
 	var count := UvStitchIslands.apply(gbm, [])
 	assert_int(count).is_equal(0)
+
+
+func test_stitch_stacked_faces() -> void:
+	# Neighbouring cube faces cover the same UVs but are still separate islands.
+	var gbm := CubeGenerator.generate()
+	gbm.rebuild_edges()
+	assert_int(UvStitchIslands.apply(gbm, [0, 2])).is_equal(1)

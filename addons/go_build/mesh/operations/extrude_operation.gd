@@ -1,20 +1,15 @@
 ## Extrude face(s) operation for [GoBuildMesh].
 ##
-## Extrudes each selected face along its own face normal by a configurable
-## distance.  For each face the operation:
-##   1. Creates new vertices at the original ring positions offset by
-##      [code]normal × distance[/code].
-##   2. Adds side quads around the perimeter connecting the original (bottom)
-##      ring to the new (top) ring.
-##   3. Replaces the original face's vertex_indices with the new top-ring
-##      indices so the face appears at the extruded position.
+## Selected faces that share an edge are extruded together as one region: side
+## walls go up only along the region's outline, and the faces stay joined to each
+## other on top.  Faces that share nothing, or only touch at a corner, extrude
+## separately.
 ##
-## Multiple selected faces are each extruded independently in this first
-## implementation.  Shared-edge merging (needed to avoid internal gaps when
-## two adjacent faces are co-selected) is deferred to a later pass.
+## Every face moves [param distance] along its own normal.  Where a region bends,
+## shared vertices move along the mitre so the walls keep an even thickness.
 ##
-## Call [method GoBuildMesh.rebuild_edges] after the operation to keep edge
-## topology in sync — this class calls it automatically inside [method apply].
+## [method GoBuildMesh.rebuild_edges] is called automatically inside
+## [method apply].
 @tool
 class_name ExtrudeOperation
 extends RefCounted
@@ -26,82 +21,139 @@ extends RefCounted
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
+const _WELD_SCRIPT := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
+const _HE_GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge_graph.gd")
 
 
-## Extrude the faces at [param face_indices] on [param mesh] by [param distance]
-## along each face's own outward normal.
+## Extrude the faces at [param face_indices] on [param mesh] by [param distance].
 ##
-## Invalid (out-of-range) indices are silently skipped.
-## Degenerate faces (fewer than 3 vertices) are silently skipped.
-## [method GoBuildMesh.rebuild_edges] is called automatically on completion.
+## Invalid (out-of-range) indices and degenerate faces are silently skipped.
+## The selected faces keep their indices and UVs and end up on top.
 static func apply(mesh: GoBuildMesh, face_indices: Array[int], distance: float) -> void:
-	if mesh == null or face_indices.is_empty():
+	if mesh == null:
 		return
 
-	# Validate indices up-front so _extrude_single_face can assume they are in range.
-	var valid_indices: Array[int] = []
+	var selected: Dictionary = {}   # face index → id of its first corner
+	var corner_count: int = 0
 	for fi: int in face_indices:
-		if fi >= 0 and fi < mesh.faces.size():
-			valid_indices.append(fi)
-
-	if valid_indices.is_empty():
+		if fi >= 0 and fi < mesh.faces.size() and not selected.has(fi) \
+				and mesh.faces[fi].vertex_indices.size() >= 3:
+			selected[fi] = corner_count
+			corner_count += mesh.faces[fi].vertex_indices.size()
+	if selected.is_empty():
 		return
 
-	for fi: int in valid_indices:
-		_extrude_single_face(mesh, fi, distance)
+	# Work from faces rather than a possibly stale edge list.
+	var edge_uses: Dictionary = {}   # edge key → Array of [face index, corner]
+	for fi: int in selected:
+		var ring: Array[int] = mesh.faces[fi].vertex_indices
+		for k: int in ring.size():
+			var key: int = GoBuildHalfEdgeGraph.edge_key(ring[k], ring[(k + 1) % ring.size()])
+			if not edge_uses.has(key):
+				edge_uses[key] = []
+			(edge_uses[key] as Array).append([fi, k])
 
+	var parent: Array[int] = _join_corners(mesh, selected, corner_count, edge_uses)
+	var top_of: Dictionary = _create_top_vertices(mesh, selected, parent, distance)
+
+	for uses: Array in edge_uses.values():
+		if uses.size() == 2:
+			continue   # Inside the region — no wall.
+		for use: Array in uses:
+			_add_wall(mesh, use[0], use[1], selected[use[0]], parent, top_of)
+
+	for fi: int in selected:
+		var face: GoBuildFace = mesh.faces[fi]
+		for k: int in face.vertex_indices.size():
+			face.vertex_indices[k] = top_of[parent[selected[fi] + k]]
+
+	# Vertices in the middle of a region are no longer used by anything.
+	mesh.compact_vertices()
 	mesh.rebuild_edges()
 
 
-## Extrude a single face by [param distance] along its outward face normal.
-##
-## Algorithm:
-##   1. Compute the face normal via [method GoBuildMesh.compute_face_normal].
-##   2. For each vertex in the face create a new vertex at
-##      [code]original_pos + normal × distance[/code].
-##   3. For each edge of the face (ik → ik+1), add a side quad with winding
-##      [code][ik, ik+1, jk+1, jk][/code] — CCW from outside, so
-##      [method GoBuildMesh.compute_face_normal] returns the correct outward
-##      normal for each side face (verified in the unit tests).
-##   4. Replace the original face's vertex_indices with the new top-ring
-##      indices.  The original UVs are preserved on the extruded top face.
-##
-## Side-face UV convention: simple planar (0,0)→(1,1) mapping per quad.
-static func _extrude_single_face(mesh: GoBuildMesh, face_index: int, distance: float) -> void:
-	var face: GoBuildFace = mesh.faces[face_index]
-	var vc: int = face.vertex_indices.size()
-	if vc < 3:
-		return  # Degenerate face — skip silently.
+## Group the corners of the selected faces that must share one top vertex: those
+## meeting at a vertex and connected through edges inside the region.  Returns the
+## group id of every corner.
+static func _join_corners(
+		mesh: GoBuildMesh,
+		selected: Dictionary,
+		corner_count: int,
+		edge_uses: Dictionary,
+) -> Array[int]:
+	var parent: Array[int] = []
+	parent.assign(range(corner_count))
+	for uses: Array in edge_uses.values():
+		if uses.size() != 2:
+			continue
+		var by_vertex: Dictionary = {}   # vertex → corner id in the first face
+		for use: Array in uses:
+			var ring: Array[int] = mesh.faces[use[0]].vertex_indices
+			for k: int in [use[1], (use[1] + 1) % ring.size()]:
+				var corner: int = selected[use[0]] + k
+				if by_vertex.has(ring[k]):
+					WeldOperation.union_roots(parent, by_vertex[ring[k]], corner)
+				else:
+					by_vertex[ring[k]] = corner
+	for corner: int in corner_count:
+		parent[corner] = WeldOperation.find_root(parent, corner)
+	return parent
 
-	var normal: Vector3 = mesh.compute_face_normal(face)
-	var offset: Vector3 = normal * distance
 
-	# ── 1. Create new top-ring vertices ────────────────────────────────────
-	var new_indices: Array[int] = []
-	new_indices.resize(vc)
-	for k: int in vc:
-		var orig_pos: Vector3 = mesh.vertices[face.vertex_indices[k]]
-		new_indices[k] = mesh.append_vertex_from(face.vertex_indices[k], orig_pos + offset)
+## Append one moved vertex per corner group.  Returns group id → vertex index.
+static func _create_top_vertices(
+		mesh: GoBuildMesh,
+		selected: Dictionary,
+		parent: Array[int],
+		distance: float,
+) -> Dictionary:
+	var source: Dictionary = {}    # group → original vertex index
+	var normals: Dictionary = {}   # group → distinct normals of the faces around it
+	for fi: int in selected:
+		var normal: Vector3 = mesh.compute_face_normal(mesh.faces[fi])
+		var ring: Array[int] = mesh.faces[fi].vertex_indices
+		for k: int in ring.size():
+			var group: int = parent[selected[fi] + k]
+			source[group] = ring[k]
+			if not normals.has(group):
+				normals[group] = []
+			# Count coplanar faces once so subdivided sides do not skew the mitre.
+			if not (normals[group] as Array).any(
+					func(n: Vector3) -> bool: return n.dot(normal) > 0.999):
+				(normals[group] as Array).append(normal)
 
-	# ── 2. Create side faces ────────────────────────────────────────────────
-	# Winding [bottom_a, bottom_b, top_b, top_a] is CCW from outside.
-	# Verified by Newell's method in the unit tests (test_extrude_side_face_normals).
-	for k: int in vc:
-		var k_next: int = (k + 1) % vc
-		var side := GoBuildFace.new()
-		side.vertex_indices = [
-			face.vertex_indices[k],
-			face.vertex_indices[k_next],
-			new_indices[k_next],
-			new_indices[k],
-		]
-		side.material_index = face.material_index
-		side.smooth_group   = face.smooth_group
-		# Simple planar UV for the side quad: bottom-left → bottom-right → top-right → top-left.
-		side.uvs = [Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)]
-		mesh.faces.append(side)
+	var top_of: Dictionary = {}
+	for group: int in source:
+		var sum := Vector3.ZERO
+		for n: Vector3 in normals[group]:
+			sum += n
+		var direction: Vector3 = sum.normalized()
+		var advance: float = 0.0   # Distance gained along each normal per unit moved.
+		for n: Vector3 in normals[group]:
+			advance += direction.dot(n) / normals[group].size()
+		# Capped so near-opposite faces cannot fling the vertex away.
+		var offset: Vector3 = direction * distance / maxf(advance, 0.2)
+		var vi: int = source[group]
+		top_of[group] = mesh.append_vertex_from(vi, mesh.vertices[vi] + offset)
+	return top_of
 
-	# ── 3. Update original face to use the new top-ring vertices ───────────
-	# Original UVs are preserved (they map the extruded top face the same way).
-	face.vertex_indices.assign(new_indices)
 
+## Add the side wall below edge [param k] of face [param fi].
+## Winding [bottom_a, bottom_b, top_b, top_a] is CCW from outside.
+static func _add_wall(
+		mesh: GoBuildMesh, fi: int, k: int, first_corner: int,
+		parent: Array[int], top_of: Dictionary) -> void:
+	var face: GoBuildFace = mesh.faces[fi]
+	var k_next: int = (k + 1) % face.vertex_indices.size()
+	var side := GoBuildFace.new()
+	side.vertex_indices = [
+		face.vertex_indices[k],
+		face.vertex_indices[k_next],
+		top_of[parent[first_corner + k_next]],
+		top_of[parent[first_corner + k]],
+	]
+	side.material_index = face.material_index
+	side.smooth_group   = face.smooth_group
+	# Simple planar UV for the side quad: bottom-left → bottom-right → top-right → top-left.
+	side.uvs = [Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)]
+	mesh.faces.append(side)

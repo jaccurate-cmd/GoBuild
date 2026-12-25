@@ -15,12 +15,12 @@ const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _IMPORT_SCRIPT := preload("res://addons/go_build/mesh/mesh_import.gd")
 
 
-## Build a CCW triangle on XZ plane (standard Godot winding).
+## Build a triangle on the XZ plane, CCW seen from +Y.
 func _make_ccw_triangle_mesh() -> ArrayMesh:
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([
-		Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 0, 1),
+		Vector3(0, 0, 0), Vector3(0, 0, 1), Vector3(1, 0, 0),
 	])
 	var arr_mesh := ArrayMesh.new()
 	arr_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -81,9 +81,9 @@ func _make_indexed_quad_mesh() -> ArrayMesh:
 func _make_cw_triangle_mesh() -> ArrayMesh:
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
-	# CW from outside: v0=(0,0,0), v1=(0,0,1), v2=(1,0,0)
+	# CW seen from +Y.
 	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([
-		Vector3(0, 0, 0), Vector3(0, 0, 1), Vector3(1, 0, 0),
+		Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 0, 1),
 	])
 	var arr_mesh := ArrayMesh.new()
 	arr_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -150,7 +150,7 @@ func test_import_ccw_winding_preserved() -> void:
 
 func test_import_cw_winding_reversed() -> void:
 	# GoBuild-baked CW triangle.
-	# CW from +Y: (0,0,0)→(0,0,1)→(1,0,0) — Newell would give -Y.
+	# CW from +Y: (0,0,0)→(1,0,0)→(0,0,1) — Newell would give -Y.
 	# With reverse_winding=true, it should become CCW and normal should be +Y.
 	var arr_mesh := _make_cw_triangle_mesh()
 	var go_mesh: GoBuildMesh = MeshImport.from_array_mesh(arr_mesh, true)
@@ -248,3 +248,13 @@ func assert_color_equal(actual: Color, expected: Color, delta: float = 0.001) ->
 	assert_float(actual.g).is_equal_approx(expected.g, delta)
 	assert_float(actual.b).is_equal_approx(expected.b, delta)
 	assert_float(actual.a).is_equal_approx(expected.a, delta)
+
+
+func test_import_godot_primitive_faces_outward() -> void:
+	var box := ArrayMesh.new()
+	box.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, BoxMesh.new().get_mesh_arrays())
+	var mesh: GoBuildMesh = MeshImport.from_array_mesh(box, true)
+	for face: GoBuildFace in mesh.faces:
+		var outward: Vector3 = mesh.compute_centroid(face.vertex_indices)
+		assert_float(mesh.compute_face_normal(face).dot(outward)).is_greater(0.0)
+		assert_int(face.uv_projection_mode).is_equal(GoBuildFace.UvMode.CUSTOM)

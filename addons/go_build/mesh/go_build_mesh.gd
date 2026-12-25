@@ -18,6 +18,7 @@ const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _WELD_SCRIPT := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
 const _TRIANGULATE_SCRIPT := preload("res://addons/go_build/mesh/triangulate.gd")
+const _HE_GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge_graph.gd")
 
 ## All vertex positions. Faces reference these by index.
 @export var vertices: Array[Vector3] = []
@@ -55,6 +56,18 @@ const _TRIANGULATE_SCRIPT := preload("res://addons/go_build/mesh/triangulate.gd"
 ## Derived edge list. Rebuilt via [method rebuild_edges] after face changes.
 var edges: Array[GoBuildEdge] = []
 
+## Half-edge connectivity graph — the authoritative topology layer.
+##
+## [member vertices] and [member GoBuildFace.vertex_indices] are the serialised
+## authoring form; this graph is what every adjacency question is answered from.
+## Rebuilt alongside [member edges] by [method rebuild_edges].
+##
+## Use it for traversal that the flat edge list cannot express: crossing an edge
+## to the face opposite ([method GoBuildHalfEdgeGraph.opposite_face]), walking
+## the fan around a vertex ([method GoBuildHalfEdgeGraph.outgoing_half_edges]),
+## or walking a hole ([method GoBuildHalfEdgeGraph.boundary_loops]).
+var topology: GoBuildHalfEdgeGraph = GoBuildHalfEdgeGraph.new()
+
 ## Coincident-vertex group map.  Parallel to [member vertices] — same size.
 ## [code]coincident_groups[i][/code] is the canonical group ID for vertex [code]i[/code],
 ## defined as the lowest vertex index in the coincident set.
@@ -86,9 +99,15 @@ var _vertex_to_edges: Dictionary = {}
 ## count as [code]faces[fi].vertex_indices[/code] (one edge per side).
 var _face_to_edges: Array = []
 
-## Maps canonical edge key [code]"min_max"[/code] → edge index.
+## Maps [method GoBuildHalfEdgeGraph.edge_key] → edge index.
 ## Provides O(1) lookup for [method find_edge] instead of O(E) scan.
 var _edge_lookup: Dictionary = {}
+
+## Triangulation of each face as of the last bake, parallel to [member faces].
+## Position-only updates must reuse it: dragging a vertex can turn a face concave
+## and so change its triangulation, which would no longer line up with the UVs
+## and normals already on the GPU.  Emptied by [method rebuild_edges].
+var _baked_triangles: Array = []
 
 
 # ---------------------------------------------------------------------------
@@ -129,6 +148,10 @@ func _bake_into(array_mesh: ArrayMesh) -> void:
 	for i in faces.size():
 		face_normals[i] = compute_face_normal(faces[i])
 
+	_baked_triangles.resize(faces.size())
+	for i in faces.size():
+		_baked_triangles[i] = _triangulate_face(faces[i], face_normals[i])
+
 	# Assign smooth-region IDs.  Each region is a connected set of faces with
 	# the same non-zero smooth_group joined through non-hard interior edges.
 	# Faces in the same region share averaged per-vertex normals; hard edges and
@@ -166,6 +189,7 @@ func _bake_into(array_mesh: ArrayMesh) -> void:
 		# Presence bits for custom channels (RGBA8_UNORM = format 0, no shift bits needed).
 		var has_colors: bool = vertex_colors.size() == vertices.size()
 		var flags: int = Mesh.ARRAY_FORMAT_VERTEX | Mesh.ARRAY_FORMAT_NORMAL \
+				| Mesh.ARRAY_FORMAT_TANGENT \
 				| Mesh.ARRAY_FORMAT_TEX_UV | Mesh.ARRAY_FORMAT_TEX_UV2
 		if has_colors:
 			flags |= Mesh.ARRAY_FORMAT_COLOR
@@ -237,7 +261,7 @@ func _compute_face_regions() -> Array[int]:
 	return result
 
 ## Build packed vertex-position byte arrays for all material surfaces, in the
-## same triangle fan order as [method _build_surface].
+## same triangle order as [method _build_surface].
 ##
 ## Returns one [PackedByteArray] per surface (ordered by material index —
 ## same order as the surfaces in an [ArrayMesh] produced by [method bake]).
@@ -263,9 +287,7 @@ func build_vertex_position_buffers() -> Array[PackedByteArray]:
 			var face: GoBuildFace = faces[fi]
 			if face.material_index != mat_idx:
 				continue
-			var vc: int = face.vertex_indices.size()
-			var local_tris: Array = Triangulate.fan(vc)
-			for tri: Array in local_tris:
+			for tri: Array in face_triangles(fi):
 				for li: int in tri:
 					verts.append(vertices[face.vertex_indices[li]])
 		result.append(verts.to_byte_array())
@@ -296,6 +318,7 @@ func _build_surface(
 ) -> Array:
 	var verts  := PackedVector3Array()
 	var norms  := PackedVector3Array()
+	var tangents := PackedFloat32Array()
 	var uvs_p  := PackedVector2Array()
 	var uv2s_p := PackedVector2Array()
 	var colors_p := PackedColorArray()
@@ -310,6 +333,7 @@ func _build_surface(
 	cc_active[1] = custom_channel_1.size() == vertices.size()
 	cc_active[2] = custom_channel_2.size() == vertices.size()
 	cc_active[3] = custom_channel_3.size() == vertices.size()
+	var any_cc: bool = cc_active.has(true)
 
 	for fi in faces.size():
 		var face: GoBuildFace = faces[fi]
@@ -317,47 +341,49 @@ func _build_surface(
 			continue
 
 		var fn: Vector3 = face_normals[fi]
-		var vc: int = face.vertex_indices.size()
+		var frame: Array[Vector3] = _uv_frame(face, fn)
+		# Faces without averaged normals share one tangent across all corners.
+		var tangent: PackedFloat32Array = _tangent(fn, frame)
+		var region_id: int = face_region[fi]
+		var ring: Array[int] = face.vertex_indices
+		var uvs: Array[Vector2] = face.uvs
+		var uv2s: Array[Vector2] = face.uv2s
 
-		# Fan triangulation from vertex 0.
-		# Triangulate.fan returns CW-from-outside indices ([0, tri+2, tri+1])
-		# which is the front-facing convention in Godot 4's Vulkan renderer.
+		# Triangles are CW-from-outside, the front-facing convention in Godot 4.
 		# face.vertex_indices deliberately remains CCW-from-outside so that
 		# compute_face_normal() (Newell) returns the correct outward normal.
-		var local_tris: Array = Triangulate.fan(vc)
-		for tri: Array in local_tris:
+		for tri: Array in _baked_triangles[fi]:
 			for li: int in tri:
-				var vi: int = face.vertex_indices[li]
+				var vi: int = ring[li]
 				verts.append(vertices[vi])
 
 				# Normal: region-based smooth average, or flat face normal.
-				var region_id: int = face_region[fi]
-				if region_id != -1 \
-						and smooth_normals.has(vi) \
-						and smooth_normals[vi].has(region_id):
-					norms.append(smooth_normals[vi][region_id])
-				else:
+				if region_id == -1:
 					norms.append(fn)
+				else:
+					var normal: Vector3 = smooth_normals[vi][region_id]
+					norms.append(normal)
+					tangent = _tangent(normal, frame)
+				tangents.append_array(tangent)
 
-				# UV0 — default Vector2.ZERO if not set.
-				uvs_p.append(face.uvs[li] if li < face.uvs.size() else Vector2.ZERO)
-
-				# UV1 (lightmap) — default Vector2.ZERO if not set.
-				uv2s_p.append(face.uv2s[li] if li < face.uv2s.size() else Vector2.ZERO)
+				# UV0 and UV1 (lightmap) — default Vector2.ZERO if not set.
+				uvs_p.append(uvs[li] if li < uvs.size() else Vector2.ZERO)
+				uv2s_p.append(uv2s[li] if li < uv2s.size() else Vector2.ZERO)
 
 				# Vertex colour — white if not set.
 				if has_colors:
 					colors_p.append(vertex_colors[vi])
 
 				# Custom channels — per-vertex float4, encoded as RGBA8 bytes.
-				if cc_active[0]:
-					_color_to_rgba8(custom_channel_0[vi], cc_arrays[0])
-				if cc_active[1]:
-					_color_to_rgba8(custom_channel_1[vi], cc_arrays[1])
-				if cc_active[2]:
-					_color_to_rgba8(custom_channel_2[vi], cc_arrays[2])
-				if cc_active[3]:
-					_color_to_rgba8(custom_channel_3[vi], cc_arrays[3])
+				if any_cc:
+					if cc_active[0]:
+						_color_to_rgba8(custom_channel_0[vi], cc_arrays[0])
+					if cc_active[1]:
+						_color_to_rgba8(custom_channel_1[vi], cc_arrays[1])
+					if cc_active[2]:
+						_color_to_rgba8(custom_channel_2[vi], cc_arrays[2])
+					if cc_active[3]:
+						_color_to_rgba8(custom_channel_3[vi], cc_arrays[3])
 
 	if verts.is_empty():
 		return []
@@ -366,6 +392,7 @@ func _build_surface(
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX]   = verts
 	arrays[Mesh.ARRAY_NORMAL]   = norms
+	arrays[Mesh.ARRAY_TANGENT]  = tangents
 	arrays[Mesh.ARRAY_TEX_UV]  = uvs_p
 	arrays[Mesh.ARRAY_TEX_UV2] = uv2s_p
 	if has_colors:
@@ -379,6 +406,44 @@ func _build_surface(
 	if cc_active[3]:
 		arrays[Mesh.ARRAY_CUSTOM3] = cc_arrays[3]
 	return arrays
+
+
+## Return the directions in which U and V increase across [param face], as
+## [code][u_dir, v_dir][/code].
+##
+## Fits one affine UV mapping to the whole face, so every triangle of an n-gon
+## agrees on its tangent.  Falls back to arbitrary directions in the plane of
+## [param normal] when the UVs are missing or collapsed.
+func _uv_frame(face: GoBuildFace, normal: Vector3) -> Array[Vector3]:
+	var u_dir := Vector3.ZERO
+	var v_dir := Vector3.ZERO
+	var vc: int = face.vertex_indices.size()
+	if face.uvs.size() == vc:
+		var p0: Vector3 = vertices[face.vertex_indices[0]]
+		var uv0: Vector2 = face.uvs[0]
+		for i: int in range(1, vc - 1):
+			var e1: Vector3 = vertices[face.vertex_indices[i]] - p0
+			var e2: Vector3 = vertices[face.vertex_indices[i + 1]] - p0
+			var d1: Vector2 = face.uvs[i] - uv0
+			var d2: Vector2 = face.uvs[i + 1] - uv0
+			# Weighted by UV area; the sign keeps mirrored UVs pointing the right way.
+			var facing: float = signf(d1.cross(d2))
+			u_dir += (e1 * d2.y - e2 * d1.y) * facing
+			v_dir += (e2 * d1.x - e1 * d2.x) * facing
+	if u_dir.is_zero_approx() or v_dir.is_zero_approx():
+		u_dir = normal.cross(Vector3.UP if absf(normal.y) < 0.9 else Vector3.RIGHT)
+		v_dir = u_dir.cross(normal)
+	return [u_dir, v_dir]
+
+
+## Return the tangent at a corner: [param frame]'s U direction made perpendicular
+## to [param normal], plus the binormal sign Godot expects.
+static func _tangent(normal: Vector3, frame: Array[Vector3]) -> PackedFloat32Array:
+	var t: Vector3 = (frame[0] - normal * normal.dot(frame[0])).normalized()
+	# Godot rebuilds the binormal as cross(normal, tangent) * w and expects it to
+	# point towards the top of the texture, which is where V decreases.
+	var w: float = 1.0 if normal.cross(t).dot(frame[1]) <= 0.0 else -1.0
+	return PackedFloat32Array([t.x, t.y, t.z, w])
 
 
 ## Encode a [Color] as 4 bytes (RGBA8) appended to [param buf].
@@ -400,32 +465,28 @@ static func _color_to_rgba8(c: Color, buf: PackedByteArray) -> void:
 ## Compute the face normal using Newell's method.
 ## Robust for quads and convex n-gons; handles coplanar vertex sets.
 func compute_face_normal(face: GoBuildFace) -> Vector3:
-	var n := Vector3.ZERO
-	var vc: int = face.vertex_indices.size()
-	for i in vc:
-		var cur: Vector3 = vertices[face.vertex_indices[i]]
-		var nxt: Vector3 = vertices[face.vertex_indices[(i + 1) % vc]]
-		n.x += (cur.y - nxt.y) * (cur.z + nxt.z)
-		n.y += (cur.z - nxt.z) * (cur.x + nxt.x)
-		n.z += (cur.x - nxt.x) * (cur.y + nxt.y)
-	if n.length_squared() < 1e-8:
-		return Vector3.UP
-	return n.normalized()
+	return compute_ring_normal(face.vertex_indices)
 
 
-## Compute the area of a face using the cross-product fan method.
-## Works for convex polygons of any vertex count.
+## Return the triangles of face [param fi] as local corner indices, CW from
+## outside.  Correct for concave faces.  Everything that needs a face as triangles
+## should ask here, so that what is drawn, picked and highlighted always agrees.
+func face_triangles(fi: int) -> Array:
+	if _baked_triangles.size() == faces.size():
+		return _baked_triangles[fi]
+	return _triangulate_face(faces[fi], compute_face_normal(faces[fi]))
+
+
+func _triangulate_face(face: GoBuildFace, normal: Vector3) -> Array:
+	var points := PackedVector3Array()
+	for vi: int in face.vertex_indices:
+		points.append(vertices[vi])
+	return Triangulate.polygon(points, normal) if points.size() >= 3 else []
+
+
+## Compute the area of a face, convex or concave.
 func compute_face_area(face: GoBuildFace) -> float:
-	var vc: int = face.vertex_indices.size()
-	if vc < 3:
-		return 0.0
-	var total: float = 0.0
-	var v0: Vector3 = vertices[face.vertex_indices[0]]
-	for i: int in range(1, vc - 1):
-		var v1: Vector3 = vertices[face.vertex_indices[i]]
-		var v2: Vector3 = vertices[face.vertex_indices[i + 1]]
-		total += (v1 - v0).cross(v2 - v0).length() * 0.5
-	return total
+	return _ring_area_vector(face.vertex_indices).length() * 0.5
 
 
 # ---------------------------------------------------------------------------
@@ -441,63 +502,66 @@ func rebuild_edges() -> void:
 	_vertex_to_edges.clear()
 	_face_to_edges.clear()
 	_edge_lookup.clear()
-	# edge_map: canonical "min_max" key → index in edges array.
-	var edge_map: Dictionary = {}
+	_baked_triangles.clear()
 
 	# Build a fast lookup for persisted hard edges.
 	var hard_set: Dictionary = {}
 	for pair: Vector2i in hard_edge_pairs:
 		hard_set[pair] = true
 
-	# Pre-size _vertex_to_faces.
 	for vi: int in vertices.size():
 		_vertex_to_faces[vi] = []
 		_vertex_to_edges[vi] = []
 
-	# Pre-size _face_to_edges.
 	_face_to_edges.resize(faces.size())
 	for fi: int in faces.size():
-		_face_to_edges[fi] = []
-		# Also register each face's vertices in _vertex_to_faces.
-		for vi: int in faces[fi].vertex_indices:
-			(_vertex_to_faces[vi] as Array).append(fi)
-
-	for fi in faces.size():
-		var face: GoBuildFace = faces[fi]
-		var vc: int = face.vertex_indices.size()
-		for i in vc:
-			var va: int = face.vertex_indices[i]
-			var vb: int = face.vertex_indices[(i + 1) % vc]
-			var key: String = "%d_%d" % [min(va, vb), max(va, vb)]
-			if edge_map.has(key):
-				var edge: GoBuildEdge = edges[edge_map[key]]
-				if not edge.face_indices.has(fi):
-					edge.face_indices.append(fi)
-				var ei: int = edge_map[key]
-				(_face_to_edges[fi] as Array).append(ei)
-				if not (_vertex_to_edges[va] as Array).has(ei):
-					(_vertex_to_edges[va] as Array).append(ei)
-				if not (_vertex_to_edges[vb] as Array).has(ei):
-					(_vertex_to_edges[vb] as Array).append(ei)
-			else:
-				var ei: int = edges.size()
+		var ring: Array[int] = faces[fi].vertex_indices
+		var vc: int = ring.size()
+		var face_edges: Array = []
+		for i: int in vc:
+			var va: int = ring[i]
+			var vb: int = ring[(i + 1) % vc]
+			(_vertex_to_faces[va] as Array).append(fi)
+			var key: int = GoBuildHalfEdgeGraph.edge_key(va, vb)
+			var ei: int = _edge_lookup.get(key, -1)
+			if ei == -1:
+				ei = edges.size()
 				var edge := GoBuildEdge.new()
 				edge.vertex_a = va
 				edge.vertex_b = vb
-				edge.face_indices.append(fi)
-				var pair_key := Vector2i(min(va, vb), max(va, vb))
-				edge.is_hard = hard_set.has(pair_key)
-				edge_map[key] = ei
-				_edge_lookup[key] = ei
+				edge.is_hard = hard_set.has(Vector2i(mini(va, vb), maxi(va, vb)))
 				edges.append(edge)
-				(_face_to_edges[fi] as Array).append(ei)
-				if not (_vertex_to_edges[va] as Array).has(ei):
-					(_vertex_to_edges[va] as Array).append(ei)
-				if not (_vertex_to_edges[vb] as Array).has(ei):
+				_edge_lookup[key] = ei
+				(_vertex_to_edges[va] as Array).append(ei)
+				if vb != va:
 					(_vertex_to_edges[vb] as Array).append(ei)
+			if not edges[ei].face_indices.has(fi):
+				edges[ei].face_indices.append(fi)
+			face_edges.append(ei)
+		_face_to_edges[fi] = face_edges
 
+	_rebuild_topology()
 	rebuild_coincident_groups()
 	_sync_vertex_colors()
+
+
+## Rebuild [member topology] from the freshly derived faces and edges, then
+## point every [member GoBuildEdge.half_edge] at one of its two half-edges,
+## preferring the interior one so callers can step straight into a face loop.
+func _rebuild_topology() -> void:
+	topology.build(faces, _edge_lookup, vertices.size())
+	for edge: GoBuildEdge in edges:
+		edge.half_edge = -1
+	for hi: int in topology.half_edges.size():
+		var he: GoBuildHalfEdge = topology.half_edges[hi]
+		if he.edge == -1 or he.is_boundary():
+			continue
+		if edges[he.edge].half_edge == -1:
+			edges[he.edge].half_edge = hi
+	for hi: int in range(topology.interior_count, topology.half_edges.size()):
+		var he: GoBuildHalfEdge = topology.half_edges[hi]
+		if he.edge != -1 and edges[he.edge].half_edge == -1:
+			edges[he.edge].half_edge = hi
 
 
 # ---------------------------------------------------------------------------
@@ -592,33 +656,9 @@ func append_vertex_default(position: Vector3) -> int:
 ## group, so [code]coincident_groups[i] == i[/code] means vertex [code]i[/code]
 ## is either unique or is the canonical representative of its group.
 ##
-## Uses a union–find approach: O(n²) comparisons then one path-compression
-## pass.  Acceptable for typical GoBuild mesh sizes (< 2 k vertices).
-##
 ## Called automatically at the end of [method rebuild_edges].
 func rebuild_coincident_groups(epsilon: float = 1e-5) -> void:
-	var n: int = vertices.size()
-	coincident_groups.resize(n)
-	# Initialise: every vertex is its own group.
-	for i: int in n:
-		coincident_groups[i] = i
-
-	var eps_sq: float = epsilon * epsilon
-	for i: int in n:
-		for j: int in range(i + 1, n):
-			if vertices[i].distance_squared_to(vertices[j]) <= eps_sq:
-				# Merge groups: replace every occurrence of the higher canonical
-				# ID with the lower one so the invariant (canonical = lowest index)
-				# is always maintained.
-				var ci: int = coincident_groups[i]
-				var cj: int = coincident_groups[j]
-				if ci == cj:
-					continue
-				var lo: int = mini(ci, cj)
-				var hi: int = maxi(ci, cj)
-				for k: int in n:
-					if coincident_groups[k] == hi:
-						coincident_groups[k] = lo
+	coincident_groups = WeldOperation.group_by_distance(vertices, epsilon)
 
 
 ## Return all vertex indices that share the same coincident group as
@@ -683,10 +723,7 @@ func compute_aabb() -> AABB:
 ## Return the edge index of the edge connecting [param va] and [param vb],
 ## or -1 if no such edge exists.  Uses the O(1) [member _edge_lookup] cache.
 func find_edge(va: int, vb: int) -> int:
-	var key: String = "%d_%d" % [min(va, vb), max(va, vb)]
-	if _edge_lookup.has(key):
-		return int(_edge_lookup[key])
-	return -1
+	return _edge_lookup.get(GoBuildHalfEdgeGraph.edge_key(va, vb), -1)
 
 
 ## Return the indices of all faces that contain [param vi].
@@ -749,6 +786,77 @@ func vertex_valence(vi: int) -> int:
 	if _vertex_to_edges.has(vi):
 		return (_vertex_to_edges[vi] as Array).size()
 	return 0
+
+
+# ---------------------------------------------------------------------------
+# Half-edge topology
+# ---------------------------------------------------------------------------
+
+## Return the half-edge running from [param va] to [param vb], or [code]-1[/code].
+## Direction matters — the reverse traversal is its twin and a different index.
+func half_edge_between(va: int, vb: int) -> int:
+	return topology.half_edge_between(va, vb)
+
+
+## Return the half-edges bordering face [param fi] in winding order.
+func half_edges_of_face(fi: int) -> Array[int]:
+	return topology.half_edges_of_face(fi)
+
+
+## Return every half-edge originating at vertex [param vi], boundaries included.
+func outgoing_half_edges(vi: int) -> Array[int]:
+	return topology.outgoing_half_edges(vi)
+
+
+## Return the vertex the half-edge at [param hi] points toward, or [code]-1[/code].
+func half_edge_destination(hi: int) -> int:
+	return topology.destination(hi)
+
+
+## Return the face on the far side of edge [param ei] from face [param fi].
+##
+## Returns [code]-1[/code] when [param ei] is a boundary edge, when [param fi]
+## does not border it, or when either index is out of range.  This is the
+## adjacency step that the flat edge list can only express by scanning
+## [member GoBuildEdge.face_indices] and excluding [param fi] by hand.
+func face_across_edge(fi: int, ei: int) -> int:
+	if ei < 0 or ei >= edges.size():
+		return -1
+	var hi: int = edges[ei].half_edge
+	if hi == -1:
+		return -1
+	if topology.face_of(hi) == fi:
+		return topology.opposite_face(hi)
+	var twin: int = topology.twin_of(hi)
+	if topology.face_of(twin) == fi:
+		return topology.opposite_face(twin)
+	return -1
+
+
+## Return [code]true[/code] when every edge is shared by at most two
+## consistently wound faces.  A [code]false[/code] result means some edges could
+## not be paired; they are listed by [method non_manifold_edges].
+func is_manifold() -> bool:
+	return topology.is_manifold()
+
+
+## Return [code]true[/code] when the mesh has no holes.
+func is_closed() -> bool:
+	return topology.is_closed()
+
+
+## Return the indices of edges that could not be represented as a half-edge
+## pair — used by three or more faces, or by two faces wound the same way.
+func non_manifold_edges() -> Array[int]:
+	var result: Array[int] = []
+	result.assign(topology.non_manifold_edges)
+	return result
+
+
+## Return each hole in the mesh as an ordered ring of vertex indices.
+## Empty for a closed mesh.
+func boundary_vertex_loops() -> Array[Array]:
+	return topology.boundary_vertex_loops()
 
 
 ## Given a face that is a quad (4 vertices) and an edge index
@@ -846,6 +954,13 @@ func compact_vertices() -> Dictionary:
 		for k: int in face.vertex_indices.size():
 			face.vertex_indices[k] = remap[face.vertex_indices[k]]
 
+	var kept_pairs: Array[Vector2i] = []
+	for pair: Vector2i in hard_edge_pairs:
+		if remap.has(pair.x) and remap.has(pair.y):
+			kept_pairs.append(pair)
+	hard_edge_pairs = kept_pairs
+	remap_hard_edges(remap)
+
 	vertices = new_verts
 	if has_colors:
 		vertex_colors = new_colors
@@ -870,6 +985,19 @@ func compact_vertices() -> Dictionary:
 	return remap
 
 
+## Follow vertices that were renumbered or merged, so hard edges stay on the edge
+## they were set on.  [param remap] maps old vertex index → new; vertices not in
+## it are unchanged.  Edges whose two ends merged are dropped.
+func remap_hard_edges(remap: Dictionary) -> void:
+	var moved: Dictionary = {}
+	for pair: Vector2i in hard_edge_pairs:
+		var a: int = remap.get(pair.x, pair.x)
+		var b: int = remap.get(pair.y, pair.y)
+		if a != b:
+			moved[Vector2i(mini(a, b), maxi(a, b))] = true
+	hard_edge_pairs.assign(moved.keys())
+
+
 ## Finalise the mesh after construction: fill default vertex colours if empty,
 ## weld coincident vertices, and rebuild the edge list.  All generators should
 ## call this (or [code]WeldOperation.apply_weld_by_threshold[/code]) as the last
@@ -887,17 +1015,26 @@ func finalize() -> void:
 ## outward). This is the same algorithm as [method compute_face_normal] but
 ## accepts a raw [Array][int] of vertex indices instead of a [GoBuildFace].
 func compute_ring_normal(ring: Array[int]) -> Vector3:
-	var n := Vector3.ZERO
-	var vc: int = ring.size()
-	for i in vc:
-		var cur: Vector3 = vertices[ring[i]]
-		var nxt: Vector3 = vertices[ring[(i + 1) % vc]]
-		n.x += (cur.y - nxt.y) * (cur.z + nxt.z)
-		n.y += (cur.z - nxt.z) * (cur.x + nxt.x)
-		n.z += (cur.x - nxt.x) * (cur.y + nxt.y)
-	if n.length_squared() < 1e-8:
+	var n: Vector3 = _ring_area_vector(ring)
+	if n.length_squared() < 1e-16:
 		return Vector3.UP
 	return n.normalized()
+
+
+## Newell sum of a vertex ring: along the outward normal, with twice the ring's
+## area as its length.  Measured from the first corner so small faces far from
+## the origin keep their precision.
+func _ring_area_vector(ring: Array[int]) -> Vector3:
+	var sum := Vector3.ZERO
+	if ring.size() < 3:
+		return sum
+	var origin: Vector3 = vertices[ring[0]]
+	var prev: Vector3 = vertices[ring[1]] - origin
+	for i: int in range(2, ring.size()):
+		var next: Vector3 = vertices[ring[i]] - origin
+		sum += prev.cross(next)
+		prev = next
+	return sum
 
 
 ## Return all distinct ring-neighbours of [param vi] across all faces that
@@ -956,17 +1093,7 @@ func take_snapshot() -> Dictionary:
 
 	var faces_copy: Array[GoBuildFace] = []
 	for face in faces:
-		var nf := GoBuildFace.new()
-		nf.vertex_indices.assign(face.vertex_indices)
-		nf.uvs.assign(face.uvs)
-		nf.uv2s.assign(face.uv2s)
-		nf.material_index = face.material_index
-		nf.smooth_group = face.smooth_group
-		nf.uv_projection_mode = face.uv_projection_mode
-		nf.uv_scale = face.uv_scale
-		nf.uv_offset = face.uv_offset
-		nf.uv_seam_rotation = face.uv_seam_rotation
-		faces_copy.append(nf)
+		faces_copy.append(face.clone())
 
 	var slots_copy: Array[Material] = []
 	slots_copy.assign(material_slots)
@@ -1009,17 +1136,7 @@ func restore_snapshot(snapshot: Dictionary) -> void:
 	hard_edge_pairs = restored_pairs
 	var fresh_faces: Array[GoBuildFace] = []
 	for f: GoBuildFace in snapshot["faces"]:
-		var nf := GoBuildFace.new()
-		nf.vertex_indices.assign(f.vertex_indices)
-		nf.uvs.assign(f.uvs)
-		nf.uv2s.assign(f.uv2s)
-		nf.material_index = f.material_index
-		nf.smooth_group   = f.smooth_group
-		nf.uv_projection_mode = f.uv_projection_mode
-		nf.uv_scale = f.uv_scale
-		nf.uv_offset = f.uv_offset
-		nf.uv_seam_rotation = f.uv_seam_rotation
-		fresh_faces.append(nf)
+		fresh_faces.append(f.clone())
 	faces.assign(fresh_faces)
 	material_slots.assign(snapshot["material_slots"])
 	if snapshot.has("vertex_colors"):

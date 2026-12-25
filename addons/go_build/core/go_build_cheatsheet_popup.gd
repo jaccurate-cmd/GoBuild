@@ -131,6 +131,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "E", desc = "Rotate"},
 			{key = "R", desc = "Scale"},
 			{key = "Ctrl", desc = "Snap to grid (drag)"},
+			{key = "[ / ]", desc = "Finer / coarser grid"},
 			{key = "Shift", desc = "Precision mode (10%)"},
 			{key = "Alt + Drag", desc = "Vertex snap"},
 		]
@@ -144,6 +145,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "F", desc = "Bridge / Fill edges"},
 			{key = "V", desc = "Rip vertices / edges"},
 			{key = "K", desc = "Cut tool (edge to edge)"},
+			{key = "Shift + X", desc = "Clip tool (slice the mesh)"},
 			{key = "N", desc = "Toggle face normals"},
 			{key = "M", desc = "Merge vertices"},
 			{key = "Delete / X", desc = "Delete elements"},

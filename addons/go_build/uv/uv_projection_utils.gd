@@ -8,8 +8,9 @@ extends RefCounted
 
 
 ## Project [param point] into a canonical 2D basis chosen from the dominant
-## component of [param normal].  Sign flips keep opposite-facing sides from
-## mirroring unpredictably.
+## component of [param normal].  Textures come out upright to someone facing the
+## surface: U runs to their right and V runs down, as in an image.  On floors the
+## top of the texture points along -Z.
 ##
 ## Used by [PlanarProjection] and [BoxProjection].
 static func project_to_dominant_axis(point: Vector3, normal: Vector3) -> Vector2:
@@ -18,10 +19,10 @@ static func project_to_dominant_axis(point: Vector3, normal: Vector3) -> Vector2
 	var az: float = absf(normal.z)
 
 	if ay >= ax and ay >= az:
-		return Vector2(point.x, -point.z if normal.y >= 0.0 else point.z)
+		return Vector2(point.x, point.z if normal.y >= 0.0 else -point.z)
 	if ax >= ay and ax >= az:
-		return Vector2(point.z if normal.x >= 0.0 else -point.z, point.y)
-	return Vector2(point.x if normal.z >= 0.0 else -point.x, point.y)
+		return Vector2(-point.z if normal.x >= 0.0 else point.z, -point.y)
+	return Vector2(point.x if normal.z >= 0.0 else -point.x, -point.y)
 
 
 ## Correct U values for faces that straddle the ±0.5 U discontinuity

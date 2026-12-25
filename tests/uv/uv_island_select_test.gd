@@ -29,7 +29,7 @@ func _make_two_island_mesh() -> GoBuildMesh:
 
 func test_select_island_two_island_mesh() -> void:
 	var mesh := _make_two_island_mesh()
-	# Face 0 and face 1 are in separate islands (no shared UV positions).
+	# Face 0 and face 1 are in separate islands (no shared edge).
 	var island0 := UvIslandSelect.select_island(mesh, 0)
 	assert_int(island0.size()).is_equal(1)
 	assert_int(island0[0]).is_equal(0)

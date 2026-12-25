@@ -44,12 +44,12 @@ func test_prepare_empty_mesh() -> void:
 	assert_int(count).is_equal(0)
 
 
-func test_prepare_resets_face_projection_mode() -> void:
+func test_prepare_protects_the_packed_layout_from_auto_uv() -> void:
 	var mesh := CubeGenerator.generate(1.0, 1.0, 1.0, 0)
 	# Set some faces to a non-NONE projection mode.
 	mesh.faces[0].uv_projection_mode = GoBuildFace.UvMode.PLANAR
 	mesh.faces[1].uv_projection_mode = GoBuildFace.UvMode.BOX
 	UvPrepareForTexturing.apply(mesh)
-	# After prepare, all faces should have NONE mode (set by the operation).
+	# Anything else would be re-projected, and the packing lost, on the next edit.
 	for face: GoBuildFace in mesh.faces:
-		assert_int(face.uv_projection_mode).is_equal(GoBuildFace.UvMode.NONE)
+		assert_int(face.uv_projection_mode).is_equal(GoBuildFace.UvMode.CUSTOM)

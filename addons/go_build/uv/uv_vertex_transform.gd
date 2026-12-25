@@ -110,6 +110,7 @@ static func apply(
 				round(target_pos.x / snap_size) * snap_size,
 				round(target_pos.y / snap_size) * snap_size)
 		mesh.faces[hfi].uvs[hvi] = target_pos
+		mesh.faces[hfi].uv_projection_mode = GoBuildFace.UvMode.CUSTOM
 
 	ds.prev_uv = canvas_uv
 	return true

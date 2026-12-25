@@ -1,39 +1,66 @@
-## UV topology helpers for island detection and shared-vertex queries.
+## UV island detection, shared by [UvIslandSelect], [UvPackIslands] and
+## [UvStitchIslands].
 ##
-## Centralises the UV vertex map builder and quantised key function that
-## were previously duplicated between [UvIslandSelect] and [UvPackIslands].
+## Two faces belong to the same island when they share an edge of the mesh and
+## place it at the same spot in UV space.  Sharing UV positions alone is not
+## enough: faces stacked on top of each other in UV space are separate islands.
 class_name UvTopology
 extends RefCounted
 
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 
-const UV_EPSILON: float = 0.0001
-
-
-## Build a dictionary mapping quantised UV positions to face indices.
-##
-## Each key is a [StringName] of the form [code]"ix|iy"[/code] where
-## [code]ix = round(uv.x / UV_EPSILON)[/code] and similarly for [code]iy[/code].
-## Each value is an [Array[int]] of face indices that reference that UV position.
-##
-## Used by [UvIslandSelect] and [UvPackIslands] for flood-fill island detection.
-static func build_uv_vertex_map(mesh: GoBuildMesh) -> Dictionary:
-	var m: Dictionary = {}
-	for fi: int in mesh.faces.size():
-		var face: GoBuildFace = mesh.faces[fi]
-		for uv: Vector2 in face.uvs:
-			var key := uv_key(uv)
-			if not m.has(key):
-				m[key] = []
-			m[key].append(fi)
-	return m
+## Positions and UVs closer than this count as the same.
+const EPSILON: float = 0.0001
 
 
-## Quantise a UV position to a [StringName] key for dictionary lookup.
-##
-## Two UVs within [constant UV_EPSILON] of each other produce the same key,
-## enabling epsilon-based grouping without floating-point drift.
-static func uv_key(uv: Vector2) -> StringName:
-	var ix: int = roundi(uv.x / UV_EPSILON)
-	var iy: int = roundi(uv.y / UV_EPSILON)
-	return StringName("%d|%d" % [ix, iy])
+## Group [param face_indices] into UV islands, each an [Array[int]] of faces.
+## Faces outside [param face_indices] do not connect islands.
+static func build_islands(mesh: GoBuildMesh, face_indices: Array[int]) -> Array[Array]:
+	var keys_of_face: Dictionary = {}
+	var faces_of_key: Dictionary = {}
+	for fi: int in face_indices:
+		keys_of_face[fi] = _edge_keys(mesh, mesh.faces[fi])
+		for key: Array in keys_of_face[fi]:
+			if not faces_of_key.has(key):
+				faces_of_key[key] = []
+			faces_of_key[key].append(fi)
+
+	var islands: Array[Array] = []
+	var visited: Dictionary = {}
+	for seed_face: int in face_indices:
+		if visited.has(seed_face):
+			continue
+		visited[seed_face] = true
+		var island: Array[int] = [seed_face]
+		var next: int = 0
+		while next < island.size():
+			for key: Array in keys_of_face[island[next]]:
+				for neighbour: int in faces_of_key[key]:
+					if not visited.has(neighbour):
+						visited[neighbour] = true
+						island.append(neighbour)
+			next += 1
+		islands.append(island)
+	return islands
+
+
+## One key per edge of [param face], equal for faces that share the edge both in
+## the mesh and in UV space.  Uses positions, so unwelded meshes work too.
+static func _edge_keys(mesh: GoBuildMesh, face: GoBuildFace) -> Array[Array]:
+	var keys: Array[Array] = []
+	var count: int = face.vertex_indices.size()
+	if face.uvs.size() != count:
+		return keys
+	for i: int in count:
+		var a: Array = _corner_key(mesh, face, i)
+		var b: Array = _corner_key(mesh, face, (i + 1) % count)
+		keys.append(a + b if a < b else b + a)
+	return keys
+
+
+static func _corner_key(mesh: GoBuildMesh, face: GoBuildFace, corner: int) -> Array:
+	return [
+		Vector3i((mesh.vertices[face.vertex_indices[corner]] / EPSILON).round()),
+		Vector2i((face.uvs[corner] / EPSILON).round()),
+	]

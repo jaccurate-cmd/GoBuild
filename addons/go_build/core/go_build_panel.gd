@@ -27,6 +27,8 @@ const _FACE_DRAWER_SCRIPT      := \
 		preload("res://addons/go_build/core/go_build_face_drawer.gd")
 const _UV_DRAWER_SCRIPT        := \
 		preload("res://addons/go_build/core/go_build_uv_drawer.gd")
+const _TEXTURE_DRAWER_SCRIPT   := \
+		preload("res://addons/go_build/core/go_build_texture_drawer.gd")
 const _SURFACE_DRAWER_SCRIPT   := \
 		preload("res://addons/go_build/core/go_build_surface_drawer.gd")
 const _MATERIALS_DRAWER_SCRIPT := \
@@ -55,6 +57,7 @@ var _vertex_drawer:   GoBuildVertexDrawer   = null
 var _edge_drawer:     GoBuildEdgeDrawer     = null
 var _face_drawer:     GoBuildFaceDrawer     = null
 var _uv_drawer:       GoBuildUvDrawer       = null
+var _texture_drawer:  GoBuildTextureDrawer  = null
 var _surface_drawer:  GoBuildSurfaceDrawer  = null
 var _materials_drawer: GoBuildMaterialsDrawer = null
 var _general_drawer:  GoBuildGeneralDrawer  = null
@@ -68,7 +71,7 @@ var _uv_panel:        GoBuildUvPanel        = null
 func set_plugin(plugin: EditorPlugin) -> void:
 	_plugin = plugin
 	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
-			_uv_drawer, _surface_drawer, _materials_drawer, _general_drawer]:
+			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer]:
 		if drawer != null:
 			drawer.set_plugin(plugin)
 
@@ -168,6 +171,9 @@ func _ready() -> void:
 	_uv_drawer = GoBuildUvDrawer.new()
 	add_child(_uv_drawer)
 
+	_texture_drawer = GoBuildTextureDrawer.new()
+	add_child(_texture_drawer)
+
 	_surface_drawer = GoBuildSurfaceDrawer.new()
 	add_child(_surface_drawer)
 
@@ -227,7 +233,7 @@ func set_target(target: GoBuildMeshInstance) -> void:
 	_target = target
 	_sync_legacy_handles()
 	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
-			_uv_drawer, _surface_drawer, _materials_drawer, _general_drawer]:
+			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer]:
 		if drawer != null:
 			drawer.set_target(target)
 
@@ -306,11 +312,20 @@ func trigger_loop_cut() -> void:
 func trigger_cut() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_cut()
 
+func trigger_clip() -> void:
+	if _general_drawer != null: _general_drawer.trigger_clip()
+
 func trigger_hard_edge() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_hard_edge()
 
 func trigger_soft_edge() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_soft_edge()
+
+func trigger_merge_edges() -> void:
+	if _edge_drawer != null: _edge_drawer.trigger_merge()
+
+func trigger_merge_line() -> void:
+	if _edge_drawer != null: _edge_drawer.trigger_merge_line()
 
 func trigger_rip() -> void:
 	if _target == null:
@@ -556,6 +571,8 @@ func set_uv_panel(panel: GoBuildUvPanel) -> void:
 func _refresh() -> void:
 	if _materials_drawer != null:
 		_materials_drawer.refresh()
+	if _texture_drawer != null:
+		_texture_drawer.refresh()
 	if _target == null or _target.go_build_mesh == null:
 		_status_label.text = "No mesh selected."
 		_stats_label.text = ""
@@ -605,6 +622,7 @@ func _on_target_mode_changed(new_mode: SelectionManager.Mode) -> void:
 			if _edge_drawer    != null: _edge_drawer.set_open(false)
 			if _face_drawer    != null: _face_drawer.set_open(false)
 			if _uv_drawer	   != null: _uv_drawer.set_open(true)
+			if _texture_drawer != null: _texture_drawer.set_open(false)
 			if _surface_drawer != null: _surface_drawer.set_open(true)
 		SelectionManager.Mode.VERTEX:
 			if _create_drawer  != null: _create_drawer.set_open(false)
@@ -612,6 +630,7 @@ func _on_target_mode_changed(new_mode: SelectionManager.Mode) -> void:
 			if _edge_drawer    != null: _edge_drawer.set_open(false)
 			if _face_drawer    != null: _face_drawer.set_open(false)
 			if _uv_drawer	   != null: _uv_drawer.set_open(false)
+			if _texture_drawer != null: _texture_drawer.set_open(false)
 			if _surface_drawer != null: _surface_drawer.set_open(false)
 		SelectionManager.Mode.EDGE:
 			if _create_drawer  != null: _create_drawer.set_open(false)
@@ -619,6 +638,7 @@ func _on_target_mode_changed(new_mode: SelectionManager.Mode) -> void:
 			if _edge_drawer    != null: _edge_drawer.set_open(true)
 			if _face_drawer    != null: _face_drawer.set_open(false)
 			if _uv_drawer	   != null: _uv_drawer.set_open(false)
+			if _texture_drawer != null: _texture_drawer.set_open(false)
 			if _surface_drawer != null: _surface_drawer.set_open(false)
 		SelectionManager.Mode.FACE:
 			if _create_drawer  != null: _create_drawer.set_open(false)
@@ -626,6 +646,7 @@ func _on_target_mode_changed(new_mode: SelectionManager.Mode) -> void:
 			if _edge_drawer    != null: _edge_drawer.set_open(false)
 			if _face_drawer    != null: _face_drawer.set_open(true)
 			if _uv_drawer	   != null: _uv_drawer.set_open(true)
+			if _texture_drawer != null: _texture_drawer.set_open(true)
 			if _surface_drawer != null: _surface_drawer.set_open(true)
 
 
@@ -644,7 +665,7 @@ func _sync_mode_buttons(active_mode: SelectionManager.Mode) -> void:
 ## Called on mode change, selection change, and mesh change.
 func _update_ops_buttons() -> void:
 	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
-			_uv_drawer, _surface_drawer, _materials_drawer, _general_drawer]:
+			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer]:
 		if drawer != null:
 			drawer.refresh_buttons()
 

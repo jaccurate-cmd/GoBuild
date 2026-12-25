@@ -6,19 +6,18 @@
 ##
 ## Each surface becomes a separate material slot.  Smooth groups are set to 0
 ## (flat shading) — the importer does not reconstruct smooth groups from split
-## normals.  UV projection mode defaults to [constant GoBuildFace.UvMode.NONE]
-## so the global auto-UV setting applies.
+## normals.  Imported UVs are kept ([constant GoBuildFace.UvMode.CUSTOM]); a mesh
+## without UVs gets the global auto-UV setting.
 ##
-## [param reverse_winding]: Standard Godot meshes (GLTF imports, SurfaceTool
-## output) store triangles CCW from outside, which matches GoBuildMesh's
-## convention.  Leave [code]false[/code] (default).  Set to [code]true[/code]
-## only when re-importing a mesh that was originally baked by GoBuild (which
-## emits CW triangles to compensate for Vulkan's Y-flip).
+## [param reverse_winding]: Godot front faces are CW, so every ordinary Godot mesh
+## (primitives, GLTF imports, GoBuild's own bakes) needs [code]true[/code] to
+## match GoBuildMesh's CCW convention.  Leave [code]false[/code] only for vertex
+## data that is already CCW from outside.
 ##
 ## Usage:
 ## [codeblock]
 ## var source_mesh: ArrayMesh = mesh_instance.get_mesh()
-## var go_mesh: GoBuildMesh = MeshImport.from_array_mesh(source_mesh)
+## var go_mesh: GoBuildMesh = MeshImport.from_array_mesh(source_mesh, true)
 ## [/codeblock]
 class_name MeshImport
 extends RefCounted
@@ -32,8 +31,8 @@ const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 ##
 ## Each surface becomes one material slot.  Triangles are imported as 3-vertex
 ## faces.  If [param array_mesh] is [code]null[/code], returns an empty mesh.
-## Set [param reverse_winding] to [code]true[/code] only when re-importing a
-## GoBuild-baked mesh (which emits CW triangles).
+## Set [param reverse_winding] to [code]true[/code] for ordinary Godot meshes,
+## whose triangles are CW.
 static func from_array_mesh(
 		array_mesh: ArrayMesh,
 		reverse_winding: bool = false,
@@ -60,10 +59,19 @@ static func from_array_mesh(
 		if verts.is_empty():
 			continue
 
-		var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV] as PackedVector2Array
-		var uv2s: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2] as PackedVector2Array
-		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR] as PackedColorArray
-		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] as PackedInt32Array
+		# Channels the source mesh lacks are null.
+		var uvs := PackedVector2Array()
+		if arrays[Mesh.ARRAY_TEX_UV] != null:
+			uvs = arrays[Mesh.ARRAY_TEX_UV]
+		var uv2s := PackedVector2Array()
+		if arrays[Mesh.ARRAY_TEX_UV2] != null:
+			uv2s = arrays[Mesh.ARRAY_TEX_UV2]
+		var colors := PackedColorArray()
+		if arrays[Mesh.ARRAY_COLOR] != null:
+			colors = arrays[Mesh.ARRAY_COLOR]
+		var indices := PackedInt32Array()
+		if arrays[Mesh.ARRAY_INDEX] != null:
+			indices = arrays[Mesh.ARRAY_INDEX]
 
 		var has_uvs: bool = uvs.size() == verts.size()
 		var has_uv2s: bool = uv2s.size() == verts.size()
@@ -82,6 +90,8 @@ static func from_array_mesh(
 			var face := GoBuildFace.new()
 			face.material_index = mat_idx
 			face.smooth_group = 0
+			if has_uvs:
+				face.uv_projection_mode = GoBuildFace.UvMode.CUSTOM
 
 			for corner: int in 3:
 				var vi: int
@@ -100,8 +110,6 @@ static func from_array_mesh(
 				else:
 					face.uv2s.append(Vector2.ZERO)
 
-			# Standard Godot meshes are CCW (matching GoBuildMesh convention).
-			# GoBuild-baked meshes are CW (Vulkan Y-flip compensation).
 			if reverse_winding:
 				face.vertex_indices.reverse()
 				face.uvs.reverse()

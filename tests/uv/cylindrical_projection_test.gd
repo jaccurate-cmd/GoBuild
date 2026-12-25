@@ -86,19 +86,28 @@ func test_v_at_y_zero_is_zero() -> void:
 	assert_float(mesh.faces[0].uvs[3].y).is_equal_approx(0.0, 0.001)
 
 
-func test_v_at_height_equals_height_over_units_per_tile() -> void:
-	# height=2.0, units_per_tile=1.0 → V = 2.0
+func test_v_decreases_with_height() -> void:
+	# height=2.0, units_per_tile=1.0 → V = -2.0
 	var mesh := _make_vertical_strip(1.0, 2.0)
 	CylindricalProjection.apply(mesh, [0], 1.0)
-	assert_float(mesh.faces[0].uvs[1].y).is_equal_approx(2.0, 0.001)
-	assert_float(mesh.faces[0].uvs[2].y).is_equal_approx(2.0, 0.001)
+	assert_float(mesh.faces[0].uvs[1].y).is_equal_approx(-2.0, 0.001)
+	assert_float(mesh.faces[0].uvs[2].y).is_equal_approx(-2.0, 0.001)
 
 
 func test_v_scales_with_units_per_tile() -> void:
-	# height=2.0, units_per_tile=2.0 → V = 1.0
+	# height=2.0, units_per_tile=2.0 → V = -1.0
 	var mesh := _make_vertical_strip(1.0, 2.0)
 	CylindricalProjection.apply(mesh, [0], 2.0)
-	assert_float(mesh.faces[0].uvs[1].y).is_equal_approx(1.0, 0.001)
+	assert_float(mesh.faces[0].uvs[1].y).is_equal_approx(-1.0, 0.001)
+
+
+func test_texture_is_upright_seen_from_outside() -> void:
+	# Seen from +X, the viewer's right is -Z and up is +Y.
+	var mesh := _make_vertical_strip(1.0, 2.0)
+	CylindricalProjection.apply(mesh, [0], 1.0)
+	var uvs: Array[Vector2] = mesh.faces[0].uvs
+	assert_float(uvs[0].x).is_greater(uvs[3].x)
+	assert_float(uvs[0].y).is_greater(uvs[1].y)
 
 
 # ---------------------------------------------------------------------------
@@ -132,14 +141,14 @@ func test_seam_correction_keeps_face_u_span_below_half() -> void:
 # ---------------------------------------------------------------------------
 
 func test_world_space_transform_shifts_v_by_translation_y() -> void:
-	# Translate node 3 units up → all V values offset by 3 / units_per_tile
+	# Translate node 3 units up → all V values offset by -3 / units_per_tile
 	var mesh := _make_vertical_strip(1.0, 2.0)
 	var t := Transform3D(Basis.IDENTITY, Vector3(0.0, 3.0, 0.0))
 	CylindricalProjection.apply(mesh, [0], 1.0, t)
-	# Bottom vertex (local y=0 → world y=3) → V = 3.0
-	assert_float(mesh.faces[0].uvs[0].y).is_equal_approx(3.0, 0.001)
-	# Top vertex (local y=2 → world y=5) → V = 5.0
-	assert_float(mesh.faces[0].uvs[1].y).is_equal_approx(5.0, 0.001)
+	# Bottom vertex (local y=0 → world y=3) → V = -3.0
+	assert_float(mesh.faces[0].uvs[0].y).is_equal_approx(-3.0, 0.001)
+	# Top vertex (local y=2 → world y=5) → V = -5.0
+	assert_float(mesh.faces[0].uvs[1].y).is_equal_approx(-5.0, 0.001)
 
 
 func test_invalid_units_per_tile_noops() -> void:

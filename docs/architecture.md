@@ -12,7 +12,7 @@
 | Plugin entry point | `addons/go_build/plugin.gd` | `EditorPlugin` root. Registers toolbar, panel dock, gizmo plugin; owns all viewport input routing. |
 | Core / UI | `addons/go_build/core/` | Editor panel, gizmo plugin & gizmo instances, picking logic, selection manager, mesh instance node. |
 | Mesh data model | `addons/go_build/mesh/` | `GoBuildMesh` resource, face/edge types, shape generators, modelling operations. |
-| UV algorithms | `addons/go_build/uv/` | Planar, box, cylindrical, spherical projection *(Stage 4, not yet implemented)*. |
+| UV algorithms | `addons/go_build/uv/` | Planar, box, cylindrical and spherical projection; per-face texture axes with align, fit and wrap (`texture_axes.gd`); island tools. |
 | Export writers | `addons/go_build/export/` | OBJ, GLB, collision builder, LOD generator *(Stage 7, not yet implemented)*. |
 | Tests | `tests/` | GdUnit4 suites mirroring the addon structure. |
 
@@ -44,6 +44,14 @@ Owns:
 
 Owns:
 - `_redraw()`: draws vertex cubes, edge lines/ribbons, face overlays, transform handles
+- Open-edge styling: edges with one adjacent face draw as a dashed magenta run via
+  `_edge_dashed_prism_tris`, gated by `_should_style_open_edges` on an actual edge or
+  face selection — Edge mode with edges selected, or Face mode with faces selected.
+  Selection wins over the dash styling. The per-edge dash count is capped (`EDGE_BOUNDARY_MAX_DASHES`) because dash
+  size scales *down* as the camera closes in — uncapped, a long edge at close range
+  emits an unbounded vertex buffer.
+- `_add_ribbon_mesh(verts, mat)`: the single batching point for every ribbon pass, so
+  each material costs exactly one `add_mesh` call per redraw
 - Reads `GoBuildGizmoPlugin.transform_mode` and `_hovered_handle_id` via `Object.get()`
 
 ### `core/picking_helper.gd` — element picking
@@ -66,12 +74,39 @@ Central data structure:
 vertices:          Array[Vector3]
 faces:             Array[GoBuildFace]   (vertex indices, UVs, material, smooth group)
 edges:             Array[GoBuildEdge]   (derived; rebuilt via rebuild_edges)
+topology:          GoBuildHalfEdgeGraph (derived; authoritative connectivity)
 coincident_groups: Array[int]           (group map for shared-corner drag)
 material_slots:    Array[Material]
 ```
 
+#### Topology: `vertices` + `faces` author it, `topology` answers it
+
+`vertices` and `GoBuildFace.vertex_indices` are the **serialised authoring form** —
+they are what `@export` writes to `.tres`, and what operations mutate. Every
+*adjacency* question is answered by `topology`, the half-edge graph rebuilt from
+them on each `rebuild_edges()` call.
+
+Reach for `topology` whenever the flat edge list cannot express the query:
+
+| Question | Call |
+|---|---|
+| What face is across this edge? | `mesh.face_across_edge(fi, ei)` |
+| Which half-edge runs a → b? | `mesh.half_edge_between(a, b)` (direction matters) |
+| Walk this face's sides in order | `mesh.half_edges_of_face(fi)` |
+| Fan around a vertex | `mesh.outgoing_half_edges(vi)` |
+| Where are the holes? | `mesh.boundary_vertex_loops()` |
+| Is this mesh sane? | `mesh.is_manifold()` / `mesh.is_closed()` |
+
+> **Rebuild, don't mutate.** The graph is rebuilt wholesale, never patched
+> incrementally. Operations change faces and vertices, then call `rebuild_edges()`.
+
+> **Non-manifold input degrades, it does not abort.** An edge used by 3+ faces — or
+> by two faces wound the same way — cannot be a half-edge pair. Those edges land in
+> `non_manifold_edges()` and their surplus half-edges become boundaries, so a broken
+> mesh stays editable instead of crashing the editor.
+
 Key methods:
-- `bake() → ArrayMesh` — fan-triangulates all faces into a Godot mesh
+- `bake() → ArrayMesh` — triangulates all faces into a Godot mesh, with normals and tangents
 - `compute_face_normal(face)` — Newell's method; always use this, never derive manually
 - `rebuild_edges()` — rebuilds edges + coincident_groups from faces
 - `take_snapshot() / restore_snapshot()` — deep copy for undo/redo
@@ -86,6 +121,7 @@ The panel or plugin wraps each call in `GoBuildMeshInstance.apply_operation()` t
 | File | Operation |
 |---|---|
 | `extrude_operation.gd` | Extrude face(s) along their normal |
+| `edge_merge_operation.gd` | Weld whole-mesh topology; merge two edges; merge collinear edges |
 
 ### `mesh/generators/` — primitive shape generators
 

@@ -430,3 +430,16 @@ func test_rebuild_edges_called_after_cut() -> void:
 	LoopCutOperation.apply(mesh, [ei])
 	# After cut: 2 quads → 7 edges (outer boundary 6 + 1 shared interior).
 	assert_int(mesh.edges.size()).is_equal(7)
+
+
+func test_loop_cut_keeps_hand_made_uvs() -> void:
+	var mesh := CubeGenerator.generate(1.0, 1.0, 1.0)
+	for face: GoBuildFace in mesh.faces:
+		face.uv_projection_mode = GoBuildFace.UvMode.CUSTOM
+		face.uvs = [Vector2(4, 4), Vector2(6, 4), Vector2(6, 6), Vector2(4, 6)]
+	LoopCutOperation.apply(mesh, [0], 0.5)
+	assert_int(mesh.faces.size()).is_equal(10)
+	for face: GoBuildFace in mesh.faces:
+		assert_int(face.uv_projection_mode).is_equal(GoBuildFace.UvMode.CUSTOM)
+		for uv: Vector2 in face.uvs:
+			assert_float(uv.x).is_greater_equal(4.0)

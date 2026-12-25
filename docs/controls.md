@@ -107,6 +107,8 @@ needing to click a panel button.
 | `M` | Vertex mode | Merge vertices (submenu: at center / at cursor / by distance) | 📋 |
 | `Ctrl+B` | Edge mode | Bevel selected edges | 📋 |
 | `Ctrl+R` | Any | Loop cut — insert edge loop on hovered quad ring | 📋 |
+| `Shift+X` | Any | Clip — slice the mesh along a drawn line. In the tool: `Shift+X` side to keep, `C` cap, `Enter` apply, `Space` apply and continue, `Esc` cancel, `Ctrl` no snap | ✅ |
+| `[` / `]` | Any | Finer / coarser grid | ✅ |
 | `Shift+D` | Any sub-element mode | Duplicate selected elements | 📋 |
 | `H` | Any sub-element mode | Hide selected | 📋 |
 | `Alt+H` | Any sub-element mode | Unhide all | 📋 |
@@ -156,7 +158,7 @@ Right-clicking on a selection opens a `PopupMenu` at the cursor with context-sen
 |---|---|
 | **Object** | Select All, Deselect All, Reset Transform, Enter Edit Mode |
 | **Vertex** | Merge (submenu), Delete, Duplicate, Select Loop, Select All |
-| **Edge** | Bevel, Loop Cut, Bridge, Extrude Edge, Delete, Select Loop, Select All |
+| **Edge** | Bevel, Loop Cut, Bridge, Extrude Edge, Rip, Dissolve, Merge Edges, Merge Line, Hard/Soft Edge, Delete, Select Loop, Select Ring, Select All |
 | **Face** | Extrude, Inset, Flip Normals, Delete, Subdivide, Auto UV (Planar), Assign Material, Select All |
 
 ### Implementation

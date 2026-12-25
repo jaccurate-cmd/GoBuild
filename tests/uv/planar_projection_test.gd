@@ -48,6 +48,7 @@ func test_planar_projection_matches_face_size_for_plus_y_face() -> void:
 		max_u = maxf(max_u, uv.x)
 		min_v = minf(min_v, uv.y)
 		max_v = maxf(max_v, uv.y)
+	# Measured from the mesh origin: +Z runs towards +V on an upward face.
 	assert_float(min_u).is_equal_approx(0.0, 0.001)
 	assert_float(min_v).is_equal_approx(0.0, 0.001)
 	assert_float(max_u - min_u).is_equal_approx(2.0, 0.001)
@@ -145,3 +146,18 @@ func test_planar_projection_offset_shifts_all_uvs() -> void:
 		assert_float(mesh2.faces[0].uvs[i].y).is_equal_approx(
 				mesh.faces[0].uvs[i].y + 0.25, 0.001)
 
+
+func test_planar_projection_runs_on_across_neighbouring_faces() -> void:
+	var mesh := GoBuildMesh.new()
+	mesh.vertices = [
+		Vector3(0, 0, 0), Vector3(0, 0, 1), Vector3(1.3, 0, 1),
+		Vector3(1.3, 0, 0), Vector3(2, 0, 0), Vector3(2, 0, 1),
+	]
+	for ring: Array in [[0, 1, 2, 3], [3, 2, 5, 4]]:
+		var face := GoBuildFace.new()
+		face.vertex_indices.assign(ring)
+		mesh.faces.append(face)
+	PlanarProjection.apply(mesh, [0, 1], 1.0)
+	# Vertices 3 and 2 are shared: same place on the texture from either side.
+	assert_vector(mesh.faces[0].uvs[3]).is_equal_approx(mesh.faces[1].uvs[0], Vector2.ONE * 0.001)
+	assert_vector(mesh.faces[0].uvs[2]).is_equal_approx(mesh.faces[1].uvs[1], Vector2.ONE * 0.001)

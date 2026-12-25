@@ -793,3 +793,53 @@ func assert_color_equal(actual: Color, expected: Color, delta: float = 0.001) ->
 	assert_float(actual.b).is_equal_approx(expected.b, delta)
 	assert_float(actual.a).is_equal_approx(expected.a, delta)
 
+
+# ---------------------------------------------------------------------------
+# Tangents, small faces, concave drags, hard edges
+# ---------------------------------------------------------------------------
+
+func test_baked_tangents_match_godot_primitives() -> void:
+	# BoxMesh is the reference for direction and binormal sign.
+	var reference: Array = BoxMesh.new().get_mesh_arrays()
+	var source := ArrayMesh.new()
+	source.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, reference)
+	var mesh: GoBuildMesh = MeshImport.from_array_mesh(source, true)
+	var baked: Array = mesh.bake().surface_get_arrays(0)
+	for i: int in baked[Mesh.ARRAY_VERTEX].size():
+		var found: bool = false
+		for j: int in reference[Mesh.ARRAY_VERTEX].size():
+			if not baked[Mesh.ARRAY_VERTEX][i].is_equal_approx(reference[Mesh.ARRAY_VERTEX][j]) \
+					or baked[Mesh.ARRAY_NORMAL][i].dot(reference[Mesh.ARRAY_NORMAL][j]) < 0.99:
+				continue
+			found = true
+			for c: int in 4:
+				assert_float(baked[Mesh.ARRAY_TANGENT][i * 4 + c]).is_equal_approx(
+						reference[Mesh.ARRAY_TANGENT][j * 4 + c], 0.01)
+		assert_bool(found).is_true()
+
+
+func test_tiny_face_keeps_its_normal() -> void:
+	var m := GoBuildMesh.new()
+	for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+		m.vertices.append(Vector3(50.0 + corner.x * 0.002, 50.0 + corner.y * 0.002, 50.0))
+	assert_float(m.compute_ring_normal([0, 1, 2, 3]).dot(Vector3.BACK)).is_greater(0.99)
+
+
+func test_position_update_keeps_baked_triangle_order_when_face_turns_concave() -> void:
+	var m := _make_xy_quad()
+	m.rebuild_edges()
+	m.bake()
+	var before: Array = m.face_triangles(0)
+	m.vertices[2] = m.vertices[0].lerp(m.vertices[2], 0.1)
+	assert_array(m.face_triangles(0)).is_equal(before)
+
+
+func test_hard_edges_follow_their_vertices_when_compacting() -> void:
+	var m := _make_xy_quad()
+	# An unused vertex in front shifts every index down when it is removed.
+	m.vertices.push_front(Vector3(9, 9, 9))
+	for k: int in 4:
+		m.faces[0].vertex_indices[k] += 1
+	m.hard_edge_pairs = [Vector2i(1, 2), Vector2i(0, 3)]
+	m.compact_vertices()
+	assert_array(m.hard_edge_pairs).is_equal([Vector2i(0, 1)])

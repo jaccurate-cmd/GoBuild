@@ -22,6 +22,12 @@ var face_indices: Array[int] = []
 ## Derived from [member GoBuildMesh.hard_edge_pairs] by [method GoBuildMesh.rebuild_edges].
 var is_hard: bool = false
 
+## Index into [member GoBuildHalfEdgeGraph.half_edges] of one of the two
+## half-edges running along this edge, preferring an interior (face-backed) one.
+## [code]-1[/code] until [method GoBuildMesh.rebuild_edges] has run.
+## Use it as the entry point for half-edge traversal from an edge selection.
+var half_edge: int = -1
+
 
 ## Returns [code]true[/code] if this edge connects the two given vertex indices
 ## (order-independent).
@@ -32,4 +38,3 @@ func connects(va: int, vb: int) -> bool:
 ## Returns [code]true[/code] if this is a boundary edge (only one adjacent face).
 func is_boundary() -> bool:
 	return face_indices.size() == 1
-

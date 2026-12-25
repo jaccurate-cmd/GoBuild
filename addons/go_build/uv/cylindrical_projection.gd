@@ -2,7 +2,7 @@
 ##
 ## Projects each selected face by wrapping vertices around the Y axis.
 ## U = normalised angle in [0, 1] (atan2(x, z) / TAU).
-## V = height / units_per_tile.
+## V = -height / units_per_tile, so textures are upright seen from outside.
 ##
 ## When [param transform] is [constant Transform3D.IDENTITY] (the default),
 ## projection uses local mesh-space coordinates.  Pass the node's
@@ -70,7 +70,7 @@ static func _apply_to_face(
 		var p: Vector3 = transform * mesh.vertices[face.vertex_indices[i]]
 		# Apply seam_rotation by shifting longitude before normalisation.
 		var u: float = fposmod((atan2(p.x, p.z) / TAU + 0.5) + seam_rotation / 360.0, 1.0)
-		var v: float = p.y / units_per_tile
+		var v: float = -p.y / units_per_tile
 		face.uvs[i] = Vector2(u, v)
 
 	# Seam correction: if any vertex U differs from vertex 0 by more than 0.5,

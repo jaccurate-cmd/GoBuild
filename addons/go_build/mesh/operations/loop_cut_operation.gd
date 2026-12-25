@@ -331,14 +331,10 @@ static func _cut_ring(
 		if vc_cut == 4:
 			if forward:
 				qa.vertex_indices = [va,      m_entry, m_far, ova]
-				qa.uvs = [Vector2(0.0, 0.0), Vector2(t, 0.0), Vector2(t, 1.0), Vector2(0.0, 1.0)]
 				qb.vertex_indices = [m_entry, vb,      ovb,   m_far]
-				qb.uvs = [Vector2(t, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(t, 1.0)]
 			else:
 				qa.vertex_indices = [m_entry, va,  ova,  m_far]
-				qa.uvs = [Vector2(t, 0.0), Vector2(0.0, 0.0), Vector2(0.0, 1.0), Vector2(t, 1.0)]
 				qb.vertex_indices = [vb, m_entry, m_far, ovb]
-				qb.uvs = [Vector2(1.0, 0.0), Vector2(t, 0.0), Vector2(t, 1.0), Vector2(1.0, 1.0)]
 		else:
 			# 5-gon: collect vertices between the far edge and the entry edge
 			# (the "cap" side) to preserve the extra bevel vertex.
@@ -365,16 +361,20 @@ static func _cut_ring(
 			side_b_vis.append(m_far)
 			qa.vertex_indices = side_a_vis
 			qb.vertex_indices = side_b_vis
-			qa.uvs = []
-			for _u: int in side_a_vis.size():
-				qa.uvs.append(Vector2.ZERO)
-			qb.uvs = []
-			for _u: int in side_b_vis.size():
-				qb.uvs.append(Vector2.ZERO)
-		qa.material_index = face.material_index
-		qa.smooth_group   = face.smooth_group
-		qb.material_index = face.material_index
-		qb.smooth_group   = face.smooth_group
+
+		# Interpolate the original UVs so the cut does not disturb the texture.
+		if face.uvs.size() == vc_cut:
+			var uv_of: Dictionary = {}
+			for k: int in vc_cut:
+				uv_of[face.vertex_indices[k]] = face.uvs[k]
+			uv_of[m_entry] = (uv_of[va] as Vector2).lerp(uv_of[vb], t)
+			uv_of[m_far] = (uv_of[ova] as Vector2).lerp(uv_of[ovb], t)
+			for half: GoBuildFace in [qa, qb]:
+				for vi: int in half.vertex_indices:
+					half.uvs.append(uv_of[vi])
+
+		qa.copy_settings_from(face)
+		qb.copy_settings_from(face)
 
 		mesh.faces[fi] = qa
 		mesh.faces.append(qb)

@@ -58,3 +58,19 @@ func test_pack_single_face() -> void:
 	for uv: Vector2 in gbm.faces[0].uvs:
 		assert_float(uv.x).is_greater_equal(-0.02)
 		assert_float(uv.y).is_greater_equal(-0.02)
+
+
+func test_pack_shrinks_until_nothing_overlaps() -> void:
+	# Six stacked 1x1 islands: they must be separated, and all fit in the tile.
+	var gbm := CubeGenerator.generate()
+	assert_int(UvPackIslands.apply(gbm)).is_equal(6)
+	var rects: Array[Rect2] = []
+	for face: GoBuildFace in gbm.faces:
+		var rect := Rect2(face.uvs[0], Vector2.ZERO)
+		for uv: Vector2 in face.uvs:
+			rect = rect.expand(uv)
+		assert_bool(Rect2(0.0, 0.0, 1.0, 1.0).encloses(rect)).is_true()
+		assert_float(rect.size.x).is_greater(0.2)
+		for other: Rect2 in rects:
+			assert_bool(rect.intersects(other)).is_false()
+		rects.append(rect)

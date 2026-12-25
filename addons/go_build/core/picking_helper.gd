@@ -386,8 +386,8 @@ static func find_nearest_edge(
 ## from the camera (backfaces) are skipped.  This matches the visual behaviour
 ## when X-ray mode is off — the user can only click on faces they can see.
 ##
-## Uses Möller–Trumbore ray–triangle intersection after fan-triangulating
-## each face from vertex 0.  When [param cull_backfaces] is false the
+## Uses Möller–Trumbore ray–triangle intersection against the same triangles
+## that are rendered, so concave faces pick correctly.  When [param cull_backfaces] is false the
 ## intersection is two-sided (default).
 static func find_nearest_face(
 		camera: Camera3D,
@@ -396,6 +396,21 @@ static func find_nearest_face(
 		gbm: GoBuildMesh,
 		cull_backfaces: bool = false,
 ) -> int:
+	return _nearest_face_hit(camera, click_pos, node, gbm, cull_backfaces)["face"]
+
+
+## Cast the camera ray through [param click_pos] at every face of [param gbm].
+##
+## Returns [code]{"face": int, "t": float, "point": Vector3}[/code] for the
+## nearest hit, with the point in mesh space, or face [code]-1[/code] at distance
+## [constant INF] on a miss.  Shared by the three public face queries.
+static func _nearest_face_hit(
+		camera: Camera3D,
+		click_pos: Vector2,
+		node: GoBuildMeshInstance,
+		gbm: GoBuildMesh,
+		cull_backfaces: bool,
+) -> Dictionary:
 	# Convert the camera ray to the node's local space so vertex positions
 	# can be used directly without transforming every vertex.
 	var inv_gt: Transform3D = node.global_transform.affine_inverse()
@@ -405,26 +420,21 @@ static func find_nearest_face(
 
 	var best_idx: int = -1
 	var best_t: float = INF
-
 	for idx: int in gbm.faces.size():
 		var face: GoBuildFace = gbm.faces[idx]
 		if face.vertex_indices.size() < 3:
 			continue
-		if cull_backfaces:
-			var face_normal: Vector3 = gbm.compute_face_normal(face)
-			if ray_dir.dot(face_normal) >= 0.0:
-				continue
-		# Fan-triangulate from vertex 0.
-		var v0: Vector3 = gbm.vertices[face.vertex_indices[0]]
-		for tri: int in range(face.vertex_indices.size() - 2):
-			var v1: Vector3 = gbm.vertices[face.vertex_indices[tri + 1]]
-			var v2: Vector3 = gbm.vertices[face.vertex_indices[tri + 2]]
-			var t: float = ray_triangle_intersect(ray_origin, ray_dir, v0, v1, v2)
+		if cull_backfaces and ray_dir.dot(gbm.compute_face_normal(face)) >= 0.0:
+			continue
+		for tri: Array in gbm.face_triangles(idx):
+			var t: float = ray_triangle_intersect(ray_origin, ray_dir,
+					gbm.vertices[face.vertex_indices[tri[0]]],
+					gbm.vertices[face.vertex_indices[tri[1]]],
+					gbm.vertices[face.vertex_indices[tri[2]]])
 			if t >= 0.0 and t < best_t:
 				best_t = t
 				best_idx = idx
-
-	return best_idx
+	return {"face": best_idx, "t": best_t, "point": ray_origin + ray_dir * best_t}
 
 
 ## Return the parametric distance [code]t[/code] of the nearest face hit along the
@@ -442,27 +452,7 @@ static func nearest_face_distance(
 		gbm: GoBuildMesh,
 		cull_backfaces: bool = false,
 ) -> float:
-	var inv_gt: Transform3D = node.global_transform.affine_inverse()
-	var ray_origin: Vector3 = inv_gt * camera.project_ray_origin(click_pos)
-	var ray_dir: Vector3 = (inv_gt.basis * camera.project_ray_normal(click_pos)).normalized()
-
-	var best_t: float = INF
-	for idx: int in gbm.faces.size():
-		var face: GoBuildFace = gbm.faces[idx]
-		if face.vertex_indices.size() < 3:
-			continue
-		if cull_backfaces:
-			var face_normal: Vector3 = gbm.compute_face_normal(face)
-			if ray_dir.dot(face_normal) >= 0.0:
-				continue
-		var v0: Vector3 = gbm.vertices[face.vertex_indices[0]]
-		for tri: int in range(face.vertex_indices.size() - 2):
-			var v1: Vector3 = gbm.vertices[face.vertex_indices[tri + 1]]
-			var v2: Vector3 = gbm.vertices[face.vertex_indices[tri + 2]]
-			var t: float = ray_triangle_intersect(ray_origin, ray_dir, v0, v1, v2)
-			if t >= 0.0 and t < best_t:
-				best_t = t
-	return best_t
+	return _nearest_face_hit(camera, click_pos, node, gbm, cull_backfaces)["t"]
 
 
 ## Return the world-space hit point on the nearest face along the camera ray
@@ -480,31 +470,8 @@ static func nearest_face_world_hit(
 		gbm: GoBuildMesh,
 		cull_backfaces: bool = false,
 ) -> Vector3:
-	var inv_gt: Transform3D = node.global_transform.affine_inverse()
-	var ray_origin: Vector3 = inv_gt * camera.project_ray_origin(click_pos)
-	var ray_dir: Vector3 = (inv_gt.basis * camera.project_ray_normal(click_pos)).normalized()
-	var best_t: float = INF
-	var best_idx: int = -1
-	for idx: int in gbm.faces.size():
-		var face: GoBuildFace = gbm.faces[idx]
-		if face.vertex_indices.size() < 3:
-			continue
-		if cull_backfaces:
-			var face_normal: Vector3 = gbm.compute_face_normal(face)
-			if ray_dir.dot(face_normal) >= 0.0:
-				continue
-		var v0: Vector3 = gbm.vertices[face.vertex_indices[0]]
-		for tri: int in range(face.vertex_indices.size() - 2):
-			var v1: Vector3 = gbm.vertices[face.vertex_indices[tri + 1]]
-			var v2: Vector3 = gbm.vertices[face.vertex_indices[tri + 2]]
-			var t: float = ray_triangle_intersect(ray_origin, ray_dir, v0, v1, v2)
-			if t >= 0.0 and t < best_t:
-				best_t = t
-				best_idx = idx
-	if best_idx < 0:
-		return Vector3.INF
-	var local_hit: Vector3 = ray_origin + ray_dir * best_t
-	return node.to_global(local_hit)
+	var hit: Dictionary = _nearest_face_hit(camera, click_pos, node, gbm, cull_backfaces)
+	return node.to_global(hit["point"]) if hit["face"] >= 0 else Vector3.INF
 
 
 # ---------------------------------------------------------------------------

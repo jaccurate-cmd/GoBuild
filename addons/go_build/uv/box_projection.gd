@@ -6,11 +6,8 @@
 ## node's [member Node3D.global_transform] to project in world space so that UVs
 ## tile seamlessly across multiple instances and update live as the object moves.
 ##
-## Contrast with [PlanarProjection]: planar resets UV origin per-face (every
-## face starts at (0, 0)), so sibling faces do not share UV coordinates at
-## shared edges.  Box projection preserves world-space position divided by
-## [param units_per_tile], giving seamless tiling across co-planar or
-## axis-aligned adjacent faces.
+## [PlanarProjection] is the same mapping measured in mesh space, so its textures
+## move with the node.
 class_name BoxProjection
 extends RefCounted
 

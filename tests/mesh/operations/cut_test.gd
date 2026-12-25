@@ -224,8 +224,8 @@ func test_cut_across_a_shared_edge_creates_no_new_boundary() -> void:
 	var mesh := _make_two_quads()
 	var before: int = _boundary_count(mesh)
 	CutOperation.apply(mesh, 0, _edge(mesh, 1, 2), 0.5, _edge(mesh, 3, 0), 0.5)
-	# The perimeter gains exactly the two segments the cut points split it into.
-	assert_int(_boundary_count(mesh)).is_equal(before + 2)
+	# Only the outer edge is split in two; the shared edge stays closed.
+	assert_int(_boundary_count(mesh)).is_equal(before + 1)
 
 
 # ---------------------------------------------------------------------------
@@ -310,3 +310,18 @@ func test_can_apply_agrees_with_apply() -> void:
 		assert_int(probe.vertices.size()).is_equal(4)
 		var actual: bool = CutOperation.apply(probe, 0, ea, t_a, eb, t_b) != -1
 		assert_bool(actual).is_equal(predicted)
+
+
+func test_cutting_through_a_hard_edge_keeps_both_parts_hard() -> void:
+	var mesh := GoBuildMesh.new()
+	mesh.vertices = [Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(1, 0, 1), Vector3(0, 0, 1)]
+	var face := GoBuildFace.new()
+	face.vertex_indices = [0, 1, 2, 3]
+	mesh.faces.append(face)
+	mesh.hard_edge_pairs = [Vector2i(0, 1)]
+	mesh.rebuild_edges()
+	CutOperation.apply(mesh, 0, mesh.find_edge(0, 1), 0.5, mesh.find_edge(2, 3), 0.5)
+	var hard: int = 0
+	for edge: GoBuildEdge in mesh.edges:
+		hard += int(edge.is_hard)
+	assert_int(hard).is_equal(2)

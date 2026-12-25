@@ -57,7 +57,7 @@ func _make_plus_z_rect(width: float = 2.0, height: float = 3.0) -> GoBuildMesh:
 # ---------------------------------------------------------------------------
 
 func test_box_y_face_uv_origin_vertex_is_world_zero() -> void:
-	# v0 = (0,0,0) → box +Y projection → UV = (x, -z) = (0, 0)
+	# v0 = (0,0,0) → box +Y projection → UV = (x, z) = (0, 0)
 	var mesh := _make_plus_y_rect(2.0, 3.0)
 	BoxProjection.apply(mesh, [0], 1.0)
 	var face: GoBuildFace = mesh.faces[0]
@@ -66,32 +66,32 @@ func test_box_y_face_uv_origin_vertex_is_world_zero() -> void:
 
 
 func test_box_y_face_uv_matches_world_xz() -> void:
-	# v2 = (2, 0, 3) → +Y face → UV = (x, -z) = (2, -3)
+	# v2 = (2, 0, 3) → +Y face → UV = (x, z) = (2, 3)
 	var mesh := _make_plus_y_rect(2.0, 3.0)
 	BoxProjection.apply(mesh, [0], 1.0)
 	var face: GoBuildFace = mesh.faces[0]
 	assert_float(face.uvs[2].x).is_equal_approx(2.0, 0.001)
-	assert_float(face.uvs[2].y).is_equal_approx(-3.0, 0.001)
+	assert_float(face.uvs[2].y).is_equal_approx(3.0, 0.001)
 
 
 func test_box_x_face_uv_matches_world_zy() -> void:
-	# +X face at x=0 — dominant axis is X, UV = (z, y)
-	# v2 = (0, height, depth) = (0, 2, 3) → UV = (z, y) = (3, 2)
+	# +X face at x=0 — dominant axis is X, UV = (-z, -y)
+	# v2 = (0, height, depth) = (0, 2, 3) → UV = (-z, -y) = (-3, -2)
 	var mesh := _make_plus_x_rect(2.0, 3.0)
 	BoxProjection.apply(mesh, [0], 1.0)
 	var face: GoBuildFace = mesh.faces[0]
-	assert_float(face.uvs[2].x).is_equal_approx(3.0, 0.001)
-	assert_float(face.uvs[2].y).is_equal_approx(2.0, 0.001)
+	assert_float(face.uvs[2].x).is_equal_approx(-3.0, 0.001)
+	assert_float(face.uvs[2].y).is_equal_approx(-2.0, 0.001)
 
 
 func test_box_z_face_uv_matches_world_xy() -> void:
-	# +Z face at z=0 — dominant axis is Z, UV = (x, y)
-	# v2 = (width, height, 0) = (2, 3, 0) → UV = (x, y) = (2, 3)
+	# +Z face at z=0 — dominant axis is Z, UV = (x, -y)
+	# v2 = (width, height, 0) = (2, 3, 0) → UV = (x, -y) = (2, -3)
 	var mesh := _make_plus_z_rect(2.0, 3.0)
 	BoxProjection.apply(mesh, [0], 1.0)
 	var face: GoBuildFace = mesh.faces[0]
 	assert_float(face.uvs[2].x).is_equal_approx(2.0, 0.001)
-	assert_float(face.uvs[2].y).is_equal_approx(3.0, 0.001)
+	assert_float(face.uvs[2].y).is_equal_approx(-3.0, 0.001)
 
 
 # ---------------------------------------------------------------------------
@@ -274,19 +274,19 @@ func test_box_projection_identity_transform_matches_default_apply() -> void:
 
 
 func test_box_projection_translation_transform_offsets_uvs_in_projection_space() -> void:
-	# +Y face maps as UV=(x,-z). Translating by (+5,+0,+7) should shift UV by (+5,-7).
+	# +Y face maps as UV=(x,z). Translating by (+5,+0,+7) should shift UV by (+5,+7).
 	var mesh := _make_plus_y_rect(2.0, 3.0)
 	var t := Transform3D(Basis.IDENTITY, Vector3(5.0, 0.0, 7.0))
 
 	BoxProjection.apply(mesh, [0], 1.0, t)
 
 	var face: GoBuildFace = mesh.faces[0]
-	# v0 local=(0,0,0) -> world=(5,0,7) -> uv=(5,-7)
+	# v0 local=(0,0,0) -> world=(5,0,7) -> uv=(5,7)
 	assert_float(face.uvs[0].x).is_equal_approx(5.0, 0.001)
-	assert_float(face.uvs[0].y).is_equal_approx(-7.0, 0.001)
-	# v2 local=(2,0,3) -> world=(7,0,10) -> uv=(7,-10)
+	assert_float(face.uvs[0].y).is_equal_approx(7.0, 0.001)
+	# v2 local=(2,0,3) -> world=(7,0,10) -> uv=(7,10)
 	assert_float(face.uvs[2].x).is_equal_approx(7.0, 0.001)
-	assert_float(face.uvs[2].y).is_equal_approx(-10.0, 0.001)
+	assert_float(face.uvs[2].y).is_equal_approx(10.0, 0.001)
 
 
 func test_box_projection_translation_respects_units_per_tile() -> void:
@@ -298,14 +298,14 @@ func test_box_projection_translation_respects_units_per_tile() -> void:
 
 	var face: GoBuildFace = mesh.faces[0]
 	assert_float(face.uvs[0].x).is_equal_approx(10.0, 0.001)
-	assert_float(face.uvs[0].y).is_equal_approx(-14.0, 0.001)
+	assert_float(face.uvs[0].y).is_equal_approx(14.0, 0.001)
 	assert_float(face.uvs[2].x).is_equal_approx(14.0, 0.001)
-	assert_float(face.uvs[2].y).is_equal_approx(-20.0, 0.001)
+	assert_float(face.uvs[2].y).is_equal_approx(20.0, 0.001)
 
 
 func test_box_projection_rotation_transform_changes_axes_as_expected() -> void:
 	# Rotate +Y face by +90 deg around Y:
-	# local point (2,0,3) -> world (3,0,-2), so UV=(x,-z)=(3,2)
+	# local point (2,0,3) -> world (3,0,-2), so UV=(x,z)=(3,-2)
 	var mesh := _make_plus_y_rect(2.0, 3.0)
 	var basis := Basis(Vector3.UP, deg_to_rad(90.0))
 	var t := Transform3D(basis, Vector3.ZERO)
@@ -314,7 +314,7 @@ func test_box_projection_rotation_transform_changes_axes_as_expected() -> void:
 
 	var uv: Vector2 = mesh.faces[0].uvs[2]
 	assert_float(uv.x).is_equal_approx(3.0, 0.001)
-	assert_float(uv.y).is_equal_approx(2.0, 0.001)
+	assert_float(uv.y).is_equal_approx(-2.0, 0.001)
 
 
 func test_box_projection_non_uniform_scale_transform_scales_uv_span() -> void:

@@ -632,3 +632,74 @@ func test_bevel_inner_ring_edge_max_width_no_inverted_strip() -> void:
 		if centroid.length_squared() < 1e-6:
 			continue
 		assert_float(n_raw.normalized().dot(centroid.normalized())).is_greater(-0.01)
+
+
+# ---------------------------------------------------------------------------
+# Several edges at once, segments, width limit
+# ---------------------------------------------------------------------------
+
+func test_bevel_any_cube_edge_combination_stays_closed() -> void:
+	# Every 7th of the 4095 combinations: covers one, two and three bevelled edges
+	# per corner in all arrangements while staying quick.
+	for bits: int in range(1, 4096, 7):
+		for segments: int in [1, 3]:
+			var mesh := _make_cube()
+			var selected: Array[int] = []
+			for ei: int in 12:
+				if bits >> ei & 1:
+					selected.append(ei)
+			BevelOperation.apply(mesh, selected, 0.1, segments)
+			if not mesh.is_closed() or not mesh.is_manifold():
+				assert_array(selected).is_empty()   # Reports the failing selection.
+				return
+	assert_bool(true).is_true()
+
+
+func test_bevel_all_cube_edges_face_count() -> void:
+	var mesh := _make_cube()
+	var all: Array[int] = []
+	all.assign(range(12))
+	BevelOperation.apply(mesh, all, 0.1)
+	# 6 sides + 12 strips + 8 corner triangles.
+	assert_int(mesh.faces.size()).is_equal(26)
+	assert_int(mesh.vertices.size()).is_equal(24)
+
+
+func test_bevel_segments_round_the_edge() -> void:
+	var mesh := _make_cube()
+	var edge: GoBuildEdge = mesh.edges[0]
+	var a: Vector3 = mesh.vertices[edge.vertex_a]
+	var b: Vector3 = mesh.vertices[edge.vertex_b]
+	var axis: Vector3 = (b - a).normalized()
+	BevelOperation.apply(mesh, [0], 0.2, 4)
+	# 6 sides + 4 strip quads.
+	assert_int(mesh.faces.size()).is_equal(10)
+	assert_bool(mesh.is_closed()).is_true()
+	# The new vertices lie on a quarter circle of radius 0.2 around an axis inside.
+	var outward: Vector3 = (a - axis * a.dot(axis)).sign()
+	var centre: Vector3 = (a - axis * a.dot(axis)) - outward * 0.2
+	var on_circle: int = 0
+	for v: Vector3 in mesh.vertices:
+		var flat: Vector3 = v - axis * v.dot(axis)
+		if absf(flat.distance_to(centre) - 0.2) < 0.001:
+			on_circle += 1
+	assert_int(on_circle).is_equal(10)
+
+
+func test_bevel_width_is_limited_to_what_fits() -> void:
+	var mesh := _make_cube()
+	var all: Array[int] = []
+	all.assign(range(12))
+	BevelOperation.apply(mesh, all, 100.0)
+	var bounds: AABB = AABB(Vector3.ONE * -0.5, Vector3.ONE).grow(0.001)
+	for v: Vector3 in mesh.vertices:
+		assert_bool(bounds.has_point(v)).is_true()
+
+
+func test_bevel_keeps_texture_in_place_on_neighbouring_faces() -> void:
+	var mesh := _make_two_quads()
+	BevelOperation.apply(mesh, [_interior_edge_index(mesh)], 0.25)
+	# Left quad maps x 0..1 to U 0..1, so its corners moved to x = 0.75 read U = 0.75.
+	for k: int in 4:
+		var x: float = mesh.vertices[mesh.faces[0].vertex_indices[k]].x
+		assert_float(mesh.faces[0].uvs[k].x).is_equal_approx(x, 0.001)

@@ -18,6 +18,8 @@ enum UvMode {
 	BOX         = 2, ## World-space box projection was manually applied.
 	CYLINDRICAL = 3, ## Cylindrical projection around the Y axis was manually applied.
 	SPHERICAL   = 4, ## Spherical (latitude/longitude) projection was manually applied.
+	CUSTOM      = 5, ## UVs were edited by hand or imported; never re-projected.
+	AXES        = 6, ## Projected along the face's own texture axes; see [TextureAxes].
 }
 
 ## Indices into [member GoBuildMesh.vertices]. Minimum 3 (triangle), typically 4 (quad).
@@ -55,6 +57,36 @@ enum UvMode {
 ## spherical projection.  Rotates the longitude seam around the Y axis.
 ## Only meaningful for [constant UvMode.CYLINDRICAL] and [constant UvMode.SPHERICAL].
 @export var uv_seam_rotation: float = 0.0
+
+## Texture axes in mesh space, used with [constant UvMode.AXES].  Each points the way
+## U or V increases, and its length is the number of texture repeats per unit.
+@export var uv_axis_u: Vector3 = Vector3.ZERO
+@export var uv_axis_v: Vector3 = Vector3.ZERO
+
+
+## Copy every per-face setting (material, shading, UV projection) from
+## [param src], leaving the per-corner data alone.  Use this whenever an
+## operation derives a new face from an existing one, so new per-face fields
+## only need adding here.
+func copy_settings_from(src: GoBuildFace) -> void:
+	material_index = src.material_index
+	smooth_group = src.smooth_group
+	uv_projection_mode = src.uv_projection_mode
+	uv_scale = src.uv_scale
+	uv_offset = src.uv_offset
+	uv_seam_rotation = src.uv_seam_rotation
+	uv_axis_u = src.uv_axis_u
+	uv_axis_v = src.uv_axis_v
+
+
+## Return an independent copy of this face, per-corner data included.
+func clone() -> GoBuildFace:
+	var copy := GoBuildFace.new()
+	copy.vertex_indices.assign(vertex_indices)
+	copy.uvs.assign(uvs)
+	copy.uv2s.assign(uv2s)
+	copy.copy_settings_from(self)
+	return copy
 
 
 ## Returns [code]true[/code] if the face has the minimum required data to be valid.

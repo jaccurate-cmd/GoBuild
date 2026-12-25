@@ -53,6 +53,8 @@ const _CUT_CTRL_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_cut_controller.gd")
 const _CUT_OVERLAY_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_cut_overlay.gd")
+const _CLIP_CTRL_SCRIPT := preload(
+		"res://addons/go_build/core/go_build_clip_controller.gd")
 const _DROP_CONVERTER_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_material_drop_converter.gd")
 const _EXPORT_INSPECTOR_SCRIPT := preload(
@@ -67,7 +69,7 @@ const _SHORTCUT_EDGE   := "gobuild/shortcuts/edge_mode"
 const _SHORTCUT_FACE   := "gobuild/shortcuts/face_mode"
 
 ## Snap step presets shown in the toolbar picker.
-## Index 0 is the "Editor" fallback (reads Godot editor grid step).
+## Index 0 is "Editor": the Translate Snap from Godot's Configure Snap dialog.
 ## All other values are in metres.
 const _SNAP_PRESETS: Array[float] = [-1.0, 0.1, 0.25, 0.5, 1.0, 2.0]
 const _SNAP_LABELS:  Array[String] = [
@@ -103,6 +105,7 @@ var _input_controller: SelectionInputController  = null
 var _drag_controller: GoBuildDragController       = null
 var _shape_draw_controller: GoBuildShapeDrawController = null
 var _cut_controller: GoBuildCutController = null
+var _clip_controller: GoBuildClipController = null
 var _draw_overlay: Control = null
 ## True while a Godot drag-and-drop is in progress over the viewport.
 ## Used to detect the end of a drag so we can apply the cached material.
@@ -209,6 +212,7 @@ func _enter_tree() -> void:
 	_drag_controller.setup(self)
 	_shape_draw_controller = _SHAPE_DRAW_CTRL_SCRIPT.new()
 	_cut_controller = _CUT_CTRL_SCRIPT.new()
+	_clip_controller = _CLIP_CTRL_SCRIPT.new()
 	_input_controller.setup(_gizmo_plugin, _panel, self, _drag_controller)
 
 	_build_toolbar()
@@ -343,6 +347,7 @@ func _on_draw_overlay() -> void:
 
 
 func _exit_tree() -> void:
+	cancel_clip_tool()
 	remove_custom_type("GoBuildMeshInstance")
 	remove_tool_menu_item("GoBuild: Reset Panel Layout")
 
@@ -685,7 +690,7 @@ func _is_event_in_viewport(event: InputEvent, vp: SubViewport) -> bool:
 ## callback, before the editor's own shortcuts get a chance at them.
 ## Returns [code]true[/code] if the event was consumed.
 func _handle_global_key(key: InputEventKey) -> bool:
-	if _handle_delete_in_global(key):
+	if _handle_delete_in_global(key) or _handle_grid_in_global(key):
 		return true
 	return _handle_mode_switch_in_global(key)
 
@@ -701,6 +706,24 @@ func _handle_delete_in_global(key: InputEventKey) -> bool:
 	if not _viewport_3d_has_focus():
 		return false
 	return _handle_delete_key() != 0
+
+
+## Handle [code][[/code] and [code]][/code], which step the grid size.  Global so they
+## also work while drawing a shape with nothing selected.
+func _handle_grid_in_global(key: InputEventKey) -> bool:
+	if key.keycode != KEY_BRACKETLEFT and key.keycode != KEY_BRACKETRIGHT:
+		return false
+	if key.get_modifiers_mask() != 0 or _snap_btn == null or not _viewport_3d_has_focus():
+		return false
+	var index: int = GoBuildTransformHelpers.next_snap_preset(
+			_SNAP_PRESETS,
+			GoBuildTransformHelpers.get_snap_step(_SNAP_PRESETS[_snap_btn.selected]),
+			-1 if key.keycode == KEY_BRACKETLEFT else 1)
+	if index != -1:
+		_snap_btn.select(index)
+		_on_snap_selected(index)
+		update_overlays()
+	return true
 
 
 ## Return [code]true[/code] if keyboard focus currently sits inside one of the
@@ -816,6 +839,7 @@ func _edit(object: Object) -> void:
 	# The cut tool is bound to one node's edge indices; those mean nothing on
 	# the next node, so it never survives a selection change.
 	cancel_cut_tool()
+	cancel_clip_tool()
 	# Capture the current edit mode so we can carry it to the new node.
 	var carry_mode: int = SelectionManager.Mode.OBJECT
 	if _edited_node != null and is_instance_valid(_edited_node):
@@ -890,6 +914,7 @@ func _force_gizmo_redraw_deferred(node: Node3D) -> void:
 func _make_visible(visible: bool) -> void:
 	if not visible:
 		cancel_cut_tool()
+		cancel_clip_tool()
 		if _input_controller != null and _edited_node != null:
 			_input_controller.clear_hover(_edited_node)
 		if _edited_node != null:
@@ -928,6 +953,12 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 				return brush_result
 	if _edited_node == null:
 		return 0
+	# Ahead of the shortcuts, because its keys mean something else outside the tool.
+	if _clip_controller != null and _clip_controller.is_active():
+		var clip_result: int = _clip_controller.handle_input(camera, event)
+		update_overlays()
+		if clip_result != 0 or not event is InputEventKey:
+			return clip_result
 	var key_result: int = _handle_keyboard(event)
 	if key_result != 0:
 		return key_result
@@ -978,13 +1009,14 @@ func _forward_3d_draw_over_viewport(overlay: Control) -> void:
 
 
 func _draw_cut_overlay(overlay: Control) -> void:
-	if _cut_controller == null or not _cut_controller.is_active():
-		return
 	# Shape draw owns the viewport and the same bottom-left hint slot when it is
 	# running, and it already takes input priority, so stay out of its way.
 	if _shape_draw_controller != null and _shape_draw_controller.is_active():
 		return
-	CutOverlay.draw(overlay, _cut_controller.overlay_data())
+	if _cut_controller != null:
+		CutOverlay.draw(overlay, _cut_controller.overlay_data())
+	if _clip_controller != null:
+		CutOverlay.draw(overlay, _clip_controller.overlay_data())
 
 
 func _draw_shape_draw_overlay(overlay: Control) -> void:
@@ -1188,6 +1220,10 @@ func _handle_keyboard_shortcut(key: InputEventKey) -> int:
 	# Godot's built-in viewport orthographic shortcuts (1-6).
 	if _text_input_has_focus():
 		return 0
+	if key.keycode == KEY_X and key.shift_pressed:
+		if _panel != null:
+			_panel.trigger_clip()
+		return 1
 	var handled: int = _handle_action_key(key.keycode)
 	if handled != -1:
 		return handled
@@ -1558,6 +1594,7 @@ func begin_cut_tool(commit_fn: Callable) -> void:
 	if _shape_draw_controller != null and _shape_draw_controller.is_active():
 		_shape_draw_controller.cancel()
 		_hide_draw_param_strip()
+	cancel_clip_tool()
 	if _input_controller != null:
 		_input_controller.cancel_drag(_edited_node)
 		_input_controller.clear_hover(_edited_node)
@@ -1573,6 +1610,36 @@ func cancel_cut_tool() -> void:
 	if _cut_controller == null or not _cut_controller.is_active():
 		return
 	_cut_controller.cancel()
+	update_overlays()
+
+
+## Arm the interactive clip tool on the edited node, or leave it if it is running.
+##
+## [param commit_fn] is called as [code]commit_fn(world_plane, keep, cap)[/code];
+## [GoBuildGeneralDrawer] supplies one that wraps [ClipOperation] in an undoable
+## action.
+func begin_clip_tool(commit_fn: Callable) -> void:
+	if _clip_controller == null or _edited_node == null:
+		return
+	if _clip_controller.is_active():
+		cancel_clip_tool()
+		return
+	if _shape_draw_controller != null and _shape_draw_controller.is_active():
+		_shape_draw_controller.cancel()
+		_hide_draw_param_strip()
+	cancel_cut_tool()
+	if _input_controller != null:
+		_input_controller.cancel_drag(_edited_node)
+		_input_controller.clear_hover(_edited_node)
+	_clip_controller.start(_edited_node, commit_fn)
+	update_overlays()
+
+
+## Disarm the clip tool if it is running.  Safe to call unconditionally.
+func cancel_clip_tool() -> void:
+	if _clip_controller == null or not _clip_controller.is_active():
+		return
+	_clip_controller.cancel()
 	update_overlays()
 
 
@@ -1636,6 +1703,8 @@ func _on_mesh_changed() -> void:
 	# anchor is meaningless afterwards — including after an undo mid-cut.
 	if _cut_controller != null:
 		_cut_controller.reset_anchor()
+	if _clip_controller != null:
+		_clip_controller.on_mesh_changed()
 	update_overlays()
 
 
@@ -1645,6 +1714,8 @@ func _on_snap_selected(index: int) -> void:
 	_gizmo_plugin.snap_step_override = _SNAP_PRESETS[index]
 	if _shape_draw_controller != null:
 		_shape_draw_controller.set_snap_step(_SNAP_PRESETS[index])
+	if _clip_controller != null:
+		_clip_controller.snap_step_override = _SNAP_PRESETS[index]
 
 
 func _on_rot_snap_selected(index: int) -> void:
@@ -1694,6 +1765,7 @@ func _on_mode_changed(mode: SelectionManager.Mode) -> void:
 
 
 func _on_edited_node_removed() -> void:
+	cancel_clip_tool()
 	if _input_controller != null:
 		_input_controller.cancel_drag(null)
 		_input_controller.cancel_box_select(null)

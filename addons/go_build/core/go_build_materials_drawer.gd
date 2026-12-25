@@ -151,12 +151,6 @@ func _cond_target_exists() -> bool:
 	return _target != null
 
 
-func _cond_face_any() -> bool:
-	return _target != null \
-			and _target.selection.get_mode() == SelectionManager.Mode.FACE \
-			and not _target.selection.get_selected_faces().is_empty()
-
-
 func _cond_has_mesh() -> bool:
 	return _target != null and _target.go_build_mesh != null
 

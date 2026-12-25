@@ -176,20 +176,10 @@ func test_shrink_faces_border_removed() -> void:
 
 func test_shrink_faces_corner_face_set() -> void:
 	var m := _make_3x3_grid()
-	# Select corner faces {0, 1, 3}. Face 0 is on the border.
+	# Face 0's neighbours are both selected, but it also has edges on the border of
+	# the mesh, so nothing in the corner is interior.
 	var result: Array[int] = SelectionHelpers.shrink_faces(m, [0, 1, 3])
-	# Only face 0 has all edges shared within the selection? No:
-	# face 0 shares edges with 1 and 3, both selected. But face 0
-	# also has boundary edges (not shared with any face). Those
-	# boundary edges have only face 0 in their face_indices, which
-	# IS in the selected set. So face 0 may survive.
-	# Actually, face 0 has edges that border ONLY face 0 (boundary edges).
-	# For a boundary edge, all adjacent faces (just face 0) are selected.
-	# So face 0 would survive. Faces 1 and 3 also each border face 0 (selected)
-	# and faces outside the set (2, 4, 5). So they would NOT survive.
-	# Result: only face 0.
-	assert_int(result.size()).is_equal(1)
-	assert_bool(result.has(0)).is_true()
+	assert_array(result).is_empty()
 
 
 func test_shrink_faces_empty_selection() -> void:
@@ -227,11 +217,11 @@ func test_edge_loop_on_grid_boundary() -> void:
 
 
 func test_edge_loop_boundary_on_cube() -> void:
-	# On a cube, a boundary edge (1 face) should trigger the boundary loop
-	# fallback, selecting all edges around that face.
+	# On a cube missing one face, an edge of the hole (1 face) should trigger the
+	# boundary loop fallback, selecting all edges around the hole.
 	var m: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0, 0)
+	m.faces.remove_at(0)
 	m.rebuild_edges()
-	# Find a boundary edge (1 face) on the front face.
 	var boundary_ei: int = -1
 	for i: int in m.edges.size():
 		if m.edges[i].face_indices.size() == 1:
@@ -239,10 +229,7 @@ func test_edge_loop_boundary_on_cube() -> void:
 			break
 	assert_int(boundary_ei).is_not_equal(-1)
 	var result: Array[int] = SelectionHelpers.edge_loop(m, boundary_ei)
-	# Cube has 12 boundary edges total, 4 per face.
-	# A boundary loop starting from any boundary edge should select
-	# at least the 4 edges around that face.
-	assert_int(result.size()).is_greater_equal(4)
+	assert_int(result.size()).is_equal(4)
 	assert_bool(result.has(boundary_ei)).is_true()
 
 
@@ -258,23 +245,18 @@ func test_edge_loop_interior_on_grid() -> void:
 
 
 func test_edge_loop_boundary_on_staircase() -> void:
-	# Staircase has many boundary edges.  A boundary edge on a tread should
-	# trigger boundary loop fallback and walk around the tread's boundary.
+	# With its first tread removed, the staircase has a hole with 4 edges.
 	var m: GoBuildMesh = StaircaseGenerator.generate(4, 1.0, 0.25, 0.3)
+	m.faces.remove_at(0)
 	m.rebuild_edges()
-	# Find a boundary edge on the first tread (normal +Y).
 	var boundary_ei: int = -1
 	for i: int in m.edges.size():
-		var ed: GoBuildEdge = m.edges[i]
-		if ed.face_indices.size() == 1:
-			# Check if this boundary edge belongs to face 0 (first tread)
-			if ed.face_indices.has(0):
-				boundary_ei = i
-				break
+		if m.edges[i].face_indices.size() == 1:
+			boundary_ei = i
+			break
 	assert_int(boundary_ei).is_not_equal(-1)
-	var result: Array[int] = SelectionHelpers.edge_loop(m, boundary_ei)
-	# Should walk around the tread's boundary (4 edges per tread).
-	assert_int(result.size()).is_greater_equal(4)
+	var result: Array[int] = SelectionHelpers._boundary_edge_loop(m, boundary_ei)
+	assert_int(result.size()).is_equal(4)
 	assert_bool(result.has(boundary_ei)).is_true()
 
 
@@ -321,19 +303,13 @@ func test_face_loop_other_side() -> void:
 	var m := _make_3x3_grid()
 	# Edge (1,5) — vertical interior edge shared by f0 and f1.
 	# face_loop walks the strip PERPENDICULAR to the seed edge.
-	# From a vertical edge, the opposite edge in each face is also vertical,
-	# and since those opposite edges are boundaries, the loop terminates
-	# immediately (only the seed face is returned).
-	# Use face_ring to get the column of faces sharing the edge.
+	# f0 is at the end of its row, while f1 leads on to f2.
 	var ei: int = m.find_edge(1, 5)
 	assert_int(ei).is_not_equal(-1)
 	var left: Array[int] = SelectionHelpers.face_loop(m, ei, 0)
 	var right: Array[int] = SelectionHelpers.face_loop(m, ei, 1)
-	# Both loops terminate at boundaries, returning only the seed face.
-	assert_int(left.size()).is_equal(1)
-	assert_bool(left.has(0)).is_true()
-	assert_int(right.size()).is_equal(1)
-	assert_bool(right.has(1)).is_true()
+	assert_array(left).is_equal([0])
+	assert_array(right).is_equal([1, 2])
 
 
 func test_face_ring_from_edge() -> void:
@@ -397,18 +373,15 @@ func test_face_path_invalid_indices() -> void:
 
 func test_edge_path_on_grid_straight_line() -> void:
 	var m := _make_3x3_grid()
-	# Find two boundary edges on opposite sides of the grid.
-	# Edge (0,1) — top-left horizontal boundary.
-	# Edge (2,6) — bottom-left vertical boundary... not quite right.
-	# Let's use edges along the bottom boundary row.
+	# Two edges on opposite sides of the grid.
 	var e01: int = m.find_edge(0, 1)
-	var e11_12: int = m.find_edge(11, 12)
+	var e14_15: int = m.find_edge(14, 15)
 	assert_int(e01).is_not_equal(-1)
-	assert_int(e11_12).is_not_equal(-1)
-	var path: Array[int] = SelectionHelpers.edge_path(m, e01, e11_12)
+	assert_int(e14_15).is_not_equal(-1)
+	var path: Array[int] = SelectionHelpers.edge_path(m, e01, e14_15)
 	assert_int(path.size()).is_greater_equal(2)
 	assert_int(path[0]).is_equal(e01)
-	assert_int(path[path.size() - 1]).is_equal(e11_12)
+	assert_int(path[path.size() - 1]).is_equal(e14_15)
 
 
 func test_edge_path_same_edge() -> void:
@@ -606,13 +579,13 @@ func test_edge_path_symmetry_on_cube() -> void:
 		var ed: GoBuildEdge = m.edges[i]
 		var va: Vector3 = m.vertices[ed.vertex_a]
 		var vb: Vector3 = m.vertices[ed.vertex_b]
-		# Boundary edge on front face (z=1)
+		# Edge on front face (z=1)
 		if absf(va.z - 1.0) < 0.01 and absf(vb.z - 1.0) < 0.01:
-			if ed.face_indices.size() == 1 and front_ei == -1:
+			if front_ei == -1:
 				front_ei = i
-		# Boundary edge on back face (z=-1)
+		# Edge on back face (z=-1)
 		if absf(va.z + 1.0) < 0.01 and absf(vb.z + 1.0) < 0.01:
-			if ed.face_indices.size() == 1 and back_ei == -1:
+			if back_ei == -1:
 				back_ei = i
 	assert_int(front_ei).is_not_equal(-1)
 	assert_int(back_ei).is_not_equal(-1)

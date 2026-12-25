@@ -319,7 +319,7 @@ func test_rip_edge_drag_translates_ripped_piece() -> void:
 			mesh, [ei], direction, distance)
 	assert_int(result.size()).is_equal(2)
 	for vi: int in result:
-		assert_bool(mesh.vertices[vi].y).is_greater(0.0)
+		assert_float(mesh.vertices[vi].y).is_greater(0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -335,6 +335,46 @@ func test_rip_edge_creates_seam() -> void:
 	var result: Array[int] = RipOperation.apply_edges(mesh, [ei])
 	assert_int(result.size()).is_equal(2)
 	assert_int(mesh.faces.size()).is_equal(2)
+	# Nothing joins the two quads any more.
+	for edge: GoBuildEdge in mesh.edges:
+		assert_int(edge.face_indices.size()).is_equal(1)
+
+
+func test_rip_edge_chain_opens_one_seam() -> void:
+	# Rip a 2x2 grid of quads along its middle line, x = 1.
+	for order: Array in [[0, 1], [1, 0]]:
+		var mesh := PlaneGenerator.generate(2.0, 2.0, 1, 1)
+		mesh.rebuild_edges()
+		var middle: Array[int] = []
+		for ei: int in mesh.edges.size():
+			var edge: GoBuildEdge = mesh.edges[ei]
+			if absf(mesh.vertices[edge.vertex_a].x) < 0.01 \
+					and absf(mesh.vertices[edge.vertex_b].x) < 0.01:
+				middle.append(ei)
+		assert_int(middle.size()).is_equal(2)
+		var selected: Array[int] = [middle[order[0]], middle[order[1]]]
+		var ripped: Array[int] = RipOperation.apply_edges(mesh, selected)
+		assert_int(ripped.size()).is_equal(3)
+		# Two separate 1x2 strips, each with one inner edge.
+		assert_int(mesh.vertices.size()).is_equal(12)
+		var inner: int = 0
+		for edge: GoBuildEdge in mesh.edges:
+			inner += int(edge.face_indices.size() == 2)
+		assert_int(inner).is_equal(2)
+
+
+func test_rip_edge_inside_mesh_opens_only_that_side() -> void:
+	var mesh := PlaneGenerator.generate(3.0, 3.0, 2, 2)
+	mesh.rebuild_edges()
+	var inner_edge: int = -1
+	for ei: int in mesh.edges.size():
+		var edge: GoBuildEdge = mesh.edges[ei]
+		if mesh.edges_of_vertex(edge.vertex_a).size() == 4 \
+				and mesh.edges_of_vertex(edge.vertex_b).size() == 4:
+			inner_edge = ei
+			break
+	assert_int(RipOperation.edge_rip_faces(mesh, [inner_edge]).size()).is_equal(1)
+	assert_int(RipOperation.apply_edges(mesh, [inner_edge]).size()).is_equal(2)
 
 
 func test_rip_edge_on_single_face_is_noop() -> void:
@@ -388,5 +428,5 @@ func test_compute_rip_direction_empty_faces() -> void:
 func test_compute_rip_direction_single_face() -> void:
 	var mesh := _make_single_quad()
 	var direction: Vector3 = RipOperation.compute_rip_direction(mesh, [0])
-	# Single quad on the XZ plane — normal should point up (Y).
-	assert_bool(direction.y).is_greater(0.9)
+	# The quad is wound to face down.
+	assert_float(direction.y).is_less(-0.9)

@@ -221,3 +221,53 @@ func test_extrude_rebuilds_edges() -> void:
 	ExtrudeOperation.apply(mesh, indices, 1.0)
 	# rebuild_edges is called inside apply — edge list must be non-empty.
 	assert_int(mesh.edges.size()).is_greater(0)
+
+
+# ---------------------------------------------------------------------------
+# Regions of several faces
+# ---------------------------------------------------------------------------
+
+## Unit cube with every side split in four; returns the faces pointing along
+## [param direction] in [param out].
+func _make_split_cube(direction: Vector3, out: Array[int]) -> GoBuildMesh:
+	var mesh := CubeGenerator.generate(1.0, 1.0, 1.0, 1)
+	for fi: int in mesh.faces.size():
+		if mesh.compute_face_normal(mesh.faces[fi]).dot(direction) > 0.9:
+			out.append(fi)
+	return mesh
+
+
+func test_extrude_adjacent_faces_builds_no_inner_walls() -> void:
+	var top: Array[int] = []
+	var mesh := _make_split_cube(Vector3.UP, top)
+	ExtrudeOperation.apply(mesh, top, 1.0)
+	# 24 faces + 8 walls around the outline; the 4 inner edges get none.
+	assert_int(mesh.faces.size()).is_equal(32)
+	# 26 + 9 on top - the old middle vertex.
+	assert_int(mesh.vertices.size()).is_equal(34)
+	assert_bool(mesh.is_closed()).is_true()
+	assert_bool(mesh.is_manifold()).is_true()
+
+
+func test_extrude_faces_touching_at_a_corner_stay_separate() -> void:
+	var top: Array[int] = []
+	var mesh := _make_split_cube(Vector3.UP, top)
+	var first: Vector3 = mesh.compute_centroid(mesh.faces[top[0]].vertex_indices)
+	var pair: Array[int] = [top[0]]
+	for fi: int in top:
+		var centre: Vector3 = mesh.compute_centroid(mesh.faces[fi].vertex_indices)
+		if centre.distance_to(first) > 0.6:
+			pair.append(fi)
+	assert_int(pair.size()).is_equal(2)
+	ExtrudeOperation.apply(mesh, pair, 1.0)
+	assert_int(mesh.faces.size()).is_equal(32)
+	assert_bool(mesh.is_manifold()).is_true()
+
+
+func test_extrude_around_a_bend_moves_every_face_the_full_distance() -> void:
+	var mesh := CubeGenerator.generate(1.0, 1.0, 1.0)
+	var all: Array[int] = []
+	all.assign(range(mesh.faces.size()))
+	ExtrudeOperation.apply(mesh, all, 0.5)
+	assert_int(mesh.faces.size()).is_equal(6)
+	assert_vector(mesh.compute_aabb().size).is_equal_approx(Vector3.ONE * 2.0, Vector3.ONE * 0.001)

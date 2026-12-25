@@ -37,13 +37,9 @@ static func apply(
 	for i: int in mesh.faces.size():
 		all_faces[i] = i
 
-	# Set all faces to NONE uv_projection_mode so Box projection
-	# covers every face uniformly.
-	for face: GoBuildFace in mesh.faces:
-		face.uv_projection_mode = GoBuildFace.UvMode.NONE
-
 	# Apply Box UV projection.
 	BoxProjection.apply(mesh, all_faces, scale, transform)
 
-	# Pack islands into 0-1 tile.
+	# Pack islands into 0-1 tile.  This marks every face as hand-mapped, so auto
+	# UV does not project over the packed layout.
 	return UvPackIslands.apply(mesh, margin)

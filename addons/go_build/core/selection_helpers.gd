@@ -824,18 +824,15 @@ static func edge_ring(mesh: GoBuildMesh, seed_edge: int) -> Array[int]:
 	return result
 
 
-## Return a strip of faces along the loop direction, starting from the face
-## containing the seed edge on the given side.
+## Return the strip of faces that crosses the seed edge, starting from the face
+## on the given side and stepping over opposite edges until the strip ends.
 ##
-## Unlike the edge loop which returns all edges in the chain, [method face_loop]
-## returns only the faces on ONE side of the loop.  Which side is determined by
-## [param side_face]: the index of a face sharing the seed edge — the strip
-## walks along that face and its successors.  Pass [code]-1[/code] to use the
-## seed edge's first face (face_indices[0]).
+## Only ONE side of the seed edge is walked.  Which side is determined by
+## [param side_face]: the index of a face sharing the seed edge.  Pass
+## [code]-1[/code] to use the seed edge's first face (face_indices[0]).
 ##
-## On a 3x3 grid, edge_loop(e1) returns 3 vertical edges.
-## face_loop(e1, f0) returns [f0, f3, f6] — the left column.
-## face_loop(e1, f1) returns [f1, f4, f7] — the right column.
+## On a 3x3 grid with rows [f0, f1, f2], [f3, f4, f5], [f6, f7, f8], from the
+## vertical edge between f0 and f1: side f0 returns [f0], side f1 [f1, f2].
 static func face_loop(mesh: GoBuildMesh, seed_edge: int, side_face: int = -1) -> Array[int]:
 	if mesh.edges.is_empty() or seed_edge < 0 or seed_edge >= mesh.edges.size():
 		return []

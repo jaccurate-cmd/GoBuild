@@ -1,6 +1,7 @@
 ## Edge-mode operations drawer for the GoBuild editor panel.
 ##
-## Hosts Extrude, Bevel, Bridge/Fill, Loop Cut, Cut, Hard, Soft, and Rip buttons.
+## Hosts Extrude, Bevel, Bridge/Fill, Loop Cut, Cut, Hard, Soft, Rip,
+## Dissolve, Merge, and Merge Line buttons.
 ##
 ## Drop into any [VBoxContainer] with [method Node.add_child].  After adding:
 ##   - Call [method GoBuildDrawer.set_plugin] once.
@@ -34,6 +35,8 @@ const _RIP_SCRIPT_E            := \
 		preload("res://addons/go_build/mesh/operations/rip_operation.gd")
 const _DISSOLVE_SCRIPT_E      := \
 		preload("res://addons/go_build/mesh/operations/dissolve_operation.gd")
+const _EDGE_MERGE_SCRIPT_E    := \
+		preload("res://addons/go_build/mesh/operations/edge_merge_operation.gd")
 
 const _EDGE_EXTRUDE_DEFAULT_WIDTH: float = 0.5
 const _BEVEL_DEFAULT_WIDTH: float = 0.01
@@ -41,6 +44,7 @@ const _BEVEL_DEFAULT_WIDTH: float = 0.01
 # Buttons — exposed for tests.
 var _extrude_edge_btn: Button = null
 var _bevel_btn:        Button = null
+var _bevel_segments_spin: SpinBox = null
 var _bridge_btn:       Button = null
 var _loop_cut_btn:     Button = null
 var _cut_btn:          Button = null
@@ -48,6 +52,8 @@ var _hard_edge_btn:    Button = null
 var _soft_edge_btn:    Button = null
 var _rip_btn:          Button = null
 var _dissolve_btn:     Button = null
+var _merge_btn:        Button = null
+var _merge_line_btn:   Button = null
 
 
 func _ready() -> void:
@@ -124,6 +130,38 @@ func _ready() -> void:
 	grid.add_child(_dissolve_btn)
 	_register_op(_dissolve_btn, _cond_edge_any)
 
+	_merge_btn = _op_button("Merge",
+		"Merge two selected edges into one: their endpoints are paired, pulled\n"
+		+ "to the midpoint between them, and welded, closing the seam without\n"
+		+ "adding geometry. Requires Edge mode with exactly 2 edges selected\n"
+		+ "that share neither a vertex nor a face.")
+	_merge_btn.pressed.connect(_on_merge_pressed)
+	grid.add_child(_merge_btn)
+	_register_op(_merge_btn, _cond_edge_pair)
+
+	_merge_line_btn = _op_button("Merge Line",
+		"Join collinear edges by removing the vertex between them.\n"
+		+ "A vertex qualifies when it has exactly two edges running straight\n"
+		+ "through it; corners and triangle vertices are left alone.\n"
+		+ "Requires Edge mode with \u22651 edge selected.")
+	_merge_line_btn.pressed.connect(_on_merge_line_pressed)
+	grid.add_child(_merge_line_btn)
+	_register_op(_merge_line_btn, _cond_edge_any)
+
+	var segments_label := Label.new()
+	segments_label.text = "Bevel segments:"
+	segments_label.add_theme_font_size_override("font_size", 11)
+	grid.add_child(segments_label)
+
+	_bevel_segments_spin = SpinBox.new()
+	_bevel_segments_spin.min_value = 1
+	_bevel_segments_spin.max_value = 16
+	_bevel_segments_spin.rounded = true
+	_bevel_segments_spin.tooltip_text = (
+		"Quads across each bevelled edge. 1 = flat, more = rounder.")
+	_bevel_segments_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(_bevel_segments_spin)
+
 
 # ---------------------------------------------------------------------------
 # External trigger entry points
@@ -174,6 +212,16 @@ func trigger_dissolve() -> void:
 	_on_dissolve_pressed()
 
 
+## Equivalent to pressing the Merge button.
+func trigger_merge() -> void:
+	_on_merge_pressed()
+
+
+## Equivalent to pressing the Merge Line button.
+func trigger_merge_line() -> void:
+	_on_merge_line_pressed()
+
+
 # ---------------------------------------------------------------------------
 # Conditions
 # ---------------------------------------------------------------------------
@@ -190,6 +238,13 @@ func _cond_edge_any() -> bool:
 func _cond_has_mesh() -> bool:
 	return _target != null and _target.go_build_mesh != null \
 			and not _target.go_build_mesh.faces.is_empty()
+
+
+## Merge pairs endpoints between two edges, which is only defined for a pair.
+func _cond_edge_pair() -> bool:
+	return _target != null \
+			and _target.selection.get_mode() == SelectionManager.Mode.EDGE \
+			and _target.selection.get_selected_edges().size() == 2
 
 
 func _cond_edge_bridge() -> bool:
@@ -257,8 +312,9 @@ func _on_bevel_pressed() -> void:
 	preview.param_min   = 0.0001
 	preview.radial      = false
 	preview.snap_step   = 0.05
+	var segments: int = int(_bevel_segments_spin.value)
 	preview.apply_fn    = func(p: float) -> void: \
-			BevelOperation.apply(_target.go_build_mesh, edges_to_bevel, p)
+			BevelOperation.apply(_target.go_build_mesh, edges_to_bevel, p, segments)
 	_plugin.call("begin_param_preview", preview)
 
 
@@ -404,22 +460,17 @@ func _on_rip_pressed() -> void:
 	gbm.rebuild_edges()
 
 	var vertex_set: Dictionary = {}
-	var face_set: Dictionary = {}
 	for ei: int in edges_to_rip:
 		if ei < 0 or ei >= gbm.edges.size():
 			continue
 		var edge: GoBuildEdge = gbm.edges[ei]
 		vertex_set[edge.vertex_a] = true
 		vertex_set[edge.vertex_b] = true
-		for fi: int in edge.face_indices:
-			face_set[fi] = true
 
 	var rip_verts: Array[int] = []
 	for vi: int in vertex_set:
 		rip_verts.append(vi)
-	var rip_faces: Array[int] = []
-	for fi: int in face_set:
-		rip_faces.append(fi)
+	var rip_faces: Array[int] = RipOperation.edge_rip_faces(gbm, edges_to_rip)
 
 	var direction: Vector3 = RipOperation.compute_rip_direction(gbm, rip_faces)
 	GoBuildDebug.log("[RipEdge] edges=%s verts=%s faces=%s direction=%s" \
@@ -496,3 +547,31 @@ func _on_dissolve_pressed() -> void:
 	_run_op("Dissolve Edges",
 			func(): DissolveOperation.dissolve_edges(_target.go_build_mesh, edges),
 			false)
+
+
+func _on_merge_pressed() -> void:
+	if _target == null or _plugin == null:
+		return
+	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
+		return
+	var sel_edges: Array[int] = _target.selection.get_selected_edges()
+	if sel_edges.size() != 2:
+		return
+	var edges: Array[int] = []
+	edges.assign(sel_edges)
+	_run_op("Merge Edges",
+			func(): EdgeMergeOperation.merge_edges(_target.go_build_mesh, edges))
+
+
+func _on_merge_line_pressed() -> void:
+	if _target == null or _plugin == null:
+		return
+	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
+		return
+	var sel_edges: Array[int] = _target.selection.get_selected_edges()
+	if sel_edges.is_empty():
+		return
+	var edges: Array[int] = []
+	edges.assign(sel_edges)
+	_run_op("Merge Collinear Edges",
+			func(): EdgeMergeOperation.merge_collinear(_target.go_build_mesh, edges))

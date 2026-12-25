@@ -111,18 +111,18 @@ static func find_placement(
 		var inv_gt: Transform3D = gt.affine_inverse()
 		var local_from: Vector3 = inv_gt * ray_from
 		var local_dir: Vector3 = (inv_gt.basis * ray_dir).normalized()
-		# Fan-triangulate to find exact hit point.
+		# Test each rendered triangle to find the exact hit point.
 		var best_local_t: float = INF
 		var best_face_normal: Vector3 = Vector3.UP
-		var v0: Vector3 = gbm.vertices[face.vertex_indices[0]]
-		for tri: int in range(face.vertex_indices.size() - 2):
-			var v1: Vector3 = gbm.vertices[face.vertex_indices[tri + 1]]
-			var v2: Vector3 = gbm.vertices[face.vertex_indices[tri + 2]]
+		for tri: Array in gbm.face_triangles(best_face_idx):
+			var v0: Vector3 = gbm.vertices[face.vertex_indices[tri[0]]]
+			var v1: Vector3 = gbm.vertices[face.vertex_indices[tri[1]]]
+			var v2: Vector3 = gbm.vertices[face.vertex_indices[tri[2]]]
 			var t: float = PickingHelper.ray_triangle_intersect(
 					local_from, local_dir, v0, v1, v2)
 			if t >= 0.0 and t < best_local_t:
 				best_local_t = t
-				var tri_normal: Vector3 = (v1 - v0).cross(v2 - v0)
+				var tri_normal: Vector3 = (v2 - v0).cross(v1 - v0)
 				if tri_normal.length_squared() > 0.0:
 					best_face_normal = tri_normal.normalized()
 		var local_hit: Vector3 = local_from + local_dir * best_local_t

@@ -1,22 +1,17 @@
 ## Bevel edge(s) operation for [GoBuildMesh].
 ##
-## For each selected edge, the two endpoints are slid along their adjacent face
-## edges by [param width] units.  The resulting gap is filled with a new quad
-## face (the bevel strip).  Adjacent faces have their vertex rings updated to
-## reference the new slid vertices.
+## Each selected edge is replaced by a strip of [param segments] quads, flat with
+## one segment and rounded with more.  Any combination of edges can be bevelled
+## together, and a closed mesh stays closed.
 ##
-## When two selected edges share a vertex V, V is handled as follows:
-##   • In their [b]shared[/b] adjacent face (e.g. F_top on a cube): V is
-##     expanded into two slid copies — one per edge — so the face grows by one
-##     vertex.
-##   • In each edge's [b]other[/b] adjacent face (e.g. F_front / F_right):
-##     both copies slide V along the same third edge, so they are [b]merged[/b]
-##     into a single averaged vertex.  Both bevel strips end at that vertex,
-##     sealing the mesh without any extra face.
-##   • In every remaining face that contains V (e.g. F_bottom): V is simply
-##     replaced with the merged vertex.
-##
-## No cap faces are ever added.  The mesh is always sealed by shared vertices.
+## Works vertex by vertex.  The faces around a vertex are visited in order and
+## the vertex is replaced by a ring of points:
+##   • one on every unselected edge, slid away from the vertex, and
+##   • one inside every face corner lying between two selected edges.
+## Neighbouring points are then joined.  Across a selected edge they are joined by
+## the end of that edge's strip, and across an unselected corner by the face there.
+## If the ring still encloses an area (three points or more) it gets a cap face.
+## Every point is shared by all the faces that meet at it, so no gap can open.
 ##
 ## [method GoBuildMesh.rebuild_edges] is called automatically inside
 ## [method apply].
@@ -27,565 +22,418 @@ extends RefCounted
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
+const _HE_GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge_graph.gd")
+const _PLANAR_SCRIPT := preload("res://addons/go_build/uv/planar_projection.gd")
+
+## How far the middle of a rounded cap sits from the original vertex, relative to
+## the average of its outer points.  Exact for a cube corner, which becomes an
+## eighth of a sphere: (3 - √3) / 2.
+const _CAP_DEPTH: float = 0.6339746
+
+## Sharpest slide allowed, as distance moved per unit of bevel width.
+const _MAX_SLIDE: float = 10.0
 
 
-## Bevel the edges at [param edge_indices] on [param mesh] by [param width].
+## A vertex the bevel creates.  Its position is linear in the bevel width, which
+## is what lets [method _limit_width] solve for the widest bevel that fits.
+class BevelPoint:
+	var rate: Vector3    ## Offset from the original vertex per unit of width.
+	var index: int = -1  ## Index in the mesh once created.
+
+	func _init(point_rate: Vector3) -> void:
+		rate = point_rate
+
+
+## The faces around one end of a bevelled edge, in order.
+class Fan:
+	var vertex: int
+	var closed: bool
+	## One half-edge leaving [member vertex] per face corner.  Consecutive corners
+	## are separated by the edge of the earlier half-edge.
+	var corners: Array[int] = []
+	## Parallel to [member corners]: the points replacing the vertex in that face,
+	## on the side of its incoming and outgoing edge.  Usually the same point.
+	var starts: Array[BevelPoint] = []
+	var ends: Array[BevelPoint] = []
+	## Every distinct point.
+	var points: Array[BevelPoint] = []
+	## Unselected edge index → the point sliding along it.
+	var slides: Dictionary = {}
+
+
+## Bevel the edges at [param edge_indices] on [param mesh] by [param width],
+## rounding with [param segments] steps.
+##
+## The width is reduced, for the whole selection, to the widest that fits.
+## Boundary edges have no second face to bevel towards; they move inward.
 static func apply(
 		mesh: GoBuildMesh,
 		edge_indices: Array[int],
 		width: float,
-		_segments: int = 1,
+		segments: int = 1,
 ) -> void:
-	if mesh == null or edge_indices.is_empty() or width <= 0.0:
+	if mesh == null or width <= 0.0:
 		return
-
-	var valid: Array[int] = []
-	var seen: Dictionary = {}
+	var selected: Dictionary = {}
 	for ei: int in edge_indices:
-		if ei >= 0 and ei < mesh.edges.size() and not seen.has(ei):
-			seen[ei] = true
-			valid.append(ei)
-	if valid.is_empty():
+		if ei >= 0 and ei < mesh.edges.size() and mesh.edges[ei].half_edge != -1:
+			selected[ei] = true
+	if selected.is_empty():
 		return
+	segments = maxi(segments, 1)
 
-	# vertex_plan[fi][vi] = Array of {idx, slide_nbr} dicts.
-	# One entry per selected edge that touches vi in face fi.
-	# 1 entry  → simple replacement.
-	# 2 entries in same direction → merged (1 averaged vertex).
-	# 2 entries in different directions → expansion (face grows by 1 vertex).
-	var vertex_plan: Dictionary = _build_vertex_plan(mesh, valid, width)
+	# topology keeps describing the original mesh until rebuild_edges() below.
+	var fans: Array[Fan] = _collect_fans(mesh, selected)
+	var fan_of: Dictionary = {}      # corner half-edge → its Fan
+	var slot_of: Dictionary = {}     # corner half-edge → position within that fan
+	for fan: Fan in fans:
+		for i: int in fan.corners.size():
+			fan_of[fan.corners[i]] = fan
+			slot_of[fan.corners[i]] = i
 
-	var caps_needed: Array[Dictionary] = []
+	width = _limit_width(mesh, fan_of, slot_of, width)
+	var arcs: Dictionary = {}        # corner half-edge → strip end across its edge
+	for fan: Fan in fans:
+		_create_points(mesh, fan, width)
+		_create_arcs(mesh, fan, selected, width, segments, arcs)
 
-	# Precompute original face normals per edge BEFORE _update_faces modifies
-	# the face rings.  At maximum bevel width the plan faces can collapse to
-	# zero-area (slid vertex lands exactly on a corner), making their
-	# post-update normals unreliable for the strip winding check.
-	var edge_hint_normals: Dictionary = {}  # ei → Vector3
-	for ei: int in valid:
-		var edge: GoBuildEdge = mesh.edges[ei]
-		var hint: Vector3 = Vector3.ZERO
-		for hint_fi: int in edge.face_indices:
-			hint += mesh.compute_face_normal(mesh.faces[hint_fi])
-		edge_hint_normals[ei] = hint
+	var first_new: int = mesh.faces.size()
+	for ei: int in selected:
+		_add_strip(mesh, ei, segments, arcs)
+	for fan: Fan in fans:
+		_add_cap(mesh, fan, width, segments, arcs)
+	_move_hard_edges(mesh, fans)
+	_update_faces(mesh, first_new, fan_of, slot_of, arcs)
 
-	_update_faces(mesh, vertex_plan, width, caps_needed)
-	_add_bevel_strips(mesh, valid, vertex_plan, edge_hint_normals)
-	_add_endpoint_caps(mesh, caps_needed)
+	var new_faces: Array[int] = []
+	new_faces.assign(range(first_new, mesh.faces.size()))
+	PlanarProjection.apply(mesh, new_faces)
 	mesh.compact_vertices()
 	mesh.rebuild_edges()
 
 
-# ── Phase 1 ───────────────────────────────────────────────────────────────────
-# For every (edge, adjacent-face, endpoint) triple: compute the slide offset
-# and accumulate it into vertex_plan[face_idx][vertex_idx].
-#
-# Each entry in the plan is a single {idx, slide_nbr} dict — always exactly
-# ONE entry per (face, vertex) pair, regardless of how many selected edges
-# touch that vertex in that face.
-#
-# Corner merge rule (two selected edges sharing vertex V in the same face):
-#   The two slide offset vectors are SUMMED.  The single resulting vertex
-#   is placed at V + offset_E0 + offset_E1.  Both bevel strips end at this
-#   one vertex — no extra cap face is ever needed.
-#
-# Same-direction duplicate (two edges sliding V toward the same neighbour):
-#   The offsets are equal, so summing would double them.  In this case we
-#   keep only one (they are identical within floating-point tolerance).
-static func _build_vertex_plan(
-		mesh: GoBuildMesh,
-		valid: Array[int],
-		width: float,
-) -> Dictionary:
-	# raw_offsets[fi][vi] = Array of Vector3 offset contributions, one per edge.
-	# raw_nbrs  [fi][vi] = Array of slide_nbr int, parallel to raw_offsets.
-	var raw_offsets: Dictionary = {}
-	var raw_nbrs: Dictionary   = {}
+# ---------------------------------------------------------------------------
+# Planning — no geometry is created here
+# ---------------------------------------------------------------------------
 
-	for ei: int in valid:
-		var edge: GoBuildEdge = mesh.edges[ei]
-		var va: int = edge.vertex_a
-		var vb: int = edge.vertex_b
-
-		for fi: int in edge.face_indices:
-			var face: GoBuildFace = mesh.faces[fi]
-			var vc: int = face.vertex_indices.size()
-			var pos_a: int = face.vertex_indices.find(va)
-			var pos_b: int = face.vertex_indices.find(vb)
-			if pos_a == -1 or pos_b == -1:
+## Build one [Fan] per bevelled vertex.  A vertex where separate surfaces touch
+## gets one for each surface that has a selected edge.
+static func _collect_fans(mesh: GoBuildMesh, selected: Dictionary) -> Array[Fan]:
+	var graph: GoBuildHalfEdgeGraph = mesh.topology
+	var fans: Array[Fan] = []
+	var visited: Dictionary = {}
+	for ei: int in selected:
+		var h: int = mesh.edges[ei].half_edge
+		for corner: int in [h, graph.next_of(h)]:
+			if visited.has(corner):
 				continue
-
-			# Slide va along the neighbour that is NOT vb.
-			var prev_a: int = face.vertex_indices[(pos_a - 1 + vc) % vc]
-			var next_a: int = face.vertex_indices[(pos_a + 1) % vc]
-			var nbr_a: int = prev_a if prev_a != vb else next_a
-
-			# Slide vb along the neighbour that is NOT va.
-			var prev_b: int = face.vertex_indices[(pos_b - 1 + vc) % vc]
-			var next_b: int = face.vertex_indices[(pos_b + 1) % vc]
-			var nbr_b: int = next_b if next_b != va else prev_b
-
-			if not raw_offsets.has(fi):
-				raw_offsets[fi] = {}
-				raw_nbrs[fi]    = {}
-
-			# Perpendicular-to-edge direction within the face plane.
-			# Both endpoints share the same perp base so A'B' is always parallel
-			# to AB regardless of the adjacent edge lengths or angles.
-			var face_normal: Vector3 = mesh.compute_face_normal(face)
-			var edge_dir: Vector3 = (mesh.vertices[vb] - mesh.vertices[va]).normalized()
-			var perp_base: Vector3 = face_normal.cross(edge_dir)
-			var has_perp: bool = perp_base.length_squared() > 1e-8
-			if has_perp:
-				perp_base = perp_base.normalized()
-
-			for pair in [[va, nbr_a], [vb, nbr_b]]:
-				var vi: int    = pair[0]
-				var slide: int = pair[1]
-				var to_slide: Vector3 = mesh.vertices[slide] - mesh.vertices[vi]
-				var offset: Vector3
-				if has_perp:
-					# Orient perp toward the slide neighbour (into the face).
-					var perp: Vector3 = perp_base if to_slide.dot(perp_base) >= 0.0 \
-							else -perp_base
-					var perp_dist: float = to_slide.dot(perp)
-					if perp_dist < 1e-8:
-						continue
-					var clamped_width: float = minf(width, perp_dist)
-					offset = perp * clamped_width
-				else:
-					# Degenerate face fallback: slide along neighbour direction.
-					var edge_len: float = to_slide.length()
-					if edge_len < 1e-8:
-						continue
-					var clamped_width: float = minf(width, edge_len)
-					offset = to_slide / edge_len * clamped_width
-
-				if not raw_offsets[fi].has(vi):
-					raw_offsets[fi][vi] = []
-					raw_nbrs[fi][vi]    = []
-
-				# Deduplicate: skip if an identical slide neighbour is already present
-				# (same edge touching the same face via two paths — should not happen,
-				# but guard against it).
-				if raw_nbrs[fi][vi].has(slide):
-					continue
-
-				raw_offsets[fi][vi].append(offset)
-				raw_nbrs[fi][vi].append(slide)
-
-	# Build the final plan: one vertex per (fi, vi) pair, position = V + sum(offsets).
-	var plan: Dictionary = {}
-	for fi in raw_offsets:
-		plan[fi] = {}
-		for vi in raw_offsets[fi]:
-			var total_offset: Vector3 = Vector3.ZERO
-			for off: Vector3 in raw_offsets[fi][vi]:
-				total_offset += off
-			var new_idx: int = mesh.append_vertex_from(vi, mesh.vertices[vi] + total_offset)
-			# slide_nbr stores the first contributing neighbour (used for winding
-			# order hints in _add_bevel_strips / _sort_entries_ccw).
-			plan[fi][vi] = [{"idx": new_idx, "slide_nbr": raw_nbrs[fi][vi][0]}]
-
-	return plan
+			var fan: Fan = _walk_fan(graph, corner)
+			for c: int in fan.corners:
+				visited[c] = true
+			_plan_points(mesh, fan, selected)
+			fans.append(fan)
+	# On an edge whose faces disagree on direction, the second side is a fan of its
+	# own that the loop above cannot see.  It keeps the original vertex.
+	return fans
 
 
-# ── Phase 2 ───────────────────────────────────────────────────────────────────
-# Walk every face that contains a bevel vertex and update its ring.
-#
-# Plan face (fi is in vertex_plan for vi):
-#   Always exactly 1 entry because Phase 1 sums all offset contributions for
-#   that (face, vertex) pair.  Replace vi 1-for-1 with the summed slid vertex.
-#
-# Non-plan face (fi is NOT in vertex_plan for vi):
-#
-#   One non-plan face at vi (corner vertex, e.g. plain cube corner):
-#     Insert ALL slid copies in CCW order so the face grows smoothly into an
-#     N-gon (a 4-gon → 5-gon).  The bevel-strip end edge is shared between the
-#     strip and this N-gon — no extra cap face is needed.
-#
-#   Two or more non-plan faces at vi (midpoint/T vertex, e.g. loop-cut point):
-#     Each non-plan face receives exactly ONE slid copy (the best-fit one).
-#     A new "anchor" vertex is created on the continuation edge at [param width]
-#     units from vi.  It is inserted into each non-plan face ring between the
-#     chosen slid copy and the continuation vertex, keeping faces as quads (+1).
-#     A cap polygon [chosen0, chosen1, …, anchor] is recorded and added by
-#     _add_endpoint_caps to seal the gap.
-static func _update_faces(
-		mesh: GoBuildMesh, vertex_plan: Dictionary, width: float,
-		caps_needed: Array[Dictionary]) -> void:
-	# global_slid[vi] = Array of {idx, slide_nbr, plan_fi} — one per plan face.
-	var global_slid: Dictionary = {}
-	for fi in vertex_plan:
-		for vi in vertex_plan[fi]:
-			if not global_slid.has(vi):
-				global_slid[vi] = []
-			var entry: Dictionary = vertex_plan[fi][vi][0].duplicate()
-			entry["plan_fi"] = fi
-			global_slid[vi].append(entry)
+## Collect the face corners around the origin of half-edge [param corner].
+static func _walk_fan(graph: GoBuildHalfEdgeGraph, corner: int) -> Fan:
+	var fan := Fan.new()
+	fan.vertex = graph.origin_of(corner)
 
-	# ── Precompute per-vertex non-plan face info ──────────────────────────────
-	# np_info[vi] = {
-	#   "faces":      Array of {fi, k, prev_vi, next_vi, chosen_idx},
-	#   "anchor_idx": int  (-1 → N-gon approach, no cap),
-	#   "W":          int  (-1 → N-gon approach, else continuation vertex),
-	# }
-	var np_info: Dictionary = {}
-	for vi: int in global_slid:
-		var faces_arr: Array = []
-		for fi2: int in mesh.faces_of_vertex(vi):
-			if vertex_plan.has(fi2) and vertex_plan[fi2].has(vi):
-				continue  # plan face — skip
-			var face2: GoBuildFace = mesh.faces[fi2]
-			var k2: int = face2.vertex_indices.find(vi)
-			if k2 == -1:
-				continue
-			var vc2: int = face2.vertex_indices.size()
-			var prev2: int = face2.vertex_indices[(k2 - 1 + vc2) % vc2]
-			var next2: int = face2.vertex_indices[(k2 + 1) % vc2]
-			var sorted2: Array = _sort_entries_ccw(global_slid[vi], prev2, vi, mesh, next2)
-			faces_arr.append({
-				"fi": fi2, "k": k2,
-				"prev_vi": prev2, "next_vi": next2,
-				"chosen_idx": sorted2[0].idx,
-			})
-
-		if faces_arr.is_empty():
-			continue
-
-		if faces_arr.size() == 1:
-			# Single non-plan face → N-gon approach, no cap needed.
-			np_info[vi] = {"faces": faces_arr, "anchor_idx": -1, "W": -1}
-		else:
-			# Multiple non-plan faces → cap approach.
-			# W = the vertex that is a ring-neighbour of vi in EVERY non-plan face
-			# AND is not itself a plan vertex (not the other bevel endpoint).
-			# This is the shared unselected boundary edge vertex at this T-joint.
-			# Use the new mesh helper for a clean intersection.
-			var plan_verts: Dictionary = {}
-			for pfi: int in vertex_plan:
-				for pvi: int in vertex_plan[pfi]:
-					plan_verts[pvi] = true
-
-			var np_fi_arr: Array[int] = []
-			for face_info: Dictionary in faces_arr:
-				np_fi_arr.append(face_info["fi"])
-
-			var shared_nbrs: Array[int] = mesh.shared_vertex_neighbours(vi, np_fi_arr)
-			# Remove any vertex that is a plan vertex.
-			var candidates: Array[int] = []
-			for nb: int in shared_nbrs:
-				if not plan_verts.has(nb):
-					candidates.append(nb)
-
-			# Among candidates pick the closest one (shortest unselected edge) so the
-			# cap stays proportional to bevel width, not extended to a far corner.
-			var best_w: int  = -1
-			var best_dist: float = 1e38
-			for nb: int in candidates:
-				var d: float = mesh.vertices[vi].distance_squared_to(mesh.vertices[nb])
-				if d < best_dist:
-					best_dist = d
-					best_w    = nb
-
-			# Fallback: use most-common neighbour if no unanimous shared vertex found.
-			if best_w == -1:
-				var nbr_counts: Dictionary = {}
-				for fi_np2: int in np_fi_arr:
-					for nb2: int in mesh.vertex_neighbours(vi, [fi_np2]):
-						if not plan_verts.has(nb2):
-							nbr_counts[nb2] = nbr_counts.get(nb2, 0) + 1
-				var best_cnt: int = 0
-				for nb: int in nbr_counts:
-					if nbr_counts[nb] > best_cnt:
-						best_cnt = nbr_counts[nb]
-						best_w   = nb
-
-			# Create anchor vertex at [width] along vi → best_w, clamped so the
-			# anchor never overshoots W (cap never longer than the unselected edge).
-			var anchor_idx: int = -1
-			if best_w != -1:
-				var to_w: Vector3 = mesh.vertices[best_w] - mesh.vertices[vi]
-				var edge_len: float = to_w.length()
-				var t_clamp: float = minf(width, edge_len) / edge_len
-				anchor_idx = mesh.append_vertex_from(vi, mesh.vertices[vi] + to_w * t_clamp)
-			np_info[vi] = {"faces": faces_arr, "anchor_idx": anchor_idx, "W": best_w}
-			# Record the cap polygon for _add_endpoint_caps.
-			# The hint normal is computed NOW — before Phase 2 modifies any face
-			# rings — so it remains valid even when plan faces collapse to
-			# zero-area at maximum bevel width.
-			if anchor_idx != -1:
-				var chosen_verts: Array[int] = []
-				for face_info: Dictionary in faces_arr:
-					chosen_verts.append(face_info["chosen_idx"])
-				var cap_hint: Vector3 = Vector3.ZERO
-				for face_info: Dictionary in faces_arr:
-					cap_hint += mesh.compute_face_normal(mesh.faces[face_info["fi"]])
-				caps_needed.append({
-					"vertices": chosen_verts,
-					"anchor":   anchor_idx,
-					"mat":      mesh.faces[faces_arr[0]["fi"]].material_index,
-					"smooth":   mesh.faces[faces_arr[0]["fi"]].smooth_group,
-					"hint":     cap_hint,
-				})
-
-	# Build fast-lookup tables derived from np_info.
-	# face_use_ngon[vi]        → true  = N-gon; false = single-copy + anchor.
-	# face_chosen_map[vi][fi]  → chosen slid-copy index for a specific face.
-	var face_use_ngon: Dictionary    = {}
-	var face_chosen_map: Dictionary  = {}
-	for vi: int in np_info:
-		var info: Dictionary = np_info[vi]
-		if info["anchor_idx"] == -1:
-			face_use_ngon[vi] = true
-		else:
-			face_use_ngon[vi]  = false
-			face_chosen_map[vi] = {}
-			for face_info: Dictionary in info["faces"]:
-				face_chosen_map[vi][face_info["fi"]] = face_info["chosen_idx"]
-
-	# ── Update face rings ─────────────────────────────────────────────────────
-	for fi: int in mesh.faces.size():
-		var face: GoBuildFace = mesh.faces[fi]
-		var needs_update: bool = false
-		for vi: int in face.vertex_indices:
-			if global_slid.has(vi):
-				needs_update = true
-				break
-		if not needs_update:
-			continue
-
-		var fi_plan: Dictionary = vertex_plan.get(fi, {})
-		var old_vis: Array[int] = []
-		for vi: int in face.vertex_indices:
-			old_vis.append(vi)
-		var new_vis: Array[int] = []
-		var new_uvs: Array[Vector2] = []
-		var has_uvs: bool = face.uvs.size() == old_vis.size()
-
-		for k: int in old_vis.size():
-			var vi: int = old_vis[k]
-			if not global_slid.has(vi):
-				new_vis.append(vi)
-				if has_uvs:
-					new_uvs.append(face.uvs[k])
-				continue
-
-			if fi_plan.has(vi):
-				# Plan face: summed-offset vertex — simple 1-for-1 replace.
-				new_vis.append(fi_plan[vi][0].idx)
-				if has_uvs:
-					new_uvs.append(face.uvs[k])
-			else:
-				# Non-plan face.
-				var prev_vi: int = old_vis[(k - 1 + old_vis.size()) % old_vis.size()]
-				var next_vi: int = old_vis[(k + 1) % old_vis.size()]
-				if face_use_ngon.get(vi, true):
-					# N-gon: insert all slid copies in CCW order.
-					var sorted_entries: Array = _sort_entries_ccw(
-							global_slid[vi], prev_vi, vi, mesh, next_vi)
-					for entry: Dictionary in sorted_entries:
-						new_vis.append(entry.idx)
-						if has_uvs:
-							new_uvs.append(face.uvs[k])
-				else:
-					# Single copy + anchor.  Use precomputed chosen_idx.
-					var chosen: int = face_chosen_map[vi].get(fi, -1)
-					if chosen == -1:
-						# Fallback (should not occur).
-						var se: Array = _sort_entries_ccw(
-							global_slid[vi], prev_vi, vi, mesh, next_vi)
-						chosen = se[0].idx
-					# Determine if anchor goes before or after chosen in the ring.
-					var info: Dictionary = np_info[vi]
-					var anchor: int = info["anchor_idx"]
-					var cont_w: int = info["W"]
-					if anchor != -1 and cont_w != -1 and cont_w == prev_vi:
-						# W is the vertex that PRECEDES vi: anchor goes before chosen.
-						new_vis.append(anchor)
-						if has_uvs:
-							new_uvs.append(face.uvs[k])
-					new_vis.append(chosen)
-					if has_uvs:
-						new_uvs.append(face.uvs[k])
-					# Also insert anchor between chosen and the continuation vertex W.
-					# W may be either next_vi OR prev_vi depending on ring orientation.
-					if anchor != -1 and cont_w != -1:
-						if cont_w == next_vi:
-							# anchor goes between chosen and next_vi: append now.
-							new_vis.append(anchor)
-							if has_uvs:
-								new_uvs.append(face.uvs[k])
-
-		face.vertex_indices.resize(new_vis.size())
-		for k: int in new_vis.size():
-			face.vertex_indices[k] = new_vis[k]
-		if has_uvs:
-			face.uvs.resize(new_uvs.size())
-			for k: int in new_uvs.size():
-				face.uvs[k] = new_uvs[k]
-
-
-# Return [param entries] sorted so they appear in CCW order in the ring after
-# [param prev_vi] around [param vi].
-# Fast path: the entry whose slide_nbr matches prev_vi came from the face that
-# shares the prev_vi→vi edge — it belongs immediately after prev_vi.
-# Fallback: sort by signed angle from the prev_vi direction.
-static func _sort_entries_ccw(
-		entries: Array, prev_vi: int, vi: int, mesh: GoBuildMesh,
-		next_vi: int = -1) -> Array:
-	if entries.size() == 1:
-		return entries
-
-	# Fast path: slide_nbr match.
-	var first_i: int = -1
-	for i: int in entries.size():
-		if entries[i].slide_nbr == prev_vi:
-			first_i = i
+	# Rewind to the boundary, or all the way round when there is none.
+	var first: int = corner
+	while true:
+		var back: int = graph.twin_of(graph.prev_of(first))
+		if graph.face_of(back) == -1:
 			break
-	if first_i != -1:
-		var result: Array = [entries[first_i]]
-		for i: int in entries.size():
-			if i != first_i:
-				result.append(entries[i])
-		return result
+		first = back
+		if first == corner:
+			fan.closed = true
+			break
 
-	# Secondary fast path: if a slide_nbr matches next_vi, that entry belongs
-	# FIRST in CCW order.  It comes from the plan face sharing the vi→next_vi
-	# edge, which is the first plan face encountered after the current non-plan
-	# face in the CCW ring around vi.
-	if next_vi != -1:
-		var next_i: int = -1
-		for i: int in entries.size():
-			if entries[i].slide_nbr == next_vi:
-				next_i = i
-				break
-		if next_i != -1:
-			var result: Array = [entries[next_i]]
-			for i: int in entries.size():
-				if i != next_i:
-					result.append(entries[i])
-			return result
-
-	# Angle-based fallback.
-	var origin: Vector3 = mesh.vertices[vi]
-	var ref_dir: Vector3 = (mesh.vertices[prev_vi] - origin).normalized()
-	var avg: Vector3 = Vector3.ZERO
-	for entry in entries:
-		avg += (mesh.vertices[entry.idx] - origin).normalized()
-	var plane_n: Vector3 = ref_dir.cross(avg).normalized()
-	if plane_n.length_squared() < 1e-8:
-		return entries
-	var with_angles: Array = []
-	for entry in entries:
-		var dir: Vector3 = (mesh.vertices[entry.idx] - origin).normalized()
-		with_angles.append({"entry": entry, "angle": ref_dir.signed_angle_to(dir, plane_n)})
-	with_angles.sort_custom(func(a, b): return a.angle < b.angle)
-	return with_angles.map(func(x): return x.entry)
+	var h: int = first
+	while true:
+		fan.corners.append(h)
+		var across: int = graph.twin_of(h)
+		if graph.face_of(across) == -1:
+			break
+		h = graph.next_of(across)
+		if h == first:
+			break
+	return fan
 
 
-# ── Phase 3 ───────────────────────────────────────────────────────────────────
-# Append one new quad face per selected interior edge.
-# The four corners come from vertex_plan: slid copy of va and vb in each of
-# the two adjacent faces.  Winding is validated against the precomputed hint
-# normals (computed from the original, unmodified face rings in apply()).
-static func _add_bevel_strips(
-		mesh: GoBuildMesh,
-		valid: Array[int],
-		vertex_plan: Dictionary,
-		edge_hint_normals: Dictionary,
-) -> void:
-	for ei: int in valid:
-		var edge: GoBuildEdge = mesh.edges[ei]
-		if edge.face_indices.size() < 2:
+## Decide which points replace the fan's vertex and which corner uses which.
+static func _plan_points(mesh: GoBuildMesh, fan: Fan, selected: Dictionary) -> void:
+	var graph: GoBuildHalfEdgeGraph = mesh.topology
+	var inner: Array[BevelPoint] = []   # Per corner: its point if between two selected edges.
+	var slide_rates: Dictionary = {}    # Unselected edge → distances its neighbours ask for.
+	var slide_dirs: Dictionary = {}
+
+	for h: int in fan.corners:
+		var before: int = graph.prev_of(h)
+		var normal: Vector3 = mesh.compute_face_normal(mesh.faces[graph.face_of(h)])
+		var origin: Vector3 = mesh.vertices[fan.vertex]
+		var dir_in: Vector3 = (mesh.vertices[graph.origin_of(before)] - origin).normalized()
+		var dir_out: Vector3 = (mesh.vertices[graph.destination(h)] - origin).normalized()
+		# Directions into the face, square to each of the two edges.
+		var inward_in: Vector3 = dir_in.cross(normal).normalized()
+		var inward_out: Vector3 = normal.cross(dir_out).normalized()
+		var edge_in: int = graph.get_half_edge(before).edge
+		var edge_out: int = graph.get_half_edge(h).edge
+
+		var point: BevelPoint = null
+		if selected.has(edge_in) and selected.has(edge_out):
+			point = BevelPoint.new((inward_in + inward_out)
+					/ maxf(1.0 + inward_in.dot(inward_out), 1.0 / _MAX_SLIDE))
+		inner.append(point)
+
+		for side: Array in [
+				[edge_in, dir_in, edge_out, inward_out],
+				[edge_out, dir_out, edge_in, inward_in]]:
+			if selected.has(side[0]):
+				continue
+			slide_dirs[side[0]] = side[1]
+			if not slide_rates.has(side[0]):
+				slide_rates[side[0]] = []
+			if selected.has(side[2]):
+				var gain: float = (side[1] as Vector3).dot(side[3])
+				# An edge running on in line with the bevel can only slide by the width.
+				(slide_rates[side[0]] as Array).append(
+						1.0 / gain if gain > 1.0 / _MAX_SLIDE else 1.0)
+
+	for ei: int in slide_rates:
+		var asked: Array = slide_rates[ei]
+		var rate: float = 1.0
+		if not asked.is_empty():
+			rate = asked.reduce(func(sum: float, r: float) -> float: return sum + r) / asked.size()
+		fan.slides[ei] = BevelPoint.new(slide_dirs[ei] * rate)
+
+	for i: int in fan.corners.size():
+		var h: int = fan.corners[i]
+		var on_in: BevelPoint = fan.slides.get(graph.get_half_edge(graph.prev_of(h)).edge)
+		var on_out: BevelPoint = fan.slides.get(graph.get_half_edge(h).edge)
+		var fallback: BevelPoint = inner[i]
+		fan.starts.append(on_in if on_in != null else (on_out if on_out != null else fallback))
+		fan.ends.append(on_out if on_out != null else (on_in if on_in != null else fallback))
+		for point: BevelPoint in [fan.starts[i], fan.ends[i]]:
+			if not fan.points.has(point):
+				fan.points.append(point)
+
+
+## Return [param width], reduced if needed so no face edge shrinks past nothing.
+static func _limit_width(
+		mesh: GoBuildMesh, fan_of: Dictionary, slot_of: Dictionary, width: float) -> float:
+	var graph: GoBuildHalfEdgeGraph = mesh.topology
+	for corner: int in fan_of:
+		for h: int in [corner, graph.prev_of(corner)]:
+			var after: int = graph.next_of(h)
+			var along: Vector3 = mesh.vertices[graph.origin_of(after)] \
+					- mesh.vertices[graph.origin_of(h)]
+			var length: float = along.length()
+			if length < 1e-8:
+				continue
+			var shrink: float = 0.0
+			if fan_of.has(h):
+				shrink += fan_of[h].ends[slot_of[h]].rate.dot(along) / length
+			if fan_of.has(after):
+				shrink -= fan_of[after].starts[slot_of[after]].rate.dot(along) / length
+			if shrink > 1e-6:
+				width = minf(width, length / shrink)
+	return width
+
+
+# ---------------------------------------------------------------------------
+# Building
+# ---------------------------------------------------------------------------
+
+static func _create_points(mesh: GoBuildMesh, fan: Fan, width: float) -> void:
+	for point: BevelPoint in fan.points:
+		point.index = mesh.append_vertex_from(
+				fan.vertex, mesh.vertices[fan.vertex] + point.rate * width)
+
+
+## Create the vertices across the end of every strip at this fan.
+##
+## [param arcs] receives, for each corner followed by a selected edge, the
+## [code]segments + 1[/code] vertices leading over it to the next corner.
+static func _create_arcs(
+		mesh: GoBuildMesh, fan: Fan, selected: Dictionary,
+		width: float, segments: int, arcs: Dictionary) -> void:
+	var count: int = fan.corners.size()
+	var first_arc: Array[int] = []
+	for i: int in (count if fan.closed else count - 1):
+		var h: int = fan.corners[i]
+		if not selected.has(mesh.topology.get_half_edge(h).edge):
 			continue
+		var from: BevelPoint = fan.ends[i]
+		var to: BevelPoint = fan.starts[(i + 1) % count]
+		var arc: Array[int] = [from.index]
+		if fan.points.size() == 2 and not first_arc.is_empty() and from != to:
+			# Two strips meeting along one mitre: both must use the same vertices.
+			arc.assign(first_arc)
+			arc.reverse()
+		else:
+			# Quarter ellipse, leaving each side in line with its face.  For square
+			# faces that is a true quarter circle.
+			var a: Vector3 = from.rate * width
+			var b: Vector3 = to.rate * width
+			for step: int in range(1, segments):
+				var angle: float = PI * 0.5 * step / segments
+				arc.append(from.index if from == to else mesh.append_vertex_from(
+						fan.vertex, mesh.vertices[fan.vertex]
+						+ a * (1.0 - sin(angle)) + b * (1.0 - cos(angle))))
+			arc.append(to.index)
+			first_arc = arc
+		arcs[h] = arc
 
-		var va: int = edge.vertex_a
-		var vb: int = edge.vertex_b
-		var fi0: int = edge.face_indices[0]
-		var fi1: int = edge.face_indices[1]
 
-		# Look up the slid copy of va/vb in each adjacent face.
-		# For an expand vertex, find the entry whose slide_nbr is NOT the
-		# other endpoint of the edge (i.e. not vb for va, not va for vb).
-		var na0: int = _plan_idx_not_toward(vertex_plan, fi0, va, vb, mesh)
-		var nb0: int = _plan_idx_not_toward(vertex_plan, fi0, vb, va, mesh)
-		var na1: int = _plan_idx_not_toward(vertex_plan, fi1, va, vb, mesh)
-		var nb1: int = _plan_idx_not_toward(vertex_plan, fi1, vb, va, mesh)
-		if na0 == -1 or nb0 == -1 or na1 == -1 or nb1 == -1:
+## Fill the gap along selected edge [param ei].
+static func _add_strip(mesh: GoBuildMesh, ei: int, segments: int, arcs: Dictionary) -> void:
+	var h: int = mesh.edges[ei].half_edge
+	var twin: int = mesh.topology.twin_of(h)
+	if not arcs.has(h) or not arcs.has(twin):
+		return   # Boundary edge.
+	var near: Array[int] = arcs[h]
+	var far: Array[int] = arcs[twin]
+	for j: int in segments:
+		_add_face(mesh, mesh.topology.face_of(h),
+				[near[j], near[j + 1], far[segments - j - 1], far[segments - j]])
+
+
+## Close the ring of points around a fan, if it encloses anything.
+static func _add_cap(
+		mesh: GoBuildMesh, fan: Fan, width: float, segments: int, arcs: Dictionary) -> void:
+	if fan.points.size() < 3:
+		return
+	var ring: Array[int] = []
+	var arc_count: int = 0
+	for i: int in fan.corners.size():
+		ring.append(fan.starts[i].index)
+		ring.append(fan.ends[i].index)
+		if arcs.has(fan.corners[i]):
+			ring.append_array(arcs[fan.corners[i]])
+			arc_count += 1
+	# Corners are visited clockwise; faces wind counter-clockwise.
+	ring.reverse()
+	ring = _without_repeats(ring)
+
+	var source: int = mesh.topology.face_of(fan.corners[0])
+	if segments == 1 or arc_count < 2:
+		_add_face(mesh, source, ring)
+		return
+	# ponytail: triangles to one centre point; swap for a quad grid if corners look
+	# faceted at high segment counts.
+	var centre := Vector3.ZERO
+	for point: BevelPoint in fan.points:
+		centre += point.rate * width / fan.points.size()
+	var ci: int = mesh.append_vertex_from(
+			fan.vertex, mesh.vertices[fan.vertex] + centre * _CAP_DEPTH)
+	for i: int in ring.size():
+		_add_face(mesh, source, [ring[i], ring[(i + 1) % ring.size()], ci])
+
+
+## Append a face over [param ring] that looks like face [param source].
+static func _add_face(mesh: GoBuildMesh, source: int, ring: Array[int]) -> void:
+	ring = _without_repeats(ring)
+	if ring.size() < 3:
+		return
+	var face := GoBuildFace.new()
+	face.vertex_indices = ring
+	face.material_index = mesh.faces[source].material_index
+	face.smooth_group = mesh.faces[source].smooth_group
+	mesh.faces.append(face)
+
+
+## Drop entries equal to the one before them, treating the ring as a loop.
+static func _without_repeats(ring: Array[int]) -> Array[int]:
+	var result: Array[int] = []
+	for i: int in ring.size():
+		if ring[i] != ring[i - 1]:
+			result.append(ring[i])
+	return result
+
+
+## Replace the bevelled vertices in every original face.
+static func _update_faces(
+		mesh: GoBuildMesh, face_count: int,
+		fan_of: Dictionary, slot_of: Dictionary, arcs: Dictionary) -> void:
+	for fi: int in face_count:
+		var half_edges: Array[int] = mesh.topology.half_edges_of_face(fi)
+		if not half_edges.any(func(h: int) -> bool: return fan_of.has(h)):
 			continue
-
-		var strip := _FACE_SCRIPT.new()
-		strip.vertex_indices = [na0, nb0, nb1, na1]
-		strip.uvs = [
-			Vector2(0.0, 0.0), Vector2(1.0, 0.0),
-			Vector2(1.0, 1.0), Vector2(0.0, 1.0),
-		]
-		strip.material_index = mesh.faces[fi0].material_index
-		strip.smooth_group   = mesh.faces[fi0].smooth_group
-
-		var hint: Vector3 = edge_hint_normals.get(ei, Vector3.ZERO)
-		if hint.length_squared() > 1e-8 \
-				and mesh.compute_face_normal(strip).dot(hint) < 0.0:
-			strip.vertex_indices = [na0, na1, nb1, nb0]
-		mesh.faces.append(strip)
-
-
-# ── Phase 3b ─────────────────────────────────────────────────────────────────
-# Seal each bevel endpoint that has 2+ non-plan faces with a cap polygon.
-# cap["vertices"] holds the chosen slid-copy index from each non-plan face;
-# cap["anchor"] is a new vertex at [width] distance along the continuation
-# edge.  For 2 non-plan faces this produces a triangle; 3+ produces an N-gon.
-static func _add_endpoint_caps(
-		mesh: GoBuildMesh, caps_needed: Array[Dictionary]) -> void:
-	for cap: Dictionary in caps_needed:
-		var verts: Array = cap["vertices"]
-		var anchor: int  = cap["anchor"]
-		# Build polygon [v0, v1, …, anchor] as a typed Array[int].
-		var vis: Array[int] = []
-		for v: int in verts:
-			vis.append(v)
-		vis.append(anchor)
-		# Use the precomputed hint (from original face rings before Phase 2
-		# modified them).  Fall back to scanning existing faces only if needed.
-		var outward: Vector3 = cap.get("hint", Vector3.ZERO)
-		if outward.length_squared() < 1e-8:
-			for existing: GoBuildFace in mesh.faces:
-				if verts[0] in existing.vertex_indices:
-					outward += mesh.compute_face_normal(existing)
-		var cap_face := _FACE_SCRIPT.new()
-		cap_face.vertex_indices.assign(vis)
-		var cap_normal: Vector3 = mesh.compute_face_normal(cap_face)
-		if outward.length_squared() > 1e-8 and cap_normal.dot(outward) < 0.0:
-			vis.reverse()
-			cap_face.vertex_indices.assign(vis)
-		cap_face.material_index = cap["mat"]
-		cap_face.smooth_group   = cap["smooth"]
-		mesh.faces.append(cap_face)
+		var face: GoBuildFace = mesh.faces[fi]
+		var old: GoBuildFace = face.clone()
+		var has_uvs: bool = old.uvs.size() == half_edges.size()
+		var has_uv2s: bool = old.uv2s.size() == half_edges.size()
+		face.vertex_indices.clear()
+		face.uvs.clear()
+		face.uv2s.clear()
+		for k: int in half_edges.size():
+			var h: int = half_edges[k]
+			var replacement: Array[int] = [old.vertex_indices[k]]
+			if fan_of.has(h):
+				replacement = _corner_vertices(fan_of[h], slot_of[h], arcs)
+			for vi: int in replacement:
+				face.vertex_indices.append(vi)
+				if has_uvs:
+					face.uvs.append(_uv_at(mesh, old, old.uvs, k, vi))
+				if has_uv2s:
+					face.uv2s.append(_uv_at(mesh, old, old.uv2s, k, vi))
 
 
-# For vertex [param vi] in face [param fi], return the slid index whose
-# slide-direction neighbour is NOT [param not_toward].  This selects the
-# "outward along the bevel" slid copy (as opposed to the copy that slides
-# along the shared edge toward the other endpoint of the edge being bevelled).
-static func _plan_idx_not_toward(
-		vertex_plan: Dictionary, fi: int, vi: int, not_toward: int,
-		mesh: GoBuildMesh) -> int:
-	if not vertex_plan.has(fi) or not vertex_plan[fi].has(vi):
-		return -1
-	var entries: Array = vertex_plan[fi][vi]
-	if entries.size() == 1:
-		return entries[0].idx
-	# Pick the entry whose slide neighbour is further from not_toward.
-	var e0: Dictionary = entries[0]
-	var e1: Dictionary = entries[1]
-	if e0.slide_nbr == not_toward:
-		return e1.idx
-	if e1.slide_nbr == not_toward:
-		return e0.idx
-	# Fallback: furthest slide_nbr from not_toward.
-	var d0: float = mesh.vertices[e0.slide_nbr].distance_squared_to(
-			mesh.vertices[not_toward])
-	var d1: float = mesh.vertices[e1.slide_nbr].distance_squared_to(
-			mesh.vertices[not_toward])
-	return e0.idx if d0 >= d1 else e1.idx
+## Vertices replacing the fan's vertex in its face at [param slot], in face order.
+static func _corner_vertices(fan: Fan, slot: int, arcs: Dictionary) -> Array[int]:
+	var from: BevelPoint = fan.starts[slot]
+	var to: BevelPoint = fan.ends[slot]
+	if from == to:
+		return [from.index]
+	if fan.closed and fan.points.size() == 2:
+		# No cap here: this face itself borders the end of the strip.
+		for h: int in fan.corners:
+			if arcs.has(h):
+				var arc: Array[int] = []
+				arc.assign(arcs[h])
+				arc.reverse()
+				return arc
+	return [from.index, to.index]
+
+
+## Texture coordinate of vertex [param vi], which lies near corner [param k] of
+## [param face], extending the mapping the face has at that corner.
+static func _uv_at(
+		mesh: GoBuildMesh, face: GoBuildFace, uvs: Array[Vector2], k: int, vi: int) -> Vector2:
+	var count: int = uvs.size()
+	var after: int = (k + 1) % count
+	var origin: Vector3 = mesh.vertices[face.vertex_indices[k]]
+	var a: Vector3 = mesh.vertices[face.vertex_indices[after]] - origin
+	var b: Vector3 = mesh.vertices[face.vertex_indices[k - 1]] - origin
+	var offset: Vector3 = mesh.vertices[vi] - origin
+	var uv_a: Vector2 = uvs[after] - uvs[k]
+	var uv_b: Vector2 = uvs[k - 1] - uvs[k]
+	# Solve offset = a·s + b·t, least squares.
+	var ab: float = a.dot(b)
+	var det: float = a.length_squared() * b.length_squared() - ab * ab
+	if det <= 1e-8 * a.length_squared() * b.length_squared():
+		return uvs[k] + uv_a * (offset.dot(a) / maxf(a.length_squared(), 1e-12))
+	var s: float = (offset.dot(a) * b.length_squared() - offset.dot(b) * ab) / det
+	var t: float = (offset.dot(b) * a.length_squared() - offset.dot(a) * ab) / det
+	return uvs[k] + uv_a * s + uv_b * t
+
+
+## Keep hard edges that end at a bevelled vertex attached to the moved end.
+static func _move_hard_edges(mesh: GoBuildMesh, fans: Array[Fan]) -> void:
+	var moved: Dictionary = {}   # edge index → {old vertex: new vertex}
+	for fan: Fan in fans:
+		for ei: int in fan.slides:
+			if not moved.has(ei):
+				moved[ei] = {}
+			moved[ei][fan.vertex] = fan.slides[ei].index
+	for i: int in mesh.hard_edge_pairs.size():
+		var pair: Vector2i = mesh.hard_edge_pairs[i]
+		var ends: Dictionary = moved.get(mesh.find_edge(pair.x, pair.y), {})
+		var a: int = ends.get(pair.x, pair.x)
+		var b: int = ends.get(pair.y, pair.y)
+		mesh.hard_edge_pairs[i] = Vector2i(mini(a, b), maxi(a, b))

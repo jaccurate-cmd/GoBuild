@@ -96,13 +96,12 @@ func test_apply_auto_uv_respects_face_override_vs_global_mode() -> void:
 	var box_uv0: Vector2 = node.go_build_mesh.faces[0].uvs[0]
 	var planar_face: GoBuildFace = node.go_build_mesh.faces[1]
 
-	# Face 0 (box/global) uses world-space transform: local (0,0,0) -> world (5,0,7) -> UV (5,-7)
+	# Face 0 (box/global) uses world-space transform: local (0,0,0) -> world (5,0,7) -> UV (5,7)
 	assert_float(box_uv0.x).is_equal_approx(5.0, 0.001)
-	assert_float(box_uv0.y).is_equal_approx(-7.0, 0.001)
+	assert_float(box_uv0.y).is_equal_approx(7.0, 0.001)
 
-	# Face 1 (manual planar override) stays locally projected and rebased.
-	# Do not assert a specific vertex's UV is (0,0); assert canonical invariants:
-	# min U/V are 0 and spans match a 1x1 quad.
+	# Face 1 (manual planar override) is projected in local space, so the node's
+	# transform does not affect it: x 10..11 → U 10..11, z 0..1 → V 0..1.
 	var min_u: float = INF
 	var max_u: float = -INF
 	var min_v: float = INF
@@ -112,7 +111,34 @@ func test_apply_auto_uv_respects_face_override_vs_global_mode() -> void:
 		max_u = maxf(max_u, uv.x)
 		min_v = minf(min_v, uv.y)
 		max_v = maxf(max_v, uv.y)
-	assert_float(min_u).is_equal_approx(0.0, 0.001)
+	assert_float(min_u).is_equal_approx(10.0, 0.001)
 	assert_float(min_v).is_equal_approx(0.0, 0.001)
 	assert_float(max_u - min_u).is_equal_approx(1.0, 0.001)
 	assert_float(max_v - min_v).is_equal_approx(1.0, 0.001)
+
+
+func test_auto_uv_leaves_hand_edited_faces_alone() -> void:
+	var node := GoBuildMeshInstance.new()
+	auto_free(node)
+	node.go_build_mesh = _make_two_quad_mesh()
+	var drag := UvVertexTransform.begin(node.go_build_mesh, Vector2.ZERO)
+	UvVertexTransform.apply(node.go_build_mesh, [Vector2i(0, 0)], drag, Vector2(7.0, 7.0))
+	var edited: Vector2 = node.go_build_mesh.faces[0].uvs[0]
+	node._do_operation(func() -> void: pass)
+	assert_vector(node.go_build_mesh.faces[0].uvs[0]).is_equal(edited)
+
+
+func test_loading_a_scene_keeps_saved_uvs() -> void:
+	var node := GoBuildMeshInstance.new()
+	auto_free(node)
+	node.go_build_mesh = _make_single_quad_mesh()
+	node.auto_uv_mode = GoBuildFace.UvMode.NONE
+	node.go_build_mesh.faces[0].uvs[0] = Vector2(7.0, 7.0)
+	var packed := PackedScene.new()
+	packed.pack(node)
+	var path := "user://go_build_uv_load_test.tscn"
+	ResourceSaver.save(packed, path)
+	var loaded: GoBuildMeshInstance = auto_free(ResourceLoader.load(
+			path, "", ResourceLoader.CACHE_MODE_IGNORE).instantiate())
+	DirAccess.remove_absolute(path)
+	assert_vector(loaded.go_build_mesh.faces[0].uvs[0]).is_equal(Vector2(7.0, 7.0))

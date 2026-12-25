@@ -5,11 +5,14 @@
 ## - [method ear_clip]: O(n²) ear-clipping for arbitrary simple polygons
 ##   (convex or concave).
 ##
-## Fan triangulation is the default for the bake pipeline because most
-## GoBuild faces are convex quads or regular n-gons. Ear-clipping is
-## used when the polygon outline may be concave (e.g. the polygon draw tool).
+## [method polygon] picks between them: a fan wherever a fan is correct, which
+## covers nearly every GoBuild face, and ear-clipping for concave outlines.
 class_name Triangulate
 extends RefCounted
+
+
+## Nearly every face is a quad, so they all share one read-only result.
+const _QUAD_FAN: Array = [[0, 2, 1], [0, 3, 2]]
 
 
 ## Fan-triangulate a convex polygon with [param vertex_count] vertices.
@@ -25,10 +28,35 @@ extends RefCounted
 ## Only correct for convex polygons. Use [method ear_clip] for concave ones.
 static func fan(vertex_count: int) -> Array:
 	assert(vertex_count >= 3, "Triangulate.fan: need at least 3 vertices")
+	if vertex_count == 4:
+		return _QUAD_FAN
 	var tris: Array = []
 	for tri: int in range(vertex_count - 2):
 		tris.append([0, tri + 2, tri + 1])
 	return tris
+
+
+## Triangulate any simple polygon, convex or concave.
+##
+## [param points] are ordered CCW when viewed from [param normal].  Returns
+## [code]points.size() - 2[/code] triangles in the same CW-from-outside winding
+## as [method fan], and exactly the [method fan] result whenever that is valid.
+static func polygon(points: PackedVector3Array, normal: Vector3) -> Array:
+	var n: int = points.size()
+	# A fan from corner 0 is valid when none of its triangles is flipped.
+	var origin: Vector3 = points[0]
+	var prev: Vector3 = points[1] - origin
+	for i: int in range(2, n):
+		var next: Vector3 = points[i] - origin
+		if n > 3 and prev.cross(next).dot(normal) < -1e-6 * prev.length() * next.length():
+			var corners: Array[Vector3] = []
+			corners.assign(points)
+			var tris: Array = ear_clip(corners, normal)
+			for tri: Array in tris:
+				tri.reverse()
+			return tris
+		prev = next
+	return fan(n)
 
 
 ## Ear-clip triangulation for an arbitrary simple polygon.
@@ -49,85 +77,46 @@ static func ear_clip(points: Array[Vector3], normal: Vector3) -> Array:
 
 	var projected: Array[Vector2] = _project_to_2d(points, normal)
 
-	# Compute signed area of the projected polygon.
-	# If negative, the 2D winding is CW — flip it so ear-clip finds ears.
 	var signed_area: float = 0.0
 	for i: int in n:
-		var j: int = (i + 1) % n
-		signed_area += projected[i].x * projected[j].y
-		signed_area -= projected[j].x * projected[i].y
-	signed_area *= 0.5
+		signed_area += projected[i].cross(projected[(i + 1) % n])
 
+	# Walk the corners CCW.  When the outline runs CW relative to the normal, walk
+	# it backwards; the indices still refer to the caller's points.
+	var ring: Array = range(n)
 	if signed_area < 0.0:
-		# CW winding in 2D — reverse the projected points.
-		var reversed: Array[Vector2] = []
-		reversed.resize(n)
-		for i: int in n:
-			reversed[i] = projected[n - 1 - i]
-		projected = reversed
-
-	var indices: Array[int] = []
-	indices.resize(n)
-	for i: int in n:
-		indices[i] = i
+		ring.reverse()
 
 	var tris: Array = []
-	var remaining: int = n
-
-	while remaining > 3:
-		var ear_found: bool = false
-		var count: int = indices.size()
-		for i: int in count:
-			if indices[i] == -1:
-				continue
-			var prev_i: int = _prev_active(indices, i)
-			var next_i: int = _next_active(indices, i)
-			if prev_i == -1 or next_i == -1:
-				continue
-
-			var a: int = indices[prev_i]
-			var b: int = indices[i]
-			var c: int = indices[next_i]
-
-			if _cross_2d(projected[a], projected[b], projected[c]) <= 0.0:
-				continue
-
-			if _is_ear(projected, indices, a, b, c):
-				tris.append([a, b, c])
-				indices[i] = -1
-				remaining -= 1
-				ear_found = true
-				break
-
-		if not ear_found:
-			break
-
-	var final_three: Array[int] = []
-	for idx: int in indices:
-		if idx != -1:
-			final_three.append(idx)
-	if final_three.size() == 3:
-		tris.append(final_three)
-
+	while ring.size() > 3:
+		var ear: int = _find_ear(projected, ring)
+		var count: int = ring.size()
+		tris.append([ring[(ear - 1 + count) % count], ring[ear], ring[(ear + 1) % count]])
+		ring.remove_at(ear)
+	tris.append(ring)
 	return tris
 
 
-static func _prev_active(indices: Array[int], i: int) -> int:
-	var j: int = (i - 1 + indices.size()) % indices.size()
-	while j != i:
-		if indices[j] != -1:
-			return j
-		j = (j - 1 + indices.size()) % indices.size()
-	return -1
-
-
-static func _next_active(indices: Array[int], i: int) -> int:
-	var j: int = (i + 1) % indices.size()
-	while j != i:
-		if indices[j] != -1:
-			return j
-		j = (j + 1) % indices.size()
-	return -1
+## Return the position in [param ring] of the next corner to clip.
+##
+## Prefers a true ear.  Self-touching or degenerate outlines may have none, so
+## fall back to the most convex corner: the result always has
+## [code]n - 2[/code] triangles and never leaves a hole.
+static func _find_ear(projected: Array[Vector2], ring: Array) -> int:
+	var count: int = ring.size()
+	var fallback: int = 0
+	var best_cross: float = -INF
+	for i: int in count:
+		var a: int = ring[(i - 1 + count) % count]
+		var b: int = ring[i]
+		var c: int = ring[(i + 1) % count]
+		var cross: float = _cross_2d(projected[a], projected[b], projected[c])
+		if cross > 0.0 and _is_ear(projected, ring, a, b, c):
+			return i
+		if cross > best_cross:
+			best_cross = cross
+			fallback = i
+	return fallback
 
 
 static func _cross_2d(a: Vector2, b: Vector2, c: Vector2) -> float:
@@ -136,14 +125,14 @@ static func _cross_2d(a: Vector2, b: Vector2, c: Vector2) -> float:
 
 static func _is_ear(
 	projected: Array[Vector2],
-	indices: Array[int],
+	indices: Array,
 	a: int, b: int, c: int,
 ) -> bool:
 	var pa: Vector2 = projected[a]
 	var pb: Vector2 = projected[b]
 	var pc: Vector2 = projected[c]
 	for idx: int in indices:
-		if idx == -1 or idx == a or idx == b or idx == c:
+		if idx == a or idx == b or idx == c:
 			continue
 		if _point_in_triangle(projected[idx], pa, pb, pc):
 			return false

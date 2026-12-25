@@ -126,11 +126,12 @@ func test_double_basis_transform_differs_from_single() -> void:
 
 
 func test_double_transform_breaks_orthogonality() -> void:
-	var basis := Basis(Vector3.RIGHT, Vector3.UP, Vector3.BACK).rotated(Vector3.UP, PI / 4.0)
+	# Turned about Z: about Y, X and Y would stay perpendicular either way.
+	var basis := Basis(Vector3.RIGHT, Vector3.UP, Vector3.BACK).rotated(Vector3.BACK, PI / 4.0)
 	var world_x := (basis * Vector3.RIGHT).normalized()
 	var world_y := (basis * Vector3.UP).normalized()
 	var double_x := (basis * world_x).normalized()
-	assert_float(double_x.dot(world_y)).is_not_equal_approx(0.0, 0.05)
+	assert_float(absf(double_x.dot(world_y))).is_greater(0.05)
 
 
 func test_identity_basis_single_and_double_transform_match() -> void:
@@ -156,10 +157,15 @@ func test_rotated_basis_double_transform_wrong_ray_intersect() -> void:
 	var world_x := (basis * Vector3.RIGHT).normalized()
 	var double_x := (basis * world_x).normalized()
 	var plane_origin := Vector3(1.0, 0.0, 0.0)
-	var ray_origin := plane_origin + world_x * 10.0
-	var hit := GoBuildTransformHelpers.ray_plane_intersect(
+	# Aimed beside the plane origin: a ray through it hits it whatever the normal.
+	var expected := plane_origin + basis * Vector3.BACK
+	var ray_origin := expected + world_x * 10.0
+	var right := GoBuildTransformHelpers.ray_plane_intersect(
+			ray_origin, -world_x, plane_origin, world_x)
+	var wrong := GoBuildTransformHelpers.ray_plane_intersect(
 			ray_origin, -world_x, plane_origin, double_x)
-	assert_vector(hit).is_not_equal_approx(plane_origin, 0.01)
+	assert_float(right.distance_to(expected)).is_less(0.001)
+	assert_float(wrong.distance_to(expected)).is_greater(0.01)
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +178,36 @@ func test_get_snap_step_override() -> void:
 
 func test_get_snap_step_positive_override() -> void:
 	assert_float(GoBuildTransformHelpers.get_snap_step(2.0)).is_equal_approx(2.0, 0.001)
+
+
+func test_next_snap_preset_steps_through_the_list() -> void:
+	var presets: Array[float] = [-1.0, 0.1, 0.25, 0.5, 1.0]
+	assert_int(GoBuildTransformHelpers.next_snap_preset(presets, 0.25, 1)).is_equal(3)
+	assert_int(GoBuildTransformHelpers.next_snap_preset(presets, 0.25, -1)).is_equal(1)
+	# The editor's own step need not be in the list.
+	assert_int(GoBuildTransformHelpers.next_snap_preset(presets, 0.3, 1)).is_equal(3)
+	assert_int(GoBuildTransformHelpers.next_snap_preset(presets, 0.3, -1)).is_equal(2)
+	assert_int(GoBuildTransformHelpers.next_snap_preset(presets, 0.1, -1)).is_equal(-1)
+	assert_int(GoBuildTransformHelpers.next_snap_preset(presets, 1.0, 1)).is_equal(-1)
+
+
+func test_snap_to_plane_grid_finds_grid_corners_on_a_flat_plane() -> void:
+	# The plane's own height is off the grid and has to stay that way.
+	var plane := Plane(Vector3.UP, 0.37)
+	var snapped: Vector3 = GoBuildTransformHelpers.snap_to_plane_grid(
+			Vector3(1.1, 0.37, -0.6), plane, 0.5)
+	assert_vector(snapped).is_equal_approx(Vector3(1.0, 0.37, -0.5), Vector3.ONE * 1e-4)
+
+
+func test_snap_to_plane_grid_stays_on_a_slope() -> void:
+	var plane := Plane(Vector3(1, 1, 0).normalized(), Vector3(0.3, 0, 0))
+	var point: Vector3 = plane.project(Vector3(1.2, -0.8, 0.45))
+	var snapped: Vector3 = GoBuildTransformHelpers.snap_to_plane_grid(point, plane, 0.5)
+	assert_float(plane.distance_to(snapped)).is_equal_approx(0.0, 1e-4)
+	assert_float(snapped.z).is_equal_approx(0.5, 1e-4)
+	assert_bool(is_equal_approx(snapped.x, snappedf(snapped.x, 0.5))
+			or is_equal_approx(snapped.y, snappedf(snapped.y, 0.5))).is_true()
+	assert_float(snapped.distance_to(point)).is_less(0.5)
 
 
 func test_get_snap_step_negative_override_falls_back() -> void:

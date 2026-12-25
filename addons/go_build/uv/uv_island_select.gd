@@ -1,69 +1,24 @@
 ## Select all faces in the same UV island as a given face.
-##
-## Uses UV-connected flood-fill (faces sharing a UV vertex within epsilon)
-## to find all faces belonging to the same UV island.  This is the same
-## algorithm as [code]UvPackIslands._build_islands[/code] but returns only
-## the single island containing the seed face, avoiding a full island build.
+## See [UvTopology] for what counts as an island.
 @tool
 class_name UvIslandSelect
 extends RefCounted
 
-const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _UV_TOPO_SCRIPT := preload("res://addons/go_build/uv/uv_topology.gd")
 
 
 ## Return all face indices in the UV island that contains [param seed_face].
-## Uses a flood-fill from [param seed_face] through shared UV vertices.
 ## [param mesh] is the [GoBuildMesh] to search.
 static func select_island(mesh: GoBuildMesh, seed_face: int) -> Array[int]:
-	if mesh.faces.is_empty() or seed_face < 0 or seed_face >= mesh.faces.size():
-		return []
-	var uv_to_faces := UvTopology.build_uv_vertex_map(mesh)
-	var visited: Dictionary = {}
-	var result: Array[int] = []
-	var stack: Array[int] = [seed_face]
-	while not stack.is_empty():
-		var cur: int = stack.pop_back()
-		if visited.has(cur):
-			continue
-		visited[cur] = true
-		result.append(cur)
-		var face: GoBuildFace = mesh.faces[cur]
-		for uv: Vector2 in face.uvs:
-			var key := UvTopology.uv_key(uv)
-			if uv_to_faces.has(key):
-				for nb: int in uv_to_faces[key]:
-					if not visited.has(nb):
-						stack.append(nb)
-	return result
+	for island: Array[int] in build_all_islands(mesh):
+		if island.has(seed_face):
+			return island
+	return []
 
 
 ## Return all UV islands as an array of face-index arrays.
-## Mirrors [code]UvPackIslands._build_islands[/code] but is safe to call
-## independently (no dependency on UvPackIslands internals).
 static func build_all_islands(mesh: GoBuildMesh) -> Array[Array]:
-	if mesh.faces.is_empty():
-		return []
-	var uv_to_faces := UvTopology.build_uv_vertex_map(mesh)
-	var visited: Dictionary = {}
-	var islands: Array[Array] = []
-	for fi: int in mesh.faces.size():
-		if visited.has(fi):
-			continue
-		var island: Array[int] = []
-		var stack: Array[int] = [fi]
-		while not stack.is_empty():
-			var cur: int = stack.pop_back()
-			if visited.has(cur):
-				continue
-			visited[cur] = true
-			island.append(cur)
-			var face: GoBuildFace = mesh.faces[cur]
-			for uv: Vector2 in face.uvs:
-				var key := UvTopology.uv_key(uv)
-				if uv_to_faces.has(key):
-					for nb: int in uv_to_faces[key]:
-						if not visited.has(nb):
-							stack.append(nb)
-		islands.append(island)
-	return islands
+	var all_faces: Array[int] = []
+	all_faces.assign(range(mesh.faces.size()))
+	return UvTopology.build_islands(mesh, all_faces)

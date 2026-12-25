@@ -124,3 +124,42 @@ func test_ear_clip_line_degenerate() -> void:
 	# Should return either empty or the final 3 remaining points.
 	# We just verify it doesn't crash.
 	assert_bool(tris.size() <= 1, "Degenerate input should produce 0 or 1 triangles")
+
+
+# ---------------------------------------------------------------------------
+# polygon() tests
+# ---------------------------------------------------------------------------
+
+func test_polygon_matches_fan_for_convex() -> void:
+	var points := PackedVector3Array([
+		Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(1, 1, 0), Vector3(0, 1, 0)])
+	assert_array(Triangulate.polygon(points, Vector3.BACK)).is_equal(Triangulate.fan(4))
+
+
+func test_polygon_covers_concave_shape_from_any_start() -> void:
+	# L shape, CCW from +Z, true area 3.
+	var outline: Array[Vector3] = [
+		Vector3(0, 0, 0), Vector3(2, 0, 0), Vector3(2, 1, 0),
+		Vector3(1, 1, 0), Vector3(1, 2, 0), Vector3(0, 2, 0)]
+	for start: int in 6:
+		var points := PackedVector3Array()
+		for i: int in 6:
+			points.append(outline[(start + i) % 6])
+		var area: float = 0.0
+		for tri: Array in Triangulate.polygon(points, Vector3.BACK):
+			var cross: Vector3 = (points[tri[1]] - points[tri[0]]).cross(points[tri[2]] - points[tri[0]])
+			# CW from outside: every triangle faces -Z, none is flipped.
+			assert_float(cross.z).is_less_equal(0.0)
+			area += cross.length() * 0.5
+		assert_float(area).is_equal_approx(3.0, 0.001)
+
+
+func test_ear_clip_clockwise_outline_uses_original_indices() -> void:
+	# CW seen from the normal, with uneven corners so mixed-up indices change the area.
+	var points: Array[Vector3] = [
+		Vector3(0, 0, 0), Vector3(0, 2, 0), Vector3(1, 2, 0),
+		Vector3(1, 1, 0), Vector3(2, 1, 0), Vector3(2, 0, 0)]
+	var area: float = 0.0
+	for tri: Array in Triangulate.ear_clip(points, Vector3.BACK):
+		area += (points[tri[1]] - points[tri[0]]).cross(points[tri[2]] - points[tri[0]]).z * 0.5
+	assert_float(area).is_equal_approx(3.0, 0.001)
