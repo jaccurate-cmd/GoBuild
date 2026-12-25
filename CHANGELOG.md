@@ -27,6 +27,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   between the front, the back, and both as two meshes; `C` closes the cut with a face.
   Works on one mesh at a time. Ring-shaped openings, such as a cut through a pipe, stay
   open
+- **Resize handles** — in Object mode the selected mesh has a handle on each side of its
+  bounding box. Drag one to resize the mesh; the opposite side and the node stay put.
+  Sides snap to the world grid; hold `Ctrl` to turn that off
 - **`[` / `]`** step the grid size in the 3D viewport
 - **Half-edge topology layer** — `GoBuildHalfEdgeGraph` is now the authoritative
   connectivity structure, rebuilt alongside the edge list by `rebuild_edges()`.

@@ -136,6 +136,8 @@ var mat_plane_y: StandardMaterial3D
 var mat_plane_z: StandardMaterial3D
 ## Semi-transparent fill material for the viewport-plane drag handle (white/grey).
 var mat_view_plane: StandardMaterial3D
+## Handles that resize the mesh in Object mode, in Godot's own handle style.
+var mat_resize_handle: StandardMaterial3D
 ## Solid mesh material for selected-edge ribbon quads (flat quad per edge).
 ## Used instead of add_lines for selected edges to achieve a visually thicker
 ## appearance; Godot 4 / Vulkan does not support line width > 1 px via add_lines.
@@ -282,6 +284,8 @@ func setup(plugin: EditorPlugin) -> void:
 	mat_plane_y   = _plane_mat(COLOR_AXIS_Y)
 	mat_plane_z   = _plane_mat(COLOR_AXIS_Z)
 	mat_view_plane = _plane_mat(Color(0.9, 0.9, 0.9, 0.5))
+	create_handle_material("resize")
+	mat_resize_handle = get_material("resize")
 	# Selected-edge ribbon material — solid orange, same as vertex/face selected colour.
 	# Used for flat quad ribbons that give selected edges a visually thicker appearance.
 	mat_edge_selected_ribbon = _cone_mat(COLOR_SELECTED)

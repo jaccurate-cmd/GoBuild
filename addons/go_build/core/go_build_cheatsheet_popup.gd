@@ -131,6 +131,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "E", desc = "Rotate"},
 			{key = "R", desc = "Scale"},
 			{key = "Ctrl", desc = "Snap to grid (drag)"},
+			{key = "Drag side (Object)", desc = "Resize mesh (Ctrl: no snap)"},
 			{key = "[ / ]", desc = "Finer / coarser grid"},
 			{key = "Shift", desc = "Precision mode (10%)"},
 			{key = "Alt + Drag", desc = "Vertex snap"},

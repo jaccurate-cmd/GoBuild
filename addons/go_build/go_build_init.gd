@@ -51,6 +51,8 @@ const _EDGE_EXTRUDE   := preload("res://addons/go_build/mesh/operations/edge_ext
 const _INSET_OP       := preload("res://addons/go_build/mesh/operations/inset_operation.gd")
 const _LOOP_CUT_OP    := preload("res://addons/go_build/mesh/operations/loop_cut_operation.gd")
 const _CUT_OP         := preload("res://addons/go_build/mesh/operations/cut_operation.gd")
+const _RESIZE_OP      := preload(
+		"res://addons/go_build/mesh/operations/resize_operation.gd")
 const _CLIP_OP        := preload("res://addons/go_build/mesh/operations/clip_operation.gd")
 const _RIP_OP         := preload("res://addons/go_build/mesh/operations/rip_operation.gd")
 const _SUBDIVIDE_OP   := preload("res://addons/go_build/mesh/operations/subdivide_operation.gd")
@@ -108,6 +110,7 @@ const _UNDO_SPIN      := preload("res://addons/go_build/core/go_build_undo_spin_
 
 const _MESH_INSTANCE  := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _GIZMO_PLUGIN   := preload("res://addons/go_build/core/go_build_gizmo_plugin.gd")
+const _RESIZE_DRAG    := preload("res://addons/go_build/core/go_build_resize_drag.gd")
 const _GIZMO          := preload("res://addons/go_build/core/go_build_gizmo.gd")
 
 # ── Layer 5: Drawers + controllers (depend on gizmo, mesh instance) ─────

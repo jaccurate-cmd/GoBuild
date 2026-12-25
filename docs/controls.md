@@ -108,6 +108,7 @@ needing to click a panel button.
 | `Ctrl+B` | Edge mode | Bevel selected edges | 📋 |
 | `Ctrl+R` | Any | Loop cut — insert edge loop on hovered quad ring | 📋 |
 | `Shift+X` | Any | Clip — slice the mesh along a drawn line. In the tool: `Shift+X` side to keep, `C` cap, `Enter` apply, `Space` apply and continue, `Esc` cancel, `Ctrl` no snap | ✅ |
+| Drag a side handle | Object | Resize the mesh; `Ctrl` no snap, `Esc` / right-click cancel | ✅ |
 | `[` / `]` | Any | Finer / coarser grid | ✅ |
 | `Shift+D` | Any sub-element mode | Duplicate selected elements | 📋 |
 | `H` | Any sub-element mode | Hide selected | 📋 |

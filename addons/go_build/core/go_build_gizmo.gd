@@ -4,7 +4,7 @@
 ## face centres as coloured overlays driven by the node's [SelectionManager].
 ##
 ## [b]Drawing rules:[/b]
-## - OBJECT mode — no sub-element overlay.
+## - OBJECT mode — a handle on each side of the bounding box, to resize the mesh.
 ## - VERTEX mode — faint context edges + vertex handle dots.
 ## - EDGE mode   — edge lines only (selected = orange, unselected = white).
 ## - FACE mode   — faint context edges + face-centre handle dots.
@@ -40,6 +40,7 @@ const _EDGE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_edge
 const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 # SelectionManager: same scan-order issue within core/ ('go' < 'se').
 const _SEL_MGR_SCRIPT := preload("res://addons/go_build/core/selection_manager.gd")
+const _RESIZE_SCRIPT := preload("res://addons/go_build/core/go_build_resize_drag.gd")
 
 ## Handle ID base for the 3-axis transform handles.
 ## Must be large enough to never collide with vertex or face-centre handle IDs.
@@ -131,6 +132,9 @@ const VIEW_PLANE_HALF: float    = 0.07
 ## Untyped to avoid a circular script-load dependency with GoBuildGizmoPlugin.
 var _manual_plugin_ref = null
 
+## The resize in progress, or [code]null[/code].
+var _resize: GoBuildResizeDrag = null
+
 
 ## Rebuild all viewport overlays for the attached [GoBuildMeshInstance].
 ## Called by the editor when [method Node3D.update_gizmos] is invoked.
@@ -184,7 +188,7 @@ func _redraw() -> void:
 
 	match sel.get_mode():
 		SelectionManager.Mode.OBJECT:
-			pass  # Mesh renders normally; no sub-element overlay needed.
+			_draw_resize_handles(gbm, plugin.mat_resize_handle)
 
 		SelectionManager.Mode.VERTEX:
 			var edge_mat: Material = plugin.mat_edge_context_depth \
@@ -230,6 +234,60 @@ func _redraw() -> void:
 		if s < 0.01:
 			s = 1.0
 		_draw_transform_handles(centroid, s, plugin)
+
+
+# ---------------------------------------------------------------------------
+# Resize handles
+#
+# Dragged by Godot itself.  It never gets to the sub-element handles, because
+# SelectionInputController takes those clicks first.  Implemented here rather than on
+# the plugin, which a gizmo added through _manual_plugin_ref does not have.
+# ---------------------------------------------------------------------------
+
+func _draw_resize_handles(gbm: GoBuildMesh, material: Material) -> void:
+	var box: AABB = gbm.compute_aabb()
+	var ids: PackedInt32Array = GoBuildResizeDrag.sides(box)
+	var points := PackedVector3Array()
+	for side: int in ids:
+		points.append(GoBuildResizeDrag.side_position(box, side))
+	if not points.is_empty():
+		add_handles(points, material, ids)
+
+
+func _begin_handle_action(id: int, _secondary: bool) -> void:
+	var node := get_node_3d() as GoBuildMeshInstance
+	if id < 6 and node.selection.get_mode() == SelectionManager.Mode.OBJECT:
+		_resize = GoBuildResizeDrag.new(node, id)
+
+
+func _get_handle_name(id: int, secondary: bool) -> String:
+	if id < 6:
+		return ["Width", "Height", "Depth"][id >> 1]
+	var plugin = _manual_plugin_ref if _manual_plugin_ref != null else get_plugin()
+	return plugin._get_handle_name(self, id, secondary)
+
+
+## Godot shows this next to the name during a drag.
+func _get_handle_value(_id: int, _secondary: bool) -> Variant:
+	return "%.3f m" % _resize.size() if _resize != null else ""
+
+
+func _set_handle(_id: int, _secondary: bool, camera: Camera3D, point: Vector2) -> void:
+	if _resize == null:
+		return
+	var plugin = _manual_plugin_ref if _manual_plugin_ref != null else get_plugin()
+	_resize.drag_to(camera, point, 0.0 if Input.is_key_pressed(KEY_CTRL)
+			else GoBuildTransformHelpers.get_snap_step(plugin.snap_step_override))
+
+
+func _commit_handle(_id: int, _secondary: bool, _restore: Variant, cancel: bool) -> void:
+	if _resize == null:
+		return
+	if cancel:
+		_resize.cancel()
+	else:
+		_resize.commit(EditorInterface.get_editor_undo_redo())
+	_resize = null
 
 
 # ---------------------------------------------------------------------------
