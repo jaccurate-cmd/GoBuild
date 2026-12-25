@@ -55,6 +55,8 @@ const _CUT_OVERLAY_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_cut_overlay.gd")
 const _CLIP_CTRL_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_clip_controller.gd")
+const _MIRROR_CTRL_SCRIPT := preload(
+		"res://addons/go_build/core/go_build_mirror_controller.gd")
 const _DROP_CONVERTER_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_material_drop_converter.gd")
 const _EXPORT_INSPECTOR_SCRIPT := preload(
@@ -106,6 +108,9 @@ var _drag_controller: GoBuildDragController       = null
 var _shape_draw_controller: GoBuildShapeDrawController = null
 var _cut_controller: GoBuildCutController = null
 var _clip_controller: GoBuildClipController = null
+var _mirror_controller: GoBuildMirrorController = null
+## Whichever of the two above was used last.  Only one is ever active.
+var _line_tool: GoBuildClipController = null
 var _draw_overlay: Control = null
 ## True while a Godot drag-and-drop is in progress over the viewport.
 ## Used to detect the end of a drag so we can apply the cached material.
@@ -213,6 +218,7 @@ func _enter_tree() -> void:
 	_shape_draw_controller = _SHAPE_DRAW_CTRL_SCRIPT.new()
 	_cut_controller = _CUT_CTRL_SCRIPT.new()
 	_clip_controller = _CLIP_CTRL_SCRIPT.new()
+	_mirror_controller = _MIRROR_CTRL_SCRIPT.new()
 	_input_controller.setup(_gizmo_plugin, _panel, self, _drag_controller)
 
 	_build_toolbar()
@@ -347,7 +353,7 @@ func _on_draw_overlay() -> void:
 
 
 func _exit_tree() -> void:
-	cancel_clip_tool()
+	cancel_line_tool()
 	remove_custom_type("GoBuildMeshInstance")
 	remove_tool_menu_item("GoBuild: Reset Panel Layout")
 
@@ -839,7 +845,7 @@ func _edit(object: Object) -> void:
 	# The cut tool is bound to one node's edge indices; those mean nothing on
 	# the next node, so it never survives a selection change.
 	cancel_cut_tool()
-	cancel_clip_tool()
+	cancel_line_tool()
 	# Capture the current edit mode so we can carry it to the new node.
 	var carry_mode: int = SelectionManager.Mode.OBJECT
 	if _edited_node != null and is_instance_valid(_edited_node):
@@ -914,7 +920,7 @@ func _force_gizmo_redraw_deferred(node: Node3D) -> void:
 func _make_visible(visible: bool) -> void:
 	if not visible:
 		cancel_cut_tool()
-		cancel_clip_tool()
+		cancel_line_tool()
 		if _input_controller != null and _edited_node != null:
 			_input_controller.clear_hover(_edited_node)
 		if _edited_node != null:
@@ -954,11 +960,11 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 	if _edited_node == null:
 		return 0
 	# Ahead of the shortcuts, because its keys mean something else outside the tool.
-	if _clip_controller != null and _clip_controller.is_active():
-		var clip_result: int = _clip_controller.handle_input(camera, event)
+	if _line_tool != null and _line_tool.is_active():
+		var line_result: int = _line_tool.handle_input(camera, event)
 		update_overlays()
-		if clip_result != 0 or not event is InputEventKey:
-			return clip_result
+		if line_result != 0 or not event is InputEventKey:
+			return line_result
 	var key_result: int = _handle_keyboard(event)
 	if key_result != 0:
 		return key_result
@@ -1015,8 +1021,8 @@ func _draw_cut_overlay(overlay: Control) -> void:
 		return
 	if _cut_controller != null:
 		CutOverlay.draw(overlay, _cut_controller.overlay_data())
-	if _clip_controller != null:
-		CutOverlay.draw(overlay, _clip_controller.overlay_data())
+	if _line_tool != null:
+		CutOverlay.draw(overlay, _line_tool.overlay_data())
 
 
 func _draw_shape_draw_overlay(overlay: Control) -> void:
@@ -1223,6 +1229,10 @@ func _handle_keyboard_shortcut(key: InputEventKey) -> int:
 	if key.keycode == KEY_X and key.shift_pressed:
 		if _panel != null:
 			_panel.trigger_clip()
+		return 1
+	if key.keycode == KEY_M and key.shift_pressed:
+		if _panel != null:
+			_panel.trigger_mirror()
 		return 1
 	var handled: int = _handle_action_key(key.keycode)
 	if handled != -1:
@@ -1594,7 +1604,7 @@ func begin_cut_tool(commit_fn: Callable) -> void:
 	if _shape_draw_controller != null and _shape_draw_controller.is_active():
 		_shape_draw_controller.cancel()
 		_hide_draw_param_strip()
-	cancel_clip_tool()
+	cancel_line_tool()
 	if _input_controller != null:
 		_input_controller.cancel_drag(_edited_node)
 		_input_controller.clear_hover(_edited_node)
@@ -1619,10 +1629,20 @@ func cancel_cut_tool() -> void:
 ## [GoBuildGeneralDrawer] supplies one that wraps [ClipOperation] in an undoable
 ## action.
 func begin_clip_tool(commit_fn: Callable) -> void:
-	if _clip_controller == null or _edited_node == null:
+	_begin_line_tool(_clip_controller, commit_fn)
+
+
+## Arm the interactive mirror tool, like [method begin_clip_tool].
+func begin_mirror_tool(commit_fn: Callable) -> void:
+	_begin_line_tool(_mirror_controller, commit_fn)
+
+
+func _begin_line_tool(tool: GoBuildClipController, commit_fn: Callable) -> void:
+	if tool == null or _edited_node == null:
 		return
-	if _clip_controller.is_active():
-		cancel_clip_tool()
+	var was_active: bool = tool.is_active()
+	cancel_line_tool()
+	if was_active:
 		return
 	if _shape_draw_controller != null and _shape_draw_controller.is_active():
 		_shape_draw_controller.cancel()
@@ -1631,15 +1651,16 @@ func begin_clip_tool(commit_fn: Callable) -> void:
 	if _input_controller != null:
 		_input_controller.cancel_drag(_edited_node)
 		_input_controller.clear_hover(_edited_node)
-	_clip_controller.start(_edited_node, commit_fn)
+	_line_tool = tool
+	tool.start(_edited_node, commit_fn)
 	update_overlays()
 
 
-## Disarm the clip tool if it is running.  Safe to call unconditionally.
-func cancel_clip_tool() -> void:
-	if _clip_controller == null or not _clip_controller.is_active():
+## Disarm the clip or mirror tool if it is running.  Safe to call unconditionally.
+func cancel_line_tool() -> void:
+	if _line_tool == null or not _line_tool.is_active():
 		return
-	_clip_controller.cancel()
+	_line_tool.cancel()
 	update_overlays()
 
 
@@ -1703,8 +1724,8 @@ func _on_mesh_changed() -> void:
 	# anchor is meaningless afterwards — including after an undo mid-cut.
 	if _cut_controller != null:
 		_cut_controller.reset_anchor()
-	if _clip_controller != null:
-		_clip_controller.on_mesh_changed()
+	if _line_tool != null:
+		_line_tool.on_mesh_changed()
 	update_overlays()
 
 
@@ -1716,6 +1737,8 @@ func _on_snap_selected(index: int) -> void:
 		_shape_draw_controller.set_snap_step(_SNAP_PRESETS[index])
 	if _clip_controller != null:
 		_clip_controller.snap_step_override = _SNAP_PRESETS[index]
+	if _mirror_controller != null:
+		_mirror_controller.snap_step_override = _SNAP_PRESETS[index]
 
 
 func _on_rot_snap_selected(index: int) -> void:
@@ -1765,7 +1788,7 @@ func _on_mode_changed(mode: SelectionManager.Mode) -> void:
 
 
 func _on_edited_node_removed() -> void:
-	cancel_clip_tool()
+	cancel_line_tool()
 	if _input_controller != null:
 		_input_controller.cancel_drag(null)
 		_input_controller.cancel_box_select(null)

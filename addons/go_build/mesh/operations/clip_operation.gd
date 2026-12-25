@@ -38,7 +38,7 @@ static func apply(
 ) -> bool:
 	if not can_apply(mesh, plane):
 		return false
-	var sides: Array[int] = _vertex_sides(mesh, plane)
+	var sides: Array[int] = vertex_sides(mesh, plane)
 	_split_edges(mesh, plane, sides)
 	_split_faces(mesh, plane, sides)
 
@@ -56,7 +56,7 @@ static func apply(
 static func can_apply(mesh: GoBuildMesh, plane: Plane) -> bool:
 	if mesh == null:
 		return false
-	var sides: Array[int] = _vertex_sides(mesh, plane)
+	var sides: Array[int] = vertex_sides(mesh, plane)
 	return sides.has(1) and sides.has(-1)
 
 
@@ -65,7 +65,7 @@ static func can_apply(mesh: GoBuildMesh, plane: Plane) -> bool:
 # ---------------------------------------------------------------------------
 
 ## 1 in front of the plane, -1 behind it, 0 on it, for every vertex.
-static func _vertex_sides(mesh: GoBuildMesh, plane: Plane) -> Array[int]:
+static func vertex_sides(mesh: GoBuildMesh, plane: Plane) -> Array[int]:
 	var sides: Array[int] = []
 	for vertex: Vector3 in mesh.vertices:
 		var distance: float = plane.distance_to(vertex)

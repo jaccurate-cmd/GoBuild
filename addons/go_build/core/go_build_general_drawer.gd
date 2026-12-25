@@ -23,6 +23,8 @@ const _DELETE_SCRIPT_G      := \
 const _CLIP_SCRIPT_G        := \
 		preload("res://addons/go_build/mesh/operations/clip_operation.gd")
 const _CLIP_CTRL_SCRIPT_G   := preload("res://addons/go_build/core/go_build_clip_controller.gd")
+const _MIRROR_SCRIPT_G      := \
+		preload("res://addons/go_build/mesh/operations/mirror_operation.gd")
 const _DEBUG_SCRIPT_G       := preload("res://addons/go_build/core/go_build_debug.gd")
 const _EDGE_MERGE_SCRIPT_G  := \
 		preload("res://addons/go_build/mesh/operations/edge_merge_operation.gd")
@@ -32,6 +34,7 @@ const _UNDO_SPIN_SCRIPT_G   := preload("res://addons/go_build/core/go_build_undo
 var _delete_btn:    Button    = null
 var _weld_btn:      Button    = null
 var _clip_btn:      Button    = null
+var _mirror_btn:    Button    = null
 var _cull_check:    CheckBox  = null
 var _xray_check:    CheckBox  = null
 var _face_n_check:   CheckBox  = null
@@ -84,6 +87,14 @@ func _ready() -> void:
 	_clip_btn.pressed.connect(_on_clip_pressed)
 	general_grid.add_child(_clip_btn)
 	_register_op(_clip_btn, _cond_has_mesh)
+
+	_mirror_btn = _op_button("Mirror",
+		"Mirror the mesh across a line drawn in the viewport (Shift+M).\n"
+		+ "Makes a mirrored copy as a new node.  Shift+X switches to cutting the\n"
+		+ "mesh at the line and joining a reflection of one side to it instead.")
+	_mirror_btn.pressed.connect(_on_mirror_pressed)
+	general_grid.add_child(_mirror_btn)
+	_register_op(_mirror_btn, _cond_has_mesh)
 
 	# ── Debug logging toggle ─────────────────────────────────────────────
 	var dbg_toggle := CheckBox.new()
@@ -285,6 +296,11 @@ func trigger_delete() -> void:
 ## Equivalent to pressing the Clip button — arms the interactive clip tool.
 func trigger_clip() -> void:
 	_on_clip_pressed()
+
+
+## Equivalent to pressing the Mirror button — arms the interactive mirror tool.
+func trigger_mirror() -> void:
+	_on_mirror_pressed()
 
 
 ## Equivalent to pressing the Weld Mesh button.
@@ -605,17 +621,60 @@ func _commit_clip(
 		var back_mesh := GoBuildMesh.new()
 		back_mesh.restore_snapshot(snapshot)
 		ClipOperation.apply(back_mesh, -plane, cap, transform)
-		var back: GoBuildMeshInstance = node.copy_with_mesh(back_mesh)
-		var parent: Node = node.get_parent()
-		if node.owner == null:  # The scene root cannot have a sibling.
-			parent = node
-			back.transform = Transform3D.IDENTITY
-		ur.add_do_method(parent, "add_child", back, true)
-		ur.add_do_method(back, "set_owner", node if node.owner == null else node.owner)
-		# World-space Auto UV needs the node to be in the tree.
-		ur.add_do_method(back, "_do_operation", func() -> void: pass)
-		ur.add_do_reference(back)
-		ur.add_undo_method(parent, "remove_child", back)
+		_add_copy(ur, node, back_mesh, transform)
 	ur.commit_action()
 	node.selection.clear()
 	node.update_gizmos()
+
+
+## Arm the interactive mirror tool.  Each mirror is its own undo step.
+func _on_mirror_pressed() -> void:
+	if _plugin != null and _cond_has_mesh():
+		_plugin.call("begin_mirror_tool", _commit_mirror.bind(_target))
+
+
+## Mirror [param node] across [param world_plane].  Keeping both makes a mirrored copy
+## beside it; keeping one side makes the mesh itself symmetric.
+func _commit_mirror(
+		world_plane: Plane, keep: GoBuildClipController.Keep, _cap: bool,
+		node: GoBuildMeshInstance) -> void:
+	if not is_instance_valid(node) or _plugin == null:
+		return
+	var transform: Transform3D = node.global_transform
+	var ur: EditorUndoRedoManager = _plugin.get_undo_redo()
+	if keep == GoBuildClipController.Keep.BOTH:
+		var copy_mesh := GoBuildMesh.new()
+		copy_mesh.restore_snapshot(node.go_build_mesh.take_snapshot())
+		var copy_transform: Transform3D = MirrorOperation.make_copy(
+				copy_mesh, world_plane, transform)
+		ur.create_action("Mirror")
+		_add_copy(ur, node, copy_mesh, copy_transform)
+		ur.commit_action()
+		return
+	var plane: Plane = GoBuildClipController.local_plane(node, world_plane, keep)
+	if not MirrorOperation.can_apply(node.go_build_mesh, plane):
+		return
+	node.apply_operation("Mirror", func() -> void:
+		MirrorOperation.apply(node.go_build_mesh, plane, transform), ur)
+	node.selection.clear()
+	node.update_gizmos()
+
+
+## Add a node like [param node] that has [param copy_mesh] to the current undo action,
+## placed at [param global] beside it.
+func _add_copy(
+		ur: EditorUndoRedoManager, node: GoBuildMeshInstance,
+		copy_mesh: GoBuildMesh, global: Transform3D) -> void:
+	var copy: GoBuildMeshInstance = node.copy_with_mesh(copy_mesh)
+	var parent: Node = node.get_parent()
+	if node.owner == null:  # The scene root cannot have a sibling.
+		parent = node
+	copy.transform = global
+	if parent is Node3D and not copy.top_level:
+		copy.transform = parent.global_transform.affine_inverse() * global
+	ur.add_do_method(parent, "add_child", copy, true)
+	ur.add_do_method(copy, "set_owner", node if node.owner == null else node.owner)
+	# World-space Auto UV needs the node to be in the tree.
+	ur.add_do_method(copy, "_do_operation", func() -> void: pass)
+	ur.add_do_reference(copy)
+	ur.add_undo_method(parent, "remove_child", copy)

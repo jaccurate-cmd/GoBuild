@@ -27,6 +27,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   between the front, the back, and both as two meshes; `C` closes the cut with a face.
   Works on one mesh at a time. Ring-shaped openings, such as a cut through a pipe, stay
   open
+- **Mirror tool** — `Shift+M` (or Mirror in the General drawer), then drag a line as in
+  the clip tool to mirror the mesh across it. Makes a mirrored copy as a new node;
+  `Shift+X` switches to cutting the mesh at the line and joining a reflection of the
+  front or back to it, in one mesh. `MirrorOperation.apply(mesh, plane, transform)`
 - **Resize handles** — in Object mode the selected mesh has a handle on each side of its
   bounding box. Drag one to resize the mesh; the opposite side and the node stay put.
   Sides snap to the world grid; hold `Ctrl` to turn that off

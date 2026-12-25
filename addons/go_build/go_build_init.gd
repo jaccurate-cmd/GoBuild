@@ -54,6 +54,8 @@ const _CUT_OP         := preload("res://addons/go_build/mesh/operations/cut_oper
 const _RESIZE_OP      := preload(
 		"res://addons/go_build/mesh/operations/resize_operation.gd")
 const _CLIP_OP        := preload("res://addons/go_build/mesh/operations/clip_operation.gd")
+const _MIRROR_OP      := preload(
+		"res://addons/go_build/mesh/operations/mirror_operation.gd")
 const _RIP_OP         := preload("res://addons/go_build/mesh/operations/rip_operation.gd")
 const _SUBDIVIDE_OP   := preload("res://addons/go_build/mesh/operations/subdivide_operation.gd")
 const _WELD_OP        := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
@@ -133,6 +135,7 @@ const _SHAPE_DRAW_OVER := preload("res://addons/go_build/core/go_build_shape_dra
 const _CUT_CTRL       := preload("res://addons/go_build/core/go_build_cut_controller.gd")
 const _CUT_OVERLAY    := preload("res://addons/go_build/core/go_build_cut_overlay.gd")
 const _CLIP_CTRL      := preload("res://addons/go_build/core/go_build_clip_controller.gd")
+const _MIRROR_CTRL    := preload("res://addons/go_build/core/go_build_mirror_controller.gd")
 const _DROP_CONVERTER := preload("res://addons/go_build/core/go_build_material_drop_converter.gd")
 const _SIC            := preload("res://addons/go_build/core/selection_input_controller.gd")
 const _SHAPE_PLACEMENT := preload("res://addons/go_build/core/shape_placement.gd")

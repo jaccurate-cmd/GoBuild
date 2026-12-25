@@ -12,16 +12,18 @@ const _CUBE_SCRIPT          := preload(
 		"res://addons/go_build/mesh/generators/cube_generator.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _CLIP_CTRL_SCRIPT     := preload("res://addons/go_build/core/go_build_clip_controller.gd")
+const _MIRROR_CTRL_SCRIPT   := preload(
+		"res://addons/go_build/core/go_build_mirror_controller.gd")
 
 var _commits: Array = []
 
 
-func _armed() -> GoBuildClipController:
+func _armed(
+		controller := GoBuildClipController.new()) -> GoBuildClipController:
 	_commits.clear()
 	var node: GoBuildMeshInstance = auto_free(GoBuildMeshInstance.new())
 	add_child(node)
 	node.go_build_mesh = CubeGenerator.generate(2.0, 2.0, 2.0)
-	var controller := GoBuildClipController.new()
 	controller.snap_step_override = 0.25
 	controller.start(node, func(plane: Plane, keep: int, cap: bool) -> void:
 		_commits.append([plane, keep, cap]))
@@ -187,3 +189,28 @@ func test_copy_with_mesh_keeps_the_settings() -> void:
 	assert_bool(copy.is_in_group("walls")).is_true()
 	assert_object(copy.go_build_mesh).is_same(other)
 	assert_object(node.go_build_mesh).is_not_same(other)
+
+
+func test_mirror_previews_a_copy_then_each_joined_side() -> void:
+	var controller: GoBuildClipController = _armed(GoBuildMirrorController.new())
+	var node: GoBuildMeshInstance = controller._node
+	_draw(controller, Vector3(0.5, 1, 1), Vector3(0.5, 1, -1))
+	assert_float(_width(node)).is_equal_approx(3.0, 1e-3)
+	var widths: Array[float] = []
+	for i: int in 2:
+		_press(controller, KEY_X, true)
+		widths.append(_width(node))
+	assert_float(widths.min()).is_equal_approx(1.0, 1e-3)
+	assert_float(widths.max()).is_equal_approx(3.0, 1e-3)
+	assert_int(node.go_build_mesh.faces.size()).is_equal(6)
+	_press(controller, KEY_ENTER)
+	assert_int(_commits.size()).is_equal(1)
+	assert_int(_commits[0][1]).is_equal(GoBuildClipController.Keep.BACK)
+	assert_float(_width(node)).is_equal_approx(2.0, 1e-3)
+
+
+func test_mirror_copy_needs_no_contact_with_the_mesh() -> void:
+	var controller: GoBuildClipController = _armed(GoBuildMirrorController.new())
+	_draw(controller, Vector3(3, 1, 1), Vector3(3, 1, -1))
+	_press(controller, KEY_ENTER)
+	assert_int(_commits.size()).is_equal(1)

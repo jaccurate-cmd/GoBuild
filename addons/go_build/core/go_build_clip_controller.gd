@@ -13,6 +13,9 @@
 ##
 ## Owned by [GoBuildPlugin]; armed by the Clip button in [GoBuildGeneralDrawer] or
 ## Shift+X.  The plugin routes viewport input here ahead of everything else.
+##
+## [GoBuildMirrorController] is this tool with another result: it overrides
+## [method _change_preview] and [method hint_text].
 @tool
 class_name GoBuildClipController
 extends RefCounted
@@ -232,7 +235,7 @@ func _drag_to(point: Vector3, free: bool) -> void:
 	_refresh_preview()
 
 
-## Hand the clip to the owner and get ready for the next line.
+## Hand the result to the owner and get ready for the next line.
 func _commit() -> bool:
 	if not _has_line or not _cuts or _drag != Drag.NONE:
 		return false
@@ -309,8 +312,7 @@ func _part_at(camera: Camera3D, screen_pos: Vector2) -> Drag:
 # Preview
 # ---------------------------------------------------------------------------
 
-## Show the outcome on the node.  Keeping both parts looks the same as before the
-## clip, so that shows the whole mesh.
+## Show the outcome on the node.
 func _refresh_preview() -> void:
 	if not _has_line:
 		return
@@ -320,10 +322,17 @@ func _refresh_preview() -> void:
 			_node, clip_plane(_start, _end, _surface.normal), _keep)
 	var preview := GoBuildMesh.new()
 	preview.restore_snapshot(_snapshot)
-	_cuts = ClipOperation.can_apply(preview, plane)
-	if _keep != Keep.BOTH:
-		ClipOperation.apply(preview, plane, _cap, _node.global_transform)
+	_cuts = _change_preview(preview, plane)
 	_node.show_preview(preview)
+
+
+## Turn [param preview], a copy of the mesh, into the outcome.  [param plane] is in mesh
+## space, facing the part to keep.  Returns whether the line can be applied.
+func _change_preview(preview: GoBuildMesh, plane: Plane) -> bool:
+	# Keeping both parts looks the same as before the clip.
+	if _keep == Keep.BOTH:
+		return ClipOperation.can_apply(preview, plane)
+	return ClipOperation.apply(preview, plane, _cap, _node.global_transform)
 
 
 ## Screen-space data for [method CutOverlay.draw], or [code]{}[/code] when idle.
@@ -345,11 +354,13 @@ func overlay_data() -> Dictionary:
 
 
 func hint_text() -> String:
-	var settings: String = "Grid: %s m" % String.num(
-			GoBuildTransformHelpers.get_snap_step(snap_step_override), 3)
 	if not _has_line:
-		return "Clip — Drag a line across the mesh | %s ([ ]) | Ctrl: no snap | Esc: exit" \
-				% settings
-	return ("Clip — Keep: %s (Shift+X) | Cap: %s (C) | %s ([ ])"
+		return "Clip — Drag a line across the mesh | %s | Esc: exit" % _grid_hint()
+	return ("Clip — Keep: %s (Shift+X) | Cap: %s (C) | %s"
 			+ " | Enter: apply | Space: apply and continue | Esc: cancel") % [
-			["front", "back", "both"][_keep], "on" if _cap else "off", settings]
+			["front", "back", "both"][_keep], "on" if _cap else "off", _grid_hint()]
+
+
+func _grid_hint() -> String:
+	return "Grid: %s m ([ ]) | Ctrl: no snap" % String.num(
+			GoBuildTransformHelpers.get_snap_step(snap_step_override), 3)

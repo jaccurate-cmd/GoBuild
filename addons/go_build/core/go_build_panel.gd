@@ -315,6 +315,9 @@ func trigger_cut() -> void:
 func trigger_clip() -> void:
 	if _general_drawer != null: _general_drawer.trigger_clip()
 
+func trigger_mirror() -> void:
+	if _general_drawer != null: _general_drawer.trigger_mirror()
+
 func trigger_hard_edge() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_hard_edge()
 
