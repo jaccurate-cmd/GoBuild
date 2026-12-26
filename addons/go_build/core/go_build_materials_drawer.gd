@@ -262,8 +262,8 @@ func _on_slot_use_pressed(slot_index: int) -> void:
 		faces.assign(sel_faces)
 		_run_op(
 			"Assign Material Slot %d" % slot_index,
-			func(): MaterialAssignOperation.apply_to_selected_faces(
-					_target.go_build_mesh, faces, slot_index, mat),
+			func(mesh: GoBuildMesh): MaterialAssignOperation.apply_to_selected_faces(
+					mesh, faces, slot_index, mat),
 			false,
 		)
 	else:
@@ -273,8 +273,8 @@ func _on_slot_use_pressed(slot_index: int) -> void:
 			all_face_indices[i] = i
 		_run_op(
 			"Assign Material Slot %d (All Faces)" % slot_index,
-			func(): MaterialAssignOperation.apply(
-					_target.go_build_mesh, all_face_indices, slot_index, mat),
+			func(mesh: GoBuildMesh): MaterialAssignOperation.apply(
+					mesh, all_face_indices, slot_index, mat),
 			false,
 		)
 
@@ -298,7 +298,7 @@ func _on_consolidate_pressed() -> void:
 		return
 	_run_op(
 		"Consolidate Material Slots",
-		func(): ConsolidateSlotsOperation.apply(_target.go_build_mesh),
+		func(mesh: GoBuildMesh): ConsolidateSlotsOperation.apply(mesh),
 		false,
 	)
 

@@ -163,7 +163,7 @@ func _on_assign_smooth_group_pressed() -> void:
 	var group_id: int = int(_smooth_group_spin.value)
 	_run_op(
 		"Assign Smooth Group %d" % group_id,
-		func(): SmoothGroupOperation.apply(_target.go_build_mesh, faces, group_id),
+		func(mesh: GoBuildMesh): SmoothGroupOperation.apply(mesh, faces, group_id),
 		false,
 	)
 
@@ -185,7 +185,7 @@ func _on_flat_shading_pressed() -> void:
 		return
 	_run_op(
 		"Flat Shading",
-		func(): SmoothGroupOperation.apply(_target.go_build_mesh, faces, 0),
+		func(mesh: GoBuildMesh): SmoothGroupOperation.apply(mesh, faces, 0),
 		false,
 	)
 
@@ -207,7 +207,7 @@ func _on_smooth_shading_pressed() -> void:
 		return
 	_run_op(
 		"Smooth Shading",
-		func(): SmoothGroupOperation.apply(_target.go_build_mesh, faces, 1),
+		func(mesh: GoBuildMesh): SmoothGroupOperation.apply(mesh, faces, 1),
 		false,
 	)
 
@@ -218,6 +218,6 @@ func _on_auto_smooth_pressed() -> void:
 	var angle_deg: float = _auto_smooth_angle_spin.value
 	_run_op(
 		"Auto Smooth",
-		func(): AutoSmoothOperation.apply(_target.go_build_mesh, angle_deg),
+		func(mesh: GoBuildMesh): AutoSmoothOperation.apply(mesh, angle_deg),
 		false,
 	)

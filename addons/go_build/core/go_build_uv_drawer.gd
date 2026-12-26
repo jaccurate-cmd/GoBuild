@@ -235,6 +235,7 @@ func _on_uv_params_preview(params: Dictionary) -> void:
 		return
 	_target.go_build_mesh.restore_snapshot(_uv_preview_snapshot)
 	_uv_project_batch(
+		_target,
 		_uv_preview_mode,
 		_uv_preview_faces,
 		params.get("scale", 1.0),
@@ -263,16 +264,17 @@ func _on_uv_params_apply(params: Dictionary) -> void:
 	var seam_rot: float = float(params.get("seam_rotation", 0.0))
 	_uv_preview_snapshot = {}
 	_uv_preview_faces    = []
+	var node: GoBuildMeshInstance = _target
 	_run_op(
 		uv_action_name(mode),
-		func():
+		func(mesh: GoBuildMesh):
 			for fi: int in faces:
-				var face: GoBuildFace = _target.go_build_mesh.faces[fi]
+				var face: GoBuildFace = mesh.faces[fi]
 				face.uv_projection_mode = mode
 				face.uv_scale           = scale
 				face.uv_offset          = offset
 				face.uv_seam_rotation   = seam_rot
-			_uv_project_batch(mode, faces, scale, offset, seam_rot, xform),
+			_uv_project_batch(node, mode, faces, scale, offset, seam_rot, xform),
 		false,
 	)
 
@@ -292,6 +294,7 @@ func _on_uv_params_cancelled() -> void:
 
 ## Dispatch a UV projection batch without creating an undo entry.
 func _uv_project_batch(
+		node: GoBuildMeshInstance,
 		mode: GoBuildFace.UvMode,
 		faces: Array[int],
 		scale: float,
@@ -302,15 +305,15 @@ func _uv_project_batch(
 	match mode:
 		GoBuildFace.UvMode.PLANAR:
 			PlanarProjection.apply(
-				_target.go_build_mesh, faces, scale, offset, _target.auto_uv_frame)
+				node.go_build_mesh, faces, scale, offset, node.auto_uv_frame)
 		GoBuildFace.UvMode.BOX:
-			BoxProjection.apply(_target.go_build_mesh, faces, scale, xform, offset)
+			BoxProjection.apply(node.go_build_mesh, faces, scale, xform, offset)
 		GoBuildFace.UvMode.CYLINDRICAL:
 			CylindricalProjection.apply(
-				_target.go_build_mesh, faces, scale, xform, offset, seam_rot)
+				node.go_build_mesh, faces, scale, xform, offset, seam_rot)
 		GoBuildFace.UvMode.SPHERICAL:
 			SphericalProjection.apply(
-				_target.go_build_mesh, faces, scale, xform, offset, seam_rot)
+				node.go_build_mesh, faces, scale, xform, offset, seam_rot)
 
 
 ## Immediate UV projection in Object mode — applies to all faces with
@@ -332,16 +335,17 @@ func _uv_apply_immediate(
 	var scale: float = _target.auto_uv_scale
 	var offset: Vector2 = _target.auto_uv_offset
 	var seam_rot: float = _target.auto_uv_seam_rotation
+	var node: GoBuildMeshInstance = _target
 	_run_op(
 		action_name,
-		func():
+		func(mesh: GoBuildMesh):
 			for fi: int in all_faces:
-				var face: GoBuildFace = _target.go_build_mesh.faces[fi]
+				var face: GoBuildFace = mesh.faces[fi]
 				face.uv_projection_mode = mode
 				face.uv_scale = scale
 				face.uv_offset = offset
 				face.uv_seam_rotation = seam_rot
-			_uv_project_batch(mode, all_faces, scale, offset, seam_rot, xform),
+			_uv_project_batch(node, mode, all_faces, scale, offset, seam_rot, xform),
 		false,
 	)
 

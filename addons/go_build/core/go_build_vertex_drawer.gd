@@ -138,7 +138,7 @@ func _on_merge_pressed() -> void:
 	var to_merge: Array[int] = []
 	to_merge.assign(sel_verts)
 	_run_op("Merge Vertices",
-			func(): WeldOperation.apply_merge(_target.go_build_mesh, to_merge))
+			func(mesh: GoBuildMesh): WeldOperation.apply_merge(mesh, to_merge))
 
 
 func _on_weld_pressed() -> void:
@@ -147,7 +147,7 @@ func _on_weld_pressed() -> void:
 	if _target.selection.get_mode() != SelectionManager.Mode.VERTEX:
 		return
 	_run_op("Weld Vertices",
-			func(): WeldOperation.apply_weld_by_threshold(_target.go_build_mesh))
+			func(mesh: GoBuildMesh): WeldOperation.apply_weld_by_threshold(mesh))
 
 
 func _on_rip_pressed() -> void:
@@ -248,4 +248,4 @@ func _on_dissolve_pressed() -> void:
 	var to_dissolve: Array[int] = []
 	to_dissolve.assign(sel_verts)
 	_run_op("Dissolve Vertices",
-			func(): DissolveOperation.dissolve_vertices(_target.go_build_mesh, to_dissolve))
+			func(mesh: GoBuildMesh): DissolveOperation.dissolve_vertices(mesh, to_dissolve))

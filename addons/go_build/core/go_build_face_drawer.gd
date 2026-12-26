@@ -226,7 +226,7 @@ func _on_subdivide_pressed() -> void:
 	var faces_to_subdivide: Array[int] = []
 	faces_to_subdivide.assign(sel_faces)
 	_run_op("Subdivide Face",
-			func(): SubdivideOperation.apply(_target.go_build_mesh, faces_to_subdivide))
+			func(mesh: GoBuildMesh): SubdivideOperation.apply(mesh, faces_to_subdivide))
 
 
 func _on_flip_normals_pressed() -> void:
@@ -240,7 +240,7 @@ func _on_flip_normals_pressed() -> void:
 	var faces_to_flip: Array[int] = []
 	faces_to_flip.assign(sel_faces)
 	_run_op("Flip Normals",
-			func(): FlipNormalsOperation.apply(_target.go_build_mesh, faces_to_flip),
+			func(mesh: GoBuildMesh): FlipNormalsOperation.apply(mesh, faces_to_flip),
 			false)
 
 
@@ -255,7 +255,7 @@ func _on_dissolve_pressed() -> void:
 	var faces_to_dissolve: Array[int] = []
 	faces_to_dissolve.assign(sel_faces)
 	_run_op("Dissolve Faces",
-			func(): MergeFacesOperation.apply(_target.go_build_mesh, faces_to_dissolve))
+			func(mesh: GoBuildMesh): MergeFacesOperation.apply(mesh, faces_to_dissolve))
 
 
 func _on_triangulate_pressed() -> void:
@@ -269,4 +269,4 @@ func _on_triangulate_pressed() -> void:
 	var faces_to_triangulate: Array[int] = []
 	faces_to_triangulate.assign(sel_faces)
 	_run_op("Triangulate Faces",
-			func(): TriangulateOperation.apply(_target.go_build_mesh, faces_to_triangulate))
+			func(mesh: GoBuildMesh): TriangulateOperation.apply(mesh, faces_to_triangulate))

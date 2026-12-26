@@ -184,3 +184,26 @@ func test_select_vertices_fn_sets_vertex_mode_and_indices() -> void:
 	fn.call()
 	assert_int(node.selection.get_mode()).is_equal(SelectionManager.Mode.VERTEX)
 	assert_array(node.selection.get_selected_vertices()).is_equal([0, 5])
+
+
+# ---------------------------------------------------------------------------
+# Redo
+# ---------------------------------------------------------------------------
+
+## An edit runs again when it is redone, and another node can be the target by then.
+func test_edits_do_not_look_up_the_target_again() -> void:
+	var paths: Array[String] = [
+			"res://addons/go_build/vertex_paint/go_build_vertex_painter.gd"]
+	for file: String in DirAccess.get_files_at("res://addons/go_build/core"):
+		if file.ends_with("_drawer.gd"):
+			paths.append("res://addons/go_build/core/" + file)
+	# A call with everything between its parentheses.
+	var calls := RegEx.create_from_string(
+			"(?:_run_op|\\.apply_operation)(\\((?:[^()]|(?1))*\\))")
+	var found: int = 0
+	for path: String in paths:
+		for call: RegExMatch in calls.search_all(FileAccess.get_file_as_string(path)):
+			found += 1
+			assert_bool(call.get_string(1).contains("_target")) \
+					.override_failure_message(path + ": " + call.get_string()).is_false()
+	assert_int(found).is_greater(25)

@@ -329,7 +329,7 @@ func _on_bridge_pressed() -> void:
 	var edges_to_bridge: Array[int] = []
 	edges_to_bridge.assign(sel_edges)
 	_run_op("Bridge Edge Loops",
-			func(): BridgeOperation.apply(_target.go_build_mesh, edges_to_bridge))
+			func(mesh: GoBuildMesh): BridgeOperation.apply(mesh, edges_to_bridge))
 
 
 func _on_loop_cut_pressed() -> void:
@@ -404,9 +404,9 @@ func _on_cut_pressed() -> void:
 	) -> void:
 		if node == null or not is_instance_valid(node) or node != _target:
 			return
-		var op := func() -> void:
+		var op := func(mesh: GoBuildMesh) -> void:
 			CutOperation.apply(
-					node.go_build_mesh, face_index, edge_a, t_a, edge_b, t_b)
+					mesh, face_index, edge_a, t_a, edge_b, t_b)
 		_run_op("Cut Face", op, false)
 	_plugin.call("begin_cut_tool", commit)
 
@@ -423,7 +423,7 @@ func _on_hard_edge_pressed() -> void:
 	edges.assign(sel_edges)
 	_run_op(
 		"Hard Edge",
-		func(): HardEdgeOperation.apply(_target.go_build_mesh, edges, true),
+		func(mesh: GoBuildMesh): HardEdgeOperation.apply(mesh, edges, true),
 		false,
 	)
 
@@ -440,7 +440,7 @@ func _on_soft_edge_pressed() -> void:
 	edges.assign(sel_edges)
 	_run_op(
 		"Soft Edge",
-		func(): HardEdgeOperation.apply(_target.go_build_mesh, edges, false),
+		func(mesh: GoBuildMesh): HardEdgeOperation.apply(mesh, edges, false),
 		false,
 	)
 
@@ -545,7 +545,7 @@ func _on_dissolve_pressed() -> void:
 	var edges: Array[int] = []
 	edges.assign(sel_edges)
 	_run_op("Dissolve Edges",
-			func(): DissolveOperation.dissolve_edges(_target.go_build_mesh, edges),
+			func(mesh: GoBuildMesh): DissolveOperation.dissolve_edges(mesh, edges),
 			false)
 
 
@@ -560,7 +560,7 @@ func _on_merge_pressed() -> void:
 	var edges: Array[int] = []
 	edges.assign(sel_edges)
 	_run_op("Merge Edges",
-			func(): EdgeMergeOperation.merge_edges(_target.go_build_mesh, edges))
+			func(mesh: GoBuildMesh): EdgeMergeOperation.merge_edges(mesh, edges))
 
 
 func _on_merge_line_pressed() -> void:
@@ -574,4 +574,4 @@ func _on_merge_line_pressed() -> void:
 	var edges: Array[int] = []
 	edges.assign(sel_edges)
 	_run_op("Merge Collinear Edges",
-			func(): EdgeMergeOperation.merge_collinear(_target.go_build_mesh, edges))
+			func(mesh: GoBuildMesh): EdgeMergeOperation.merge_collinear(mesh, edges))

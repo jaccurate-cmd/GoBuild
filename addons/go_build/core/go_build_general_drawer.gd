@@ -327,7 +327,6 @@ func _on_delete_pressed() -> void:
 	if _target == null or _plugin == null:
 		return
 	var mode: SelectionManager.Mode = _target.selection.get_mode()
-	var ur: EditorUndoRedoManager = _plugin.get_undo_redo()
 
 	match mode:
 		SelectionManager.Mode.FACE:
@@ -336,10 +335,9 @@ func _on_delete_pressed() -> void:
 				return
 			var to_delete: Array[int] = []
 			to_delete.assign(sel)
-			_target.apply_operation(
+			_run_op(
 				"Delete Face",
-				func(): DeleteOperation.apply_faces(_target.go_build_mesh, to_delete),
-				ur,
+				func(mesh: GoBuildMesh): DeleteOperation.apply_faces(mesh, to_delete),
 			)
 
 		SelectionManager.Mode.EDGE:
@@ -348,10 +346,9 @@ func _on_delete_pressed() -> void:
 				return
 			var to_delete: Array[int] = []
 			to_delete.assign(sel)
-			_target.apply_operation(
+			_run_op(
 				"Delete Edge",
-				func(): DeleteOperation.apply_edges(_target.go_build_mesh, to_delete),
-				ur,
+				func(mesh: GoBuildMesh): DeleteOperation.apply_edges(mesh, to_delete),
 			)
 
 		SelectionManager.Mode.VERTEX:
@@ -360,18 +357,13 @@ func _on_delete_pressed() -> void:
 				return
 			var to_delete: Array[int] = []
 			to_delete.assign(sel)
-			_target.apply_operation(
+			_run_op(
 				"Delete Vertex",
-				func(): DeleteOperation.apply_vertices(_target.go_build_mesh, to_delete),
-				ur,
+				func(mesh: GoBuildMesh): DeleteOperation.apply_vertices(mesh, to_delete),
 			)
 
 		_:
 			return  # Object mode — nothing to delete here.
-
-	# Clear selection after delete: indices are no longer valid after compaction.
-	_target.selection.clear()
-	_target.update_gizmos()
 
 
 func _on_cull_check_toggled(enabled: bool) -> void:
@@ -408,7 +400,7 @@ func _on_auto_uv_mode_selected(index: int) -> void:
 	if new_mode != GoBuildFace.UvMode.NONE and _plugin != null:
 		# Push a no-op action so _do_operation calls _apply_auto_uv() and
 		# re-projects all unoverridden faces with the new mode.
-		_run_op("Set Auto UV Mode", func(): pass, false)
+		_run_op("Set Auto UV Mode", func(_mesh: GoBuildMesh): pass, false)
 
 
 ## Show or hide the Auto UV parameter spinboxes based on the current mode.
@@ -573,9 +565,8 @@ func cancel_auto_uv_params() -> void:
 func _on_weld_pressed() -> void:
 	if _target == null or _plugin == null or _target.go_build_mesh == null:
 		return
-	var node: GoBuildMeshInstance = _target
-	var op := func() -> void:
-		var report: Dictionary = EdgeMergeOperation.weld_topology(node.go_build_mesh)
+	var op := func(mesh: GoBuildMesh) -> void:
+		var report: Dictionary = EdgeMergeOperation.weld_topology(mesh)
 		GoBuildDebug.log("[WeldMesh] merged=%d verts, removed=%d faces, manifold=%s" \
 			% [report["vertices_merged"], report["faces_removed"], str(report["is_manifold"])])
 	_run_op("Weld Mesh", op)

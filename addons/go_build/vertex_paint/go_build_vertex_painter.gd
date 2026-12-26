@@ -644,7 +644,8 @@ func _cond_has_mesh() -> bool:
 func _on_fill_selected_pressed() -> void:
 	if _target == null or _plugin == null or _target.go_build_mesh == null:
 		return
-	var mode: int = _target.selection.get_mode()
+	var node: GoBuildMeshInstance = _target  # Still the same one when this is redone.
+	var mode: int = node.selection.get_mode()
 	var color: Color = get_paint_color()
 	var blend: int = get_blend_mode()
 	var mask: int = get_channel_mask()
@@ -656,10 +657,10 @@ func _on_fill_selected_pressed() -> void:
 			return
 		var faces: Array[int] = []
 		faces.assign(sel)
-		_target.apply_operation(
+		node.apply_operation(
 			"Fill Vertex Color",
 			func(): _VC_OP_SCRIPT_VP.fill_faces(
-				_target.go_build_mesh, faces, color, blend, mask, target),
+				node.go_build_mesh, faces, color, blend, mask, target),
 			_plugin.get_undo_redo(),
 		)
 	elif mode == SelectionManager.Mode.VERTEX:
@@ -668,17 +669,17 @@ func _on_fill_selected_pressed() -> void:
 			return
 		var verts: Array[int] = []
 		verts.assign(sel)
-		_target.apply_operation(
+		node.apply_operation(
 			"Paint Vertex Color",
 			func(): _VC_OP_SCRIPT_VP.set_vertices(
-				_target.go_build_mesh, verts, color, blend, mask, target),
+				node.go_build_mesh, verts, color, blend, mask, target),
 			_plugin.get_undo_redo(),
 		)
 	elif mode == SelectionManager.Mode.OBJECT:
-		_target.apply_operation(
+		node.apply_operation(
 			"Fill All Vertex Colors",
 			func(): _VC_OP_SCRIPT_VP.fill_all(
-				_target.go_build_mesh, color, blend, mask, target),
+				node.go_build_mesh, color, blend, mask, target),
 			_plugin.get_undo_redo(),
 	)
 	_target.update_gizmos()
@@ -876,14 +877,15 @@ func _apply_isolate_overrides() -> void:
 func _on_fill_all_pressed() -> void:
 	if _target == null or _plugin == null or _target.go_build_mesh == null:
 		return
+	var node: GoBuildMeshInstance = _target  # Still the same one when this is redone.
 	var color: Color = get_paint_color()
 	var blend: int = get_blend_mode()
 	var mask: int = get_channel_mask()
 	var target: int = get_target_channel()
-	_target.apply_operation(
+	node.apply_operation(
 		"Fill All Vertex Colors",
 		func(): _VC_OP_SCRIPT_VP.fill_all(
-			_target.go_build_mesh, color, blend, mask, target),
+			node.go_build_mesh, color, blend, mask, target),
 		_plugin.get_undo_redo(),
 	)
 	_target.update_gizmos()

@@ -187,6 +187,8 @@ func _cond_face_any_or_object() -> bool:
 ## Panel-level stats and button refresh are driven by the
 ## [signal GoBuildMeshInstance.mesh_changed] signal emitted by
 ## [method GoBuildMeshInstance.bake] — no explicit call needed here.
+## [param op_callable] is called with the mesh to change.  It must not use [member _target],
+## because another node can be selected by the time it is redone.
 ## Set [param clear_selection] to [code]false[/code] for operations that should
 ## preserve the selection (e.g. Flip Normals, material assignment).
 func _run_op(
@@ -196,7 +198,9 @@ func _run_op(
 ) -> void:
 	if _target == null or _plugin == null:
 		return
-	_target.apply_operation(action_name, op_callable, _plugin.get_undo_redo())
+	var node: GoBuildMeshInstance = _target
+	node.apply_operation(action_name,
+			func() -> void: op_callable.call(node.go_build_mesh), _plugin.get_undo_redo())
 	if clear_selection:
 		_target.selection.clear()
 	_target.update_gizmos()

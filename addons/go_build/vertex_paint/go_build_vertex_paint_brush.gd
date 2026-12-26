@@ -144,7 +144,7 @@ func end_stroke(node: GoBuildMeshInstance, ur: EditorUndoRedoManager) -> void:
 		_painter.sync_isolate_vertex_colors()
 	node.bake()
 	ur.create_action("Paint Vertex Color")
-	ur.add_do_method(node, "bake")
+	ur.add_do_method(node, "restore_and_bake", node.go_build_mesh.take_snapshot())
 	ur.add_undo_method(node, "restore_and_bake", snapshot)
 	ur.commit_action()
 

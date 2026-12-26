@@ -131,6 +131,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   change a mesh directly
 - Duplicating a node could change the textures of the original, if its Auto UV settings
   were not the default ones and the scene had not been saved yet
+- **Redo changed the wrong mesh** if another one had been selected since the undo. It now
+  always acts on the mesh that was edited
+- Redoing a vertex paint stroke did nothing
 - **Isolate view** no longer leaves the isolated channel behind as the vertex colours of a
   mesh that had none
 - **Collision was missing from exported GLB files** — two separate faults in the same
