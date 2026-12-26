@@ -144,6 +144,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "Shift + Drag (Edge)", desc = "Extrude edge"},
 			{key = "Shift + Scale (Face)", desc = "Inset face"},
 			{key = "D / Shift + D (Face)", desc = "Detach / duplicate faces"},
+			{key = "Alt + X (Face)", desc = "Extrude faces along a Path3D"},
 			{key = "G (Face)", desc = "Thicken a sheet of faces"},
 			{key = "H / Shift + H (Face)", desc = "Hide selected / other faces"},
 			{key = "Alt + H (Face)", desc = "Unhide all faces"},

@@ -39,12 +39,9 @@ static func apply(
 
 	var added: Array[int] = []
 	added.assign(range(first, mesh.faces.size()))
-	TextureAxes.align_to_grid(mesh, added, transform)
-	for fi: int in added:
-		# Leave the new faces to the node's Auto UV, if it has one.
-		mesh.faces[fi].uv_projection_mode = GoBuildFace.UvMode.NONE
-		if fi >= first + backs.size():
-			mesh.faces[fi].smooth_group = 0   # Do not round off the rim.
+	TextureAxes.align_new_faces(mesh, added, transform)
+	for fi: int in range(first + backs.size(), mesh.faces.size()):
+		mesh.faces[fi].smooth_group = 0   # Do not round off the rim.
 
 
 ## Those of [param face_indices] that belong to a sheet: a group of joined faces with

@@ -83,6 +83,15 @@ static func align_to_grid(
 	apply(mesh, face_indices)
 
 
+## Texture the faces an operation has made with [method align_to_grid], but leave them to
+## the node's Auto UV if it has one.
+static func align_new_faces(
+		mesh: GoBuildMesh, face_indices: Array[int], transform: Transform3D) -> void:
+	align_to_grid(mesh, face_indices, transform)
+	for face: GoBuildFace in _faces(mesh, face_indices):
+		face.uv_projection_mode = GoBuildFace.UvMode.NONE
+
+
 ## Lay the texture flat on each face, so it is not stretched on slopes.
 static func align_to_face(
 		mesh: GoBuildMesh, face_indices: Array[int],

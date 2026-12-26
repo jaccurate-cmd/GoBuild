@@ -36,12 +36,17 @@ const _DETACH_SCRIPT_F := \
 const _THICKEN_SCRIPT_F := \
 		preload("res://addons/go_build/mesh/operations/thicken_operation.gd")
 
+const _PATH_EXTRUDE_SCRIPT_F := \
+		preload("res://addons/go_build/mesh/operations/path_extrude_operation.gd")
+const _TOOLS_SCRIPT_F := preload("res://addons/go_build/core/go_build_object_tools.gd")
+
 const _EXTRUDE_DEFAULT_DISTANCE: float = 0.5
 const _INSET_DEFAULT_AMOUNT: float = 0.1
 const _THICKEN_DEFAULT: float = 0.1
 
 # Buttons — exposed for tests.
 var _extrude_btn:   Button = null
+var _along_path_btn: Button = null
 var _inset_btn:     Button = null
 var _subdivide_btn: Button = null
 var _flip_btn:      Button = null
@@ -68,6 +73,14 @@ func _ready() -> void:
 	_extrude_btn.pressed.connect(_on_extrude_pressed)
 	grid.add_child(_extrude_btn)
 	_register_op(_extrude_btn, _cond_face_any)
+
+	_along_path_btn = _op_button("Along Path\u2026",
+		"Extrude selected face(s) along a Path3D node of the scene (Alt+X).\n"
+		+ "The path begins at the faces, wherever it is.  Loose faces are turned to face\n"
+		+ "along it, and can also follow a closed path.")
+	_along_path_btn.pressed.connect(_on_along_path_pressed)
+	grid.add_child(_along_path_btn)
+	_register_op(_along_path_btn, _cond_face_any)
 
 	_inset_btn = _op_button("Inset",
 		"Inset selected face(s) toward their centroid (0 = none, 1 = collapse).\n"
@@ -152,6 +165,11 @@ func _ready() -> void:
 ## Equivalent to pressing the Extrude button.
 func trigger_extrude() -> void:
 	_on_extrude_pressed()
+
+
+## Equivalent to pressing the Along Path button.
+func trigger_extrude_along_path() -> void:
+	_on_along_path_pressed()
 
 
 ## Equivalent to pressing the Inset button.
@@ -250,6 +268,55 @@ func _on_extrude_pressed() -> void:
 	preview.apply_fn    = func(p: float) -> void: \
 			ExtrudeOperation.apply(_target.go_build_mesh, faces_to_extrude, p)
 	_plugin.call("begin_param_preview", preview)
+
+
+## Let the user choose one of the paths in the scene, or add one.
+func _on_along_path_pressed() -> void:
+	if not _cond_face_any() or _plugin == null:
+		return
+	var root: Node = EditorInterface.get_edited_scene_root()
+	var paths: Array[Node] = root.find_children("*", "Path3D")
+	var popup := PopupMenu.new()
+	popup.add_separator("Extrude Along")
+	for path: Node in paths:
+		popup.add_item(str(root.get_path_to(path)))
+	popup.add_separator()
+	popup.add_item("New Path from Here")
+	add_child(popup)
+	popup.popup_hide.connect(popup.queue_free)
+	popup.index_pressed.connect(func(index: int) -> void:
+			if index <= paths.size():
+				_extrude_along(paths[index - 1])
+			else:
+				_add_path())
+	popup.popup(Rect2i(DisplayServer.mouse_get_position(), Vector2i.ZERO))
+
+
+func _extrude_along(path: Path3D) -> void:
+	var points := PackedVector3Array()
+	if path.curve != null:
+		points = path.global_transform * path.curve.tessellate()
+	var faces: Array[int] = _target.selection.get_selected_faces()
+	var transform: Transform3D = _target.global_transform
+	var problem: String = PathExtrudeOperation.find_problem(
+			_target.go_build_mesh, faces, points, transform)
+	if problem != "":
+		push_warning("GoBuild: " + problem)
+		return
+	_run_op("Extrude Along Path",
+			func(mesh: GoBuildMesh): PathExtrudeOperation.apply(mesh, faces, points, transform),
+			PathExtrudeOperation.is_closed(points))
+
+
+## Add a path that leads straight out of the selected faces, and select it for editing.
+func _add_path() -> void:
+	var mesh: GoBuildMesh = _target.go_build_mesh
+	var faces: Array[int] = _target.selection.get_selected_faces()
+	var from: Vector3 = PathExtrudeOperation.start_point(mesh, faces, _target.global_transform)
+	var path: Path3D = GoBuildObjectTools.add_path(_target, from,
+			from + PathExtrudeOperation.facing(mesh, faces, _target.global_transform),
+			_plugin.get_undo_redo())
+	EditorInterface.edit_node(path)
 
 
 ## The direction on screen that leads away from the front of [param face_indices], or

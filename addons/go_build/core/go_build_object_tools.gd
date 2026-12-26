@@ -356,3 +356,26 @@ static func meshes_in_scene(root: Node) -> Array[GoBuildMeshInstance]:
 				or root.is_editable_instance(node.owner)):
 			result.append(node)
 	return result
+
+
+## Add a straight [Path3D] next to [param node], from [param from] to [param to] in world
+## space, for the user to shape.
+static func add_path(
+		node: GoBuildMeshInstance, from: Vector3, to: Vector3, ur: Object) -> Path3D:
+	var path := Path3D.new()
+	path.name = "Path"
+	path.curve = Curve3D.new()
+	path.curve.add_point(Vector3.ZERO)
+	path.curve.add_point(to - from)
+	# The scene root cannot have a sibling.
+	var parent: Node = node if node.owner == null else node.get_parent()
+	path.transform = Transform3D(Basis.IDENTITY, from)
+	if parent is Node3D:
+		path.transform = parent.global_transform.affine_inverse() * path.transform
+	ur.create_action("Add Path")
+	ur.add_do_method(parent, "add_child", path, true)
+	ur.add_do_method(path, "set_owner", node if node.owner == null else node.owner)
+	ur.add_do_reference(path)
+	ur.add_undo_method(parent, "remove_child", path)
+	ur.commit_action()
+	return path

@@ -751,6 +751,7 @@ func _handle_face_in_global(key: InputEventKey) -> bool:
 		KEY_D:                  _panel.trigger_detach()
 		KEY_MASK_SHIFT | KEY_D: _panel.trigger_duplicate()
 		KEY_G:                  _panel.trigger_thicken()
+		KEY_MASK_ALT | KEY_X:   _panel.trigger_extrude_along_path()
 		KEY_H:                  _panel.trigger_hide()
 		KEY_MASK_SHIFT | KEY_H: _panel.trigger_hide_others()
 		KEY_MASK_ALT | KEY_H:   _panel.trigger_unhide()

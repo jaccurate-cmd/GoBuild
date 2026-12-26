@@ -169,10 +169,7 @@ static func _add_caps(
 		caps.append(mesh.faces.size())
 		mesh.faces.append(face)
 
-	TextureAxes.align_to_grid(mesh, caps, transform)
-	for fi: int in caps:
-		# Leave the caps to the node's Auto UV, if it has one.
-		mesh.faces[fi].uv_projection_mode = GoBuildFace.UvMode.NONE
+	TextureAxes.align_new_faces(mesh, caps, transform)
 
 
 ## The edges where kept faces meet removed ones, in the direction a cap walks them:

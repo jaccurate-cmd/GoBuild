@@ -85,6 +85,8 @@ const _TRIANGULATE_OP := preload("res://addons/go_build/mesh/operations/triangul
 const _DETACH_FACES   := preload(
 		"res://addons/go_build/mesh/operations/detach_faces_operation.gd")
 const _THICKEN_OP     := preload("res://addons/go_build/mesh/operations/thicken_operation.gd")
+const _PATH_EXTRUDE   := preload(
+		"res://addons/go_build/mesh/operations/path_extrude_operation.gd")
 
 # ── Layer 2: UV (depends on GoBuildMesh) ─────────────────────────────────
 

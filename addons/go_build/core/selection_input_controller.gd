@@ -65,7 +65,7 @@ const _PRECISION_MULTIPLIER: float = 0.1
 ## be deferred until the popup has fully closed and the viewport has reclaimed
 ## input focus, otherwise MOUSE_MODE_CAPTURED is set while the popup still
 ## owns focus and motion events never reach _forward_3d_gui_input.
-const _DEFERRED_OPS: Array[int] = [20, 21, 23, 30, 31, 62]
+const _DEFERRED_OPS: Array[int] = [20, 21, 23, 30, 31, 62, 67]
 
 # ---------------------------------------------------------------------------
 # External references (set by setup())
@@ -1833,6 +1833,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 			if not sel.get_selected_faces().is_empty():
 				popup.add_separator()
 				popup.add_item("Extrude", 30)
+				popup.add_item("Extrude Along Path  (Alt+X)", 67)
 				popup.add_item("Inset", 31)
 				popup.add_item("Subdivide", 33)
 				popup.add_item("Triangulate", 39)
@@ -2087,6 +2088,7 @@ func _deferred_context_op(id: int) -> void:
 		30:  _panel.trigger_extrude()
 		31:  _panel.trigger_inset()
 		62:  _panel.trigger_thicken()
+		67:  _panel.trigger_extrude_along_path()
 
 
 # ---------------------------------------------------------------------------

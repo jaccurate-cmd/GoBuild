@@ -386,6 +386,9 @@ func get_picked_material() -> Material:
 	return _material_tools_drawer.picked if _material_tools_drawer != null else null
 
 
+func trigger_extrude_along_path() -> void:
+	if _face_drawer != null: _face_drawer.trigger_extrude_along_path()
+
 func trigger_detach() -> void:
 	if _face_drawer != null: _face_drawer.trigger_detach()
 
