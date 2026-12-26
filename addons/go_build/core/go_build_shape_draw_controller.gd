@@ -10,13 +10,16 @@
 ## During POLYGON state, each left-click adds a vertex; clicking near the first
 ## vertex or pressing Enter closes the polygon and advances to HEIGHT.
 ##
+## For walls it is IDLE → POSITION → PLAN → commit.  Clicks add points to a
+## [GoBuildWallPlan], with the finished walls shown all the while; Enter commits.
+##
 ## Owned by [GoBuildPlugin]; activated when the user clicks a shape button or
 ## uses the "Add Shape" context menu.
 @tool
 class_name GoBuildShapeDrawController
 extends RefCounted
 
-enum DrawState { IDLE, POSITION, BASE, HEIGHT, POLYGON }
+enum DrawState { IDLE, POSITION, BASE, HEIGHT, POLYGON, PLAN }
 
 enum ParentMode { CHILD, SIBLING, ROOT }
 
@@ -36,6 +39,10 @@ const _OVERLAY_SCRIPT := \
 const _TRANSFORM_HELPERS_SCRIPT := \
 		preload("res://addons/go_build/core/go_build_transform_helpers.gd")
 
+const _PLAN_SCRIPT := \
+		preload("res://addons/go_build/core/go_build_wall_plan.gd")
+
+const _POINT_PICK_PIXELS: float = 12.0
 const _RAY_LENGTH: float = 4000.0
 const _MIN_DIM: float = 0.01
 const _CROSSHAIR_SIZE: float = 0.15
@@ -82,6 +89,7 @@ var _drag_dir_z: float = 1.0
 
 var _polygon_points: Array[Vector3] = []
 var _polygon_close_threshold: float = 0.3
+var _plan := GoBuildWallPlan.new()
 
 var _snap_step: float = -1.0
 var _last_camera: Camera3D = null
@@ -234,6 +242,7 @@ func cancel() -> void:
 	_drag_dir_x = 1.0
 	_drag_dir_z = 1.0
 	_polygon_points.clear()
+	_plan = GoBuildWallPlan.new()
 	_anchor_world = Vector3.ZERO
 	_hit_normal = Vector3.UP
 	_hit_parent = null
@@ -250,6 +259,10 @@ func cancel() -> void:
 func handle_input(camera: Camera3D, event: InputEvent) -> int:
 	if _state == DrawState.IDLE:
 		return 0
+	if event is InputEventKey:
+		return 1 if handle_key(event as InputEventKey) else 0
+	if _MAPPING_SCRIPT.needs_plan_step(_shape_name) and _moves_camera(event):
+		return 0
 	_last_camera = camera
 	if event is InputEventMouseMotion:
 		_handle_mouse_motion(camera, event as InputEventMouseMotion)
@@ -259,16 +272,49 @@ func handle_input(camera: Camera3D, event: InputEvent) -> int:
 		if result:
 			return 1
 		return 0
-	if event is InputEventKey:
-		var key := event as InputEventKey
-		if key.keycode == KEY_ESCAPE and key.pressed and not key.echo:
-			cancel()
-			return 1
-		if key.keycode == KEY_ENTER and key.pressed and not key.echo:
-			if _state == DrawState.POLYGON and _polygon_points.size() >= 3:
-				_close_polygon_and_advance()
-				return 1
 	return 0
+
+
+## Whether it was one of the keys of the current step.
+func handle_key(key: InputEventKey) -> bool:
+	if _state == DrawState.IDLE or not key.pressed or key.echo:
+		return false
+	var pressed: Key = key.get_keycode_with_modifiers()
+	if pressed == KEY_ESCAPE:
+		cancel()
+		return true
+	var is_enter: bool = pressed == KEY_ENTER or pressed == KEY_KP_ENTER
+	if _state == DrawState.POLYGON and is_enter and _polygon_points.size() >= 3:
+		_close_polygon_and_advance()
+		return true
+	return _state == DrawState.PLAN and _handle_plan_key(pressed, is_enter)
+
+
+func _handle_plan_key(pressed: Key, is_enter: bool) -> bool:
+	if is_enter:
+		if _plan.has_walls():
+			_commit_shape()
+		return true
+	match pressed:
+		KEY_SPACE:
+			_plan.end_line()
+		KEY_BACKSPACE, KEY_DELETE, KEY_MASK_CTRL | KEY_Z, KEY_MASK_META | KEY_Z:
+			_plan.remove_point()
+		_:
+			return false
+	if _plan.lines.is_empty():
+		_state = DrawState.POSITION
+		_hide_ghost()
+	_ghost_dirty = true
+	return true
+
+
+## A floor plan can be larger than the view, so looking around has to work meanwhile.
+static func _moves_camera(event: InputEvent) -> bool:
+	const BUTTONS: int = MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE
+	if event is InputEventMouseButton:
+		return (event as InputEventMouseButton).button_index != MOUSE_BUTTON_LEFT
+	return event is InputEventMouse and (event as InputEventMouse).button_mask & BUTTONS != 0
 
 
 func build_state_label(shift_held: bool, ctrl_held: bool) -> String:
@@ -311,7 +357,7 @@ func _handle_mouse_motion(camera: Camera3D, event: InputEventMouseMotion) -> voi
 			_update_height(camera, screen_pos, Input.is_key_pressed(KEY_SHIFT),
 					Input.is_key_pressed(KEY_CTRL))
 			_ghost_dirty = true
-		DrawState.POLYGON:
+		DrawState.POLYGON, DrawState.PLAN:
 			_ghost_dirty = true
 
 
@@ -321,6 +367,10 @@ func _handle_mouse_button(camera: Camera3D, event: InputEventMouseButton) -> boo
 		return true
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return false
+	if _MAPPING_SCRIPT.needs_plan_step(_shape_name):
+		if event.pressed:
+			_add_plan_point(camera, event.position)
+		return true
 	match _state:
 		DrawState.POSITION:
 			if event.pressed:
@@ -371,6 +421,50 @@ func _handle_mouse_button(camera: Camera3D, event: InputEventMouseButton) -> boo
 				_commit_shape()
 				return true
 	return false
+
+
+func _add_plan_point(camera: Camera3D, screen_pos: Vector2) -> void:
+	var point: Vector3 = _plan_point(camera, screen_pos)
+	if _state == DrawState.POSITION:
+		_update_placement(camera, screen_pos)
+		_surface_basis = Basis.IDENTITY
+		_anchor_world = point
+		_hide_ghost()
+		_state = DrawState.PLAN
+	_plan.add_point(point)
+	_ghost_dirty = true
+	# The click does not reach the viewport, so a field of the panel would keep the keys.
+	if _plugin != null and _plugin.is_inside_tree():
+		_plugin.get_viewport().gui_release_focus()
+
+
+## The point of the floor plan at [param screen_pos]: one that is there already, or a new one
+## on the grid, level with the first.
+func _plan_point(camera: Camera3D, screen_pos: Vector2) -> Vector3:
+	for point: Vector3 in _plan.points():
+		if not camera.is_position_behind(point) and camera.unproject_position(point) \
+				.distance_to(screen_pos) < _POINT_PICK_PIXELS:
+			return point
+	var result: Vector3
+	if _state == DrawState.PLAN:
+		var origin: Vector3 = camera.project_ray_origin(screen_pos)
+		var hit: Variant = Plane(Vector3.UP, _anchor_world.y).intersects_ray(
+				origin, camera.project_ray_normal(screen_pos))
+		# Above the horizon there is no floor.
+		if hit == null or origin.distance_to(hit) > _RAY_LENGTH:
+			return _plan.last_point()
+		result = hit
+	else:
+		var placement := _SHAPE_PLACEMENT_SCRIPT.find_placement(
+				camera, screen_pos, _edited_node, _ghost)
+		if placement == null:
+			return Vector3.ZERO
+		result = placement.world_pos
+	if not Input.is_key_pressed(KEY_CTRL):
+		var step: float = _TRANSFORM_HELPERS_SCRIPT.get_snap_step(_snap_step)
+		result.x = snappedf(result.x, step)
+		result.z = snappedf(result.z, step)
+	return result
 
 
 func _close_polygon_and_advance() -> void:
@@ -678,6 +772,9 @@ func _refresh_ghost() -> void:
 	if _state == DrawState.POLYGON:
 		_refresh_polygon_ghost()
 		return
+	if _state == DrawState.PLAN:
+		_refresh_plan_ghost()
+		return
 	if _MAPPING_SCRIPT.needs_polygon_step(_shape_name) and _state == DrawState.HEIGHT:
 		_refresh_polygon_height_ghost()
 		return
@@ -892,6 +989,8 @@ func _position_ghost_from_aabb(scaled_aabb: AABB) -> void:
 func _get_current_ghost_pos() -> Vector3:
 	if _last_camera == null:
 		return Vector3.ZERO
+	if _MAPPING_SCRIPT.needs_plan_step(_shape_name):
+		return _plan_point(_last_camera, _last_screen_pos)
 	var placement := _SHAPE_PLACEMENT_SCRIPT.find_placement(
 		_last_camera, _last_screen_pos, _edited_node, _ghost)
 	if placement != null:
@@ -1040,6 +1139,7 @@ func _update_polygon_vertex_markers() -> void:
 			marker.material_override = _first_vertex_material if is_first else _vertex_material
 			marker.owner = null
 			_scene_root.add_child(marker, true)
+			marker.global_position = _polygon_points[i]
 			_polygon_vertex_markers.append(marker)
 		else:
 			var marker: MeshInstance3D = _polygon_vertex_markers[i]
@@ -1086,9 +1186,16 @@ func _refresh_polygon_height_ghost() -> void:
 	if mesh == null:
 		_hide_ghost()
 		return
+	_show_ghost_at_anchor(mesh)
+	# Hide polygon vertex markers during height drag
+	for marker: MeshInstance3D in _polygon_vertex_markers:
+		if is_instance_valid(marker):
+			marker.visible = true
+
+
+func _show_ghost_at_anchor(mesh: GoBuildMesh) -> void:
 	_ghost.go_build_mesh = mesh
 	_ghost.bake_in_place()
-	# Polygon mesh is centered at origin; position the ghost at the centroid.
 	_ghost.global_position = _anchor_world
 	_ghost.global_basis = Basis.IDENTITY
 	_ghost.visible = true
@@ -1096,12 +1203,40 @@ func _refresh_polygon_height_ghost() -> void:
 	if _ghost_edges != null and is_instance_valid(_ghost_edges):
 		_ghost_edges.global_transform = _ghost.global_transform
 		_ghost_edges.visible = true
-	# Hide polygon vertex markers during height drag
-	for marker: MeshInstance3D in _polygon_vertex_markers:
-		if is_instance_valid(marker):
-			marker.visible = true
 	if _ghost_aabb != null and is_instance_valid(_ghost_aabb):
 		_ghost_aabb.visible = false
+
+
+# ---------------------------------------------------------------------------
+# Floor plan preview
+# ---------------------------------------------------------------------------
+
+func _refresh_plan_ghost() -> void:
+	var cursor: Vector3 = _plan.last_point()
+	if _last_camera != null:
+		cursor = _plan_point(_last_camera, _last_screen_pos)
+	_drawn_width = _plan.last_point().distance_to(cursor) if _plan.is_drawing() else 0.0
+	_ensure_ghost()
+	if _ghost == null or not is_instance_valid(_ghost):
+		return
+	var mesh: GoBuildMesh = _build_plan(_plan.preview(cursor))
+	if mesh.faces.is_empty():
+		_hide_ghost()
+	else:
+		_show_ghost_at_anchor(mesh)
+	_polygon_points.assign(_plan.points())
+	_polygon_points.append(cursor)
+	_update_polygon_vertex_markers()
+
+
+## The walls along [param lines], relative to the anchor.
+func _build_plan(lines: Array[PackedVector3Array]) -> GoBuildMesh:
+	var params: Dictionary = _MAPPING_SCRIPT.build_params(
+			_shape_name, 0.0, 0.0, 0.0, _extra_params)
+	var to_anchor := Transform3D(Basis.IDENTITY, -_anchor_world)
+	params["lines"] = lines.map(func(line: PackedVector3Array) -> PackedVector3Array:
+			return to_anchor * line)
+	return _CATALOG_SCRIPT.build_mesh(_shape_name, params)
 
 
 # ---------------------------------------------------------------------------
@@ -1115,7 +1250,10 @@ func _commit_shape() -> void:
 	_release_mouse_capture()
 	var params: Dictionary
 	var is_polygon: bool = _MAPPING_SCRIPT.needs_polygon_step(_shape_name)
-	if is_polygon:
+	var is_plan: bool = _MAPPING_SCRIPT.needs_plan_step(_shape_name)
+	if is_plan:
+		pass   # Built from its lines below.
+	elif is_polygon:
 		if _polygon_points.size() < 3:
 			cancel()
 			return
@@ -1136,22 +1274,24 @@ func _commit_shape() -> void:
 		params = _MAPPING_SCRIPT.build_params(
 			_shape_name, _drawn_width, _drawn_depth, _drawn_height, _extra_params)
 	var ellipsoid_scale: Vector3 = Vector3.ONE
-	if not is_polygon and _MAPPING_SCRIPT.needs_ellipsoid_scale(_shape_name):
+	if not is_polygon and not is_plan and _MAPPING_SCRIPT.needs_ellipsoid_scale(_shape_name):
 		ellipsoid_scale = _MAPPING_SCRIPT.ellipsoid_scale(params)
 		params = _MAPPING_SCRIPT.clean_drawn_params(params)
 	var node_name: String = _CATALOG_SCRIPT.node_name(_shape_name)
 	var node := GoBuildMeshInstance.new()
 	node.name = node_name
-	node.go_build_mesh = _CATALOG_SCRIPT.build_mesh(_shape_name, params)
+	node.go_build_mesh = _build_plan(_plan.lines) if is_plan \
+			else _CATALOG_SCRIPT.build_mesh(_shape_name, params)
 	var scene_root: Node = _ensure_scene_root()
 	if scene_root == null:
 		cancel()
 		return
 	var world_pos: Vector3
 	var world_basis: Basis = _surface_basis
-	if is_polygon:
+	if is_polygon or is_plan:
 		# Polygon mesh is centered at origin; position the node at the
 		# centroid of the drawn points (already computed in the mesh AABB).
+		# Walls are relative to their first point.
 		world_pos = _anchor_world
 		world_basis = Basis.IDENTITY
 	else:

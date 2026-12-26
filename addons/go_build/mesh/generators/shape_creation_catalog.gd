@@ -17,6 +17,7 @@ const _TORUS_SCRIPT := preload("res://addons/go_build/mesh/generators/torus_gene
 const _STAIR_SCRIPT := preload("res://addons/go_build/mesh/generators/staircase_generator.gd")
 const _ARCH_SCRIPT := preload("res://addons/go_build/mesh/generators/arch_generator.gd")
 const _POLYGON_SCRIPT := preload("res://addons/go_build/mesh/generators/polygon_generator.gd")
+const _WALL_SCRIPT := preload("res://addons/go_build/mesh/generators/wall_generator.gd")
 
 
 ## All registered primitive shape names, in display order.
@@ -25,7 +26,7 @@ const _POLYGON_SCRIPT := preload("res://addons/go_build/mesh/generators/polygon_
 static func all_shapes() -> Array[String]:
 	return [
 		"Cube", "Plane", "Cylinder", "Sphere",
-		"Cone", "Torus", "Staircase", "Arch", "Polygon",
+		"Cone", "Torus", "Staircase", "Arch", "Polygon", "Wall",
 	]
 
 
@@ -88,6 +89,8 @@ static func default_params(shape_name: String) -> Dictionary:
 			}
 		"Polygon":
 			return {"height": 1.0, "cap_bottom": true, "cap_top": true}
+		"Wall":
+			return default_non_drawable_params(shape_name)
 		"Cube":
 			return {"width": 1.0, "height": 1.0, "depth": 1.0}
 		"Plane":
@@ -98,10 +101,11 @@ static func default_params(shape_name: String) -> Dictionary:
 
 ## Parameter schema for panel preview widgets.
 ## Field keys:
-## - type: "float" | "int" | "bool"
+## - type: "float" | "int" | "bool" | "enum"
 ## - key: parameter dictionary key
 ## - label: UI label
 ## - min/max/step: numeric limits (for float/int types)
+## - options: names of the values 0, 1, … (for the enum type)
 static func preview_param_specs(shape_name: String) -> Array[Dictionary]:
 	match shape_name:
 		"Cylinder":
@@ -202,6 +206,14 @@ static func default_non_drawable_params(shape_name: String) -> Dictionary:
 			return {"angle_degrees": 180.0, "segments": 8, "thickness": 0.2}
 		"Polygon":
 			return {"cap_bottom": true, "cap_top": true}
+		"Wall":
+			return {
+				"height": 3.0,
+				"thickness": 0.2,
+				"alignment": WallGenerator.Alignment.CENTER,
+				"cap_bottom": true,
+				"cap_top": true,
+			}
 		_:
 			return {}
 
@@ -263,6 +275,17 @@ static func non_drawable_param_specs(shape_name: String) -> Array[Dictionary]:
 				{"type": "bool", "key": "cap_bottom", "label": "Cap Bottom"},
 				{"type": "bool", "key": "cap_top", "label": "Cap Top"},
 			]
+		"Wall":
+			return [
+				{"type": "float", "key": "height", "label": "Height",
+					"min": 0.01, "max": 100.0, "step": 0.01},
+				{"type": "float", "key": "thickness", "label": "Thickness",
+					"min": 0.01, "max": 100.0, "step": 0.01},
+				{"type": "enum", "key": "alignment", "label": "Line Is",
+					"options": ["Center", "Inside Face", "Outside Face"]},
+				{"type": "bool", "key": "cap_bottom", "label": "Cap Bottom"},
+				{"type": "bool", "key": "cap_top", "label": "Cap Top"},
+			]
 		_:
 			return []
 
@@ -308,6 +331,9 @@ static func normalise_params(shape_name: String, raw_params: Dictionary) -> Dict
 			p["depth"] = maxf(float(p.get("depth", 0.2)), 0.01)
 		"Polygon":
 			p["height"] = maxf(float(p.get("height", 1.0)), 0.01)
+		"Wall":
+			p["height"] = maxf(float(p.get("height", 3.0)), 0.01)
+			p["thickness"] = maxf(float(p.get("thickness", 0.2)), 0.01)
 	return p
 
 
@@ -377,6 +403,15 @@ static func build_mesh(shape_name: String, params: Dictionary) -> GoBuildMesh:
 				bool(p.get("cap_top", true)),
 				0,
 				poly_normal,
+			)
+		"Wall":
+			return WallGenerator.generate(
+				p.get("lines", [PackedVector3Array([Vector3.ZERO, Vector3.RIGHT])]),
+				float(p["height"]),
+				float(p["thickness"]),
+				int(p.get("alignment", WallGenerator.Alignment.CENTER)),
+				bool(p.get("cap_top", true)),
+				bool(p.get("cap_bottom", true)),
 			)
 		_:
 			return CubeGenerator.generate()

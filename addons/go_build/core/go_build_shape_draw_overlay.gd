@@ -8,7 +8,7 @@
 class_name ShapeDrawOverlay
 extends RefCounted
 
-enum DrawState { IDLE, POSITION, BASE, HEIGHT, POLYGON }
+enum DrawState { IDLE, POSITION, BASE, HEIGHT, POLYGON, PLAN }
 
 const _MAPPING_SCRIPT := \
 		preload("res://addons/go_build/mesh/generators/shape_param_mapping.gd")
@@ -35,6 +35,9 @@ static func state_label(
 			return "Create %s — %s" % [shape_name, " | ".join(parts2)]
 		DrawState.POLYGON:
 			return "Create %s — Click vertices, close loop or Enter to finish" % shape_name
+		DrawState.PLAN:
+			return ("Create %s — Click points | Enter: Build | Space: New Line"
+					+ " | Backspace: Undo Point | Ctrl: No Snap | Esc: Cancel") % shape_name
 	return ""
 
 
@@ -47,6 +50,8 @@ static func dims_label(
 ) -> String:
 	if state == DrawState.IDLE or state == DrawState.POSITION:
 		return ""
+	if state == DrawState.PLAN:
+		return "Length: %sm" % _fmt(drawn_width) if drawn_width > 0.0 else ""
 	if state == DrawState.POLYGON:
 		if drawn_height < 0.001:
 			return ""

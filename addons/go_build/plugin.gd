@@ -577,9 +577,11 @@ func _input(event: InputEvent) -> void:
 	if _shape_draw_controller != null and _shape_draw_controller.is_active():
 		if event is InputEventKey:
 			var key := event as InputEventKey
-			if key.keycode == KEY_ESCAPE and key.pressed and not key.echo:
-				_shape_draw_controller.cancel()
-				_hide_draw_param_strip()
+			if (key.keycode == KEY_ESCAPE or _panel_takes_keys()) \
+					and _shape_draw_controller.handle_key(key):
+				if not _shape_draw_controller.is_active():
+					_hide_draw_param_strip()
+				update_overlays()
 				get_viewport().set_input_as_handled()
 				return
 		if _shape_draw_controller.is_mouse_captured() \
@@ -1012,6 +1014,8 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 				_hide_draw_param_strip()
 			update_overlays()
 			return result
+		if event is InputEventMouse:
+			return 0   # Moves the camera.  A click must not select anything meanwhile.
 	# Vertex paint brush intercepts LMB when paint mode is active.
 	# When the brush is in resize mode (MOUSE_MODE_CAPTURED), events are routed
 	# through the global _input() handler instead — skip here to avoid conflicts.

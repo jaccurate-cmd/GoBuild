@@ -31,6 +31,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the clip tool to mirror the mesh across it. Makes a mirrored copy as a new node;
   `Shift+X` switches to cutting the mesh at the line and joining a reflection of the
   front or back to it, in one mesh. `MirrorOperation.apply(mesh, plane, transform)`
+- **Wall tool** — Wall in the Create Shape drawer draws a floor plan as walls. Click points
+  on the grid; corners are mitred, and walls that meet or cross are joined. Click the first
+  point to close a room, `Space` begins another line, `Backspace` takes back a point, and
+  `Enter` builds it all as one mesh. Height, thickness, and whether the lines are the
+  middle, inside or outside of the walls are set in the drawer
 - **Resize handles** — in Object mode the selected mesh has a handle on each side of its
   bounding box. Drag one to resize the mesh; the opposite side and the node stay put.
   Sides snap to the world grid; hold `Ctrl` to turn that off
@@ -144,6 +149,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   not exist. It now follows Translate Snap in Godot's Configure Snap dialog
 - Shape draw ignored the grid size picked in the toolbar unless it was changed mid-draw
 - Cutting through a hard edge made both parts of it soft
+- `Enter` did not finish a polygon unless a GoBuild mesh was selected
 - Undoing an operation that had selected its new edges, such as Extrude Edge, printed an
   error, because edges that were gone stayed selected
 - The hint at the bottom of the viewport always showed 0 while dragging a value, such as

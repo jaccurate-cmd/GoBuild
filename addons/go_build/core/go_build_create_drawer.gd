@@ -159,6 +159,21 @@ func _show_param_strip(shape_name: String, draw_ctrl: GoBuildShapeDrawController
 			chk.toggled.connect(_on_param_changed.bind(key, draw_ctrl, true))
 			bool_row.add_child(chk)
 			_param_controls[key] = chk
+		elif t == "enum":
+			var row := HBoxContainer.new()
+			var lbl := Label.new()
+			lbl.text = label_text
+			lbl.add_theme_font_size_override("font_size", 11)
+			row.add_child(lbl)
+			var option := OptionButton.new()
+			for option_name: String in spec["options"]:
+				option.add_item(option_name)
+			option.select(int(draw_ctrl.get_extra_params().get(key, 0)))
+			option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			option.item_selected.connect(_on_param_changed.bind(key, draw_ctrl, false))
+			row.add_child(option)
+			_param_strip.add_child(row)
+			_param_controls[key] = option
 		else:
 			var row := HBoxContainer.new()
 			var lbl := Label.new()

@@ -41,6 +41,8 @@ const _TORUS_GEN      := preload("res://addons/go_build/mesh/generators/torus_ge
 const _ARCH_GEN       := preload("res://addons/go_build/mesh/generators/arch_generator.gd")
 const _STAIR_GEN      := preload("res://addons/go_build/mesh/generators/staircase_generator.gd")
 const _POLYGON_GEN    := preload("res://addons/go_build/mesh/generators/polygon_generator.gd")
+const _WALL_GRAPH     := preload("res://addons/go_build/mesh/generators/wall_graph.gd")
+const _WALL_GEN       := preload("res://addons/go_build/mesh/generators/wall_generator.gd")
 const _SHAPE_CATALOG  := preload("res://addons/go_build/mesh/generators/shape_creation_catalog.gd")
 const _SHAPE_PARAMS   := preload("res://addons/go_build/mesh/generators/shape_param_mapping.gd")
 
@@ -153,6 +155,7 @@ const _TEXTURE_DRAWER := preload("res://addons/go_build/core/go_build_texture_dr
 const _PARAM_PREVIEW   := preload("res://addons/go_build/core/go_build_param_preview.gd")
 const _DRAG_OP        := preload("res://addons/go_build/core/go_build_drag_operation.gd")
 const _DRAG_CTRL      := preload("res://addons/go_build/core/go_build_drag_controller.gd")
+const _WALL_PLAN      := preload("res://addons/go_build/core/go_build_wall_plan.gd")
 const _SHAPE_DRAW_CTRL := preload("res://addons/go_build/core/go_build_shape_draw_controller.gd")
 const _SHAPE_DRAW_OVER := preload("res://addons/go_build/core/go_build_shape_draw_overlay.gd")
 const _CUT_CTRL       := preload("res://addons/go_build/core/go_build_cut_controller.gd")

@@ -44,6 +44,8 @@ static func build_params(
 			return _arch_params(w, d, h, extra)
 		"Polygon":
 			return _polygon_params(h, extra)
+		"Wall":
+			return extra.duplicate()  # Its height is not drawn.
 		_:
 			return {"width": w, "height": h, "depth": d}
 
@@ -195,6 +197,11 @@ static func needs_height_step(shape_name: String) -> bool:
 
 static func needs_polygon_step(shape_name: String) -> bool:
 	return shape_name == "Polygon"
+
+
+## Whether the shape is drawn as lines on the floor.
+static func needs_plan_step(shape_name: String) -> bool:
+	return shape_name == "Wall"
 
 
 static func is_radial(shape_name: String) -> bool:
