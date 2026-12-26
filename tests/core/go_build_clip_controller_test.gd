@@ -24,7 +24,7 @@ func _armed(
 	var node: GoBuildMeshInstance = auto_free(GoBuildMeshInstance.new())
 	add_child(node)
 	node.go_build_mesh = CubeGenerator.generate(2.0, 2.0, 2.0)
-	controller.snap_step_override = 0.25
+	controller.grid.chosen_size = 0.25
 	controller.start(node, func(plane: Plane, keep: int, cap: bool) -> void:
 		_commits.append([plane, keep, cap]))
 	return controller

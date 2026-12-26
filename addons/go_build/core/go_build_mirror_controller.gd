@@ -31,7 +31,7 @@ func _change_preview(preview: GoBuildMesh, plane: Plane) -> bool:
 
 func hint_text() -> String:
 	if not _has_line:
-		return "Mirror — Drag a line to mirror across | %s | Esc: exit" % _grid_hint()
+		return "Mirror — Drag a line to mirror across | %s | Esc: exit" % grid.hint()
 	return ("Mirror — %s (Shift+X) | %s"
 			+ " | Enter: apply | Space: apply and continue | Esc: cancel") % [
-			["Join: front", "Join: back", "New copy"][_keep], _grid_hint()]
+			["Join: front", "Join: back", "New copy"][_keep], grid.hint()]

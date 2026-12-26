@@ -77,6 +77,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - **Find** another material, or faces without one, in the whole scene or the selected
     meshes; then **Replace** it with the picked one or **Select** where it is used
 - **`[` / `]`** step the grid size in the 3D viewport
+- **Shapes are drawn click by click**, without holding the mouse button: click to place, move
+  and click for the width and depth, move and click for the height. Right-click or `Esc`
+  cancels. The cursor stays visible, and the height starts at zero where the base was
+  clicked, instead of jumping
+- **The snap grid shows in the viewport**, at its current size, on the surface a shape, wall or
+  clip line is drawn on, along a dragged selection, and otherwise under the selected mesh. It
+  hides while snapping is off, or with View Grid in the viewport's menu
+- **Finer grid sizes**, down to 1.6 cm. Each is half of the next, so what is on a coarse grid
+  is on every finer one; this replaces 0.1 m. The default is 0.25 m instead of Godot's 1 m,
+  and the size is remembered. Rotation has a 1 degree step and scale 0.01, 0.05 and 0.25
 - **Half-edge topology layer** — `GoBuildHalfEdgeGraph` is now the authoritative
   connectivity structure, rebuilt alongside the edge list by `rebuild_edges()`.
   Each face corner becomes a directed `GoBuildHalfEdge` (`origin`/`twin`/`next`/
@@ -146,6 +156,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   shared with `EdgeMergeOperation` rather than duplicated
 
 ### Fixed
+- **Snapping works the same in every tool.** It is on by default and `Ctrl` turns it off while
+  held; before, `Ctrl` turned it on in some tools and off in others. The Snap box in the
+  toolbar switches it off, and `Ctrl` then snaps
+- Snapped drags along an axis or in a plane also jumped in the other directions, whenever
+  the selection was not on the grid there
+- Snapped drags put the middle of the selection on the grid, so its corners could end up
+  between grid lines. Now its corner lands on the grid
+- New shapes could begin off the grid, or inside a wall they were drawn on. Extrude and Rip
+  from the panel ignored the grid size, and scaling evenly used it as a scale step
 - Grid snap set to "Editor" was always 1 m, because it read an editor setting that does
   not exist. It now follows Translate Snap in Godot's Configure Snap dialog
 - Shape draw ignored the grid size picked in the toolbar unless it was changed mid-draw

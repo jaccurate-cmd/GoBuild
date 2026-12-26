@@ -317,7 +317,7 @@ func _on_extrude_edge_pressed() -> void:
 	preview.param_min   = -100.0
 	preview.param_max   = 100.0
 	preview.radial      = false
-	preview.snap_step   = 0.1
+	preview.snap_to_grid = true
 	preview.apply_fn    = func(p: float) -> void:
 		last_new_edges.clear()
 		var result: Array[int] = EdgeExtrudeOperation.apply(
@@ -531,7 +531,7 @@ func _on_rip_pressed() -> void:
 	preview.param_min   = -100.0
 	preview.param_max   = 100.0
 	preview.radial      = false
-	preview.snap_step   = 0.1
+	preview.snap_to_grid = true
 	preview.screen_direction = screen_dir
 	var target_ref: GoBuildMeshInstance = _target
 	var last_ripped_verts: Array[int] = []

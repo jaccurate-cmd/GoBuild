@@ -70,23 +70,18 @@ const _SHORTCUT_VERTEX := "gobuild/shortcuts/vertex_mode"
 const _SHORTCUT_EDGE   := "gobuild/shortcuts/edge_mode"
 const _SHORTCUT_FACE   := "gobuild/shortcuts/face_mode"
 
-## Snap step presets shown in the toolbar picker.
-## Index 0 is "Editor": the Translate Snap from Godot's Configure Snap dialog.
-## All other values are in metres.
-const _SNAP_PRESETS: Array[float] = [-1.0, 0.1, 0.25, 0.5, 1.0, 2.0]
-const _SNAP_LABELS:  Array[String] = [
-	"Editor", "0.1 m", "0.25 m", "0.5 m", "1 m", "2 m"
-]
+## Where the grid is remembered between sessions, per project and user.
+const _GRID_METADATA := "go_build_grid"
 
 ## Rotation snap presets (degrees).
-const _ROT_SNAP_PRESETS: Array[float] = [5.0, 15.0, 30.0, 45.0, 60.0, 90.0]
-const _ROT_SNAP_LABELS:  Array[String] = ["5", "15", "30", "45", "60", "90"]
-const _ROT_SNAP_DEFAULT_IDX: int = 1   # 15
+const _ROT_SNAP_PRESETS: Array[float] = [1.0, 5.0, 15.0, 30.0, 45.0, 60.0, 90.0]
+const _ROT_SNAP_LABELS:  Array[String] = ["1", "5", "15", "30", "45", "60", "90"]
+const _ROT_SNAP_DEFAULT_IDX: int = 2   # 15
 
 ## Scale snap presets (ratio step).
-const _SCALE_SNAP_PRESETS: Array[float] = [0.1, 0.2, 0.5, 1.0]
-const _SCALE_SNAP_LABELS:  Array[String] = ["0.1", "0.2", "0.5", "1.0"]
-const _SCALE_SNAP_DEFAULT_IDX: int = 0   # 0.1
+const _SCALE_SNAP_PRESETS: Array[float] = [0.01, 0.05, 0.1, 0.25, 0.5, 1.0]
+const _SCALE_SNAP_LABELS:  Array[String] = ["0.01", "0.05", "0.1", "0.25", "0.5", "1.0"]
+const _SCALE_SNAP_DEFAULT_IDX: int = 2   # 0.1
 
 ## Snap mode labels shown in the toolbar dropdown.
 const _SNAP_MODE_LABELS: Array[String] = ["World Grid", "Delta Grid"]
@@ -128,6 +123,8 @@ var _drag_snapshot: Dictionary = {}
 ## re-set an override (successful drop) or not (cancel / Escape / right-click).
 var _drag_awaiting_drop: bool = false
 var _toolbar: HBoxContainer                      = null
+var _grid := GoBuildGrid.new()
+var _grid_view := GoBuildGridView.new()
 var _snap_btn: OptionButton                      = null
 var _rot_snap_btn: OptionButton                  = null
 var _scale_snap_btn: OptionButton                = null
@@ -219,6 +216,10 @@ func _enter_tree() -> void:
 	_cut_controller = _CUT_CTRL_SCRIPT.new()
 	_clip_controller = _CLIP_CTRL_SCRIPT.new()
 	_mirror_controller = _MIRROR_CTRL_SCRIPT.new()
+	_gizmo_plugin.grid = _grid
+	_shape_draw_controller.grid = _grid
+	_clip_controller.grid = _grid
+	_mirror_controller.grid = _grid
 	_input_controller.setup(_gizmo_plugin, _panel, self, _drag_controller)
 
 	_build_toolbar()
@@ -246,15 +247,24 @@ func _build_toolbar() -> void:
 
 	_toolbar.add_child(VSeparator.new())
 
-	var lbl := Label.new()
-	lbl.text = "Snap:"
-	_toolbar.add_child(lbl)
+	var settings: EditorSettings = EditorInterface.get_editor_settings()
+	_grid.is_on = settings.get_project_metadata(_GRID_METADATA, "is_on", _grid.is_on)
+	_grid.chosen_size = settings.get_project_metadata(
+			_GRID_METADATA, "size", _grid.chosen_size)
+	var snap_toggle := CheckBox.new()
+	snap_toggle.text = "Snap:"
+	snap_toggle.tooltip_text = "Snap everything in GoBuild. Hold Ctrl for the opposite.\n" \
+			+ "[ and ] change the size of the grid."
+	snap_toggle.button_pressed = _grid.is_on
+	snap_toggle.toggled.connect(_on_snap_toggled)
+	_toolbar.add_child(snap_toggle)
 
 	_snap_btn = OptionButton.new()
 	_snap_btn.flat = true
-	for label: String in _SNAP_LABELS:
-		_snap_btn.add_item(label)
-	_snap_btn.select(0)  # default: "Editor"
+	for grid_size: float in GoBuildGrid.SIZES:
+		_snap_btn.add_item(
+				GoBuildGrid.format_size(grid_size) if grid_size > 0.0 else "Editor")
+	_snap_btn.select(maxi(GoBuildGrid.SIZES.find(_grid.chosen_size), 0))
 	_snap_btn.item_selected.connect(_on_snap_selected)
 	_toolbar.add_child(_snap_btn)
 
@@ -400,6 +410,7 @@ func _exit_tree() -> void:
 		remove_inspector_plugin(_export_inspector)
 		_export_inspector = null
 
+	_grid_view.hide()
 	_input_controller = null
 	_object_uv_bake_scheduled = false
 	_object_uv_pending_node = null
@@ -441,8 +452,45 @@ func _cleanup_drag_state() -> void:
 	_drag_was_active = false
 
 
+## Show the grid while there is something to snap, where the active tool works.
+func _update_grid_view() -> void:
+	# Not there if the plugin failed to start, which must not repeat an error every frame.
+	if _shape_draw_controller == null or _grid_view == null:
+		return
+	var step: float = _grid.step(Input.is_key_pressed(KEY_CTRL))
+	var viewport: SubViewport = EditorInterface.get_editor_viewport_3d(0)
+	var camera: Camera3D = viewport.get_camera_3d() if viewport != null else null
+	if step == 0.0 or camera == null:
+		_grid_view.hide()
+		return
+	var view: Vector3 = camera.global_basis.z
+	var has_node: bool = is_instance_valid(_edited_node) and _edited_node.is_visible_in_tree()
+	var spot: Array[Vector3] = []
+	if _shape_draw_controller.is_active():
+		spot = _shape_draw_controller.grid_spot(view)
+	elif has_node and _drag_controller.is_active():
+		spot = _drag_controller.grid_spot(view)
+	elif has_node and _line_tool != null and _line_tool.is_active():
+		spot = _line_tool.grid_spot()
+	if not spot.is_empty():
+		_grid_view.show(viewport.find_world_3d(), spot[0], spot[1], step)
+	elif has_node:
+		# Under the mesh, or through it in a side view, where a floor would be a line.
+		var box: AABB = _edited_node.global_transform * _edited_node.get_aabb()
+		var center: Vector3 = box.get_center()
+		var normal: Vector3 = Vector3.UP
+		if camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+			normal = GoBuildTransformHelpers.facing_axis(view)
+		else:
+			center.y = box.position.y
+		_grid_view.show(viewport.find_world_3d(), center, normal, step, box.size.length())
+	else:
+		_grid_view.hide()
+
+
 ## Per-frame poll (belt-and-suspenders alongside the per-draw-frame check).
 func _process(_delta: float) -> void:
+	_update_grid_view()
 	if _edited_node != null and _tool_pinner != null:
 		_tool_pinner.pin_if_active(_edited_node.selection.mode)
 
@@ -584,19 +632,7 @@ func _input(event: InputEvent) -> void:
 				update_overlays()
 				get_viewport().set_input_as_handled()
 				return
-		if _shape_draw_controller.is_mouse_captured() \
-				and (event is InputEventMouseMotion or event is InputEventMouseButton):
-			var vp: SubViewport = EditorInterface.get_editor_viewport_3d(0)
-			var camera: Camera3D = vp.get_camera_3d() if vp != null else null
-			if camera != null:
-				var result: int = _shape_draw_controller.handle_input(camera, event)
-				if result != 0:
-					if not _shape_draw_controller.is_active():
-						_hide_draw_param_strip()
-					update_overlays()
-					get_viewport().set_input_as_handled()
-					return
-		if _edited_node == null and not _shape_draw_controller.is_mouse_captured():
+		if _edited_node == null:
 			if event is InputEventMouseButton or event is InputEventMouseMotion:
 				var editor_vp: SubViewport = EditorInterface.get_editor_viewport_3d(0)
 				if editor_vp != null:
@@ -727,8 +763,8 @@ func _handle_grid_in_global(key: InputEventKey) -> bool:
 	if key.get_modifiers_mask() != 0 or _snap_btn == null or not _viewport_3d_has_focus():
 		return false
 	var index: int = GoBuildTransformHelpers.next_snap_preset(
-			_SNAP_PRESETS,
-			GoBuildTransformHelpers.get_snap_step(_SNAP_PRESETS[_snap_btn.selected]),
+			GoBuildGrid.SIZES,
+			_grid.size(),
 			-1 if key.keycode == KEY_BRACKETLEFT else 1)
 	if index != -1:
 		_snap_btn.select(index)
@@ -1599,11 +1635,15 @@ func _draw_controller_gizmo_overlay(overlay: Control) -> void:
 func _build_overlay_hint() -> String:
 	if _edited_node == null or _gizmo_plugin == null:
 		return ""
-	return OverlayHintHelper.build_hint(
+	var hint: String = OverlayHintHelper.build_hint(
 			_edited_node.selection.get_mode(),
 			_gizmo_plugin.transform_mode,
 			Input.is_key_pressed(KEY_SHIFT),
-			Input.is_key_pressed(KEY_CTRL))
+			Input.is_key_pressed(KEY_CTRL),
+			_grid.is_on)
+	if hint.is_empty() or not _grid.is_on:
+		return hint
+	return "%s    Grid: %s ([ ])" % [hint, GoBuildGrid.format_size(_grid.size())]
 
 
 ## Draw the selection dimensions label in the bottom-right of the overlay.
@@ -1648,7 +1688,8 @@ func _build_panel_context() -> String:
 			_gizmo_plugin.transform_mode,
 			Input.is_key_pressed(KEY_SHIFT),
 			Input.is_key_pressed(KEY_CTRL),
-			Input.is_key_pressed(KEY_ALT))
+			Input.is_key_pressed(KEY_ALT),
+			_grid.is_on)
 
 
 ## Push the current panel context label text to the panel.
@@ -1761,7 +1802,8 @@ func begin_param_preview(preview: GoBuildParamPreview) -> void:
 	op.scale_by_gizmo = preview.scale_by_gizmo
 	op.snap_to_start = preview.snap_to_start
 	op.snap_threshold = preview.snap_threshold
-	op.snap_step = preview.snap_step
+	op.snap_step = _grid.size() if preview.snap_to_grid else preview.snap_step
+	op.snap_to_grid = preview.snap_to_grid and _grid.is_on
 	op.screen_direction = preview.screen_direction
 	op.post_commit_fn = preview.post_commit_fn
 	op.preview_mode = true
@@ -1797,15 +1839,16 @@ func _on_mesh_changed() -> void:
 
 
 func _on_snap_selected(index: int) -> void:
-	if _gizmo_plugin == null:
-		return
-	_gizmo_plugin.snap_step_override = _SNAP_PRESETS[index]
-	if _shape_draw_controller != null:
-		_shape_draw_controller.set_snap_step(_SNAP_PRESETS[index])
-	if _clip_controller != null:
-		_clip_controller.snap_step_override = _SNAP_PRESETS[index]
-	if _mirror_controller != null:
-		_mirror_controller.snap_step_override = _SNAP_PRESETS[index]
+	_grid.chosen_size = GoBuildGrid.SIZES[index]
+	EditorInterface.get_editor_settings().set_project_metadata(
+			_GRID_METADATA, "size", _grid.chosen_size)
+	update_overlays()
+
+
+func _on_snap_toggled(is_on: bool) -> void:
+	_grid.is_on = is_on
+	EditorInterface.get_editor_settings().set_project_metadata(_GRID_METADATA, "is_on", is_on)
+	update_overlays()
 
 
 func _on_rot_snap_selected(index: int) -> void:

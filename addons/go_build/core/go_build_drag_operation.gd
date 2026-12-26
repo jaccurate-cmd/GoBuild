@@ -55,11 +55,17 @@ var param_max: float = INF
 var units_per_pixel: float = 0.005
 var scale_by_gizmo: bool = true
 
+## Whether the drag snaps.  Ctrl does the opposite while it is held.
 var snap_to_grid: bool = false
 var snap_step: float = 1.0
 var snap_mode: SnapMode = SnapMode.WORLD_GRID
 var snap_to_start: bool = false
 var snap_threshold: float = 0.04
+## World directions that a move is snapped along.
+var snap_directions: Array[Vector3] = []
+## The lowest corner of what is moved, in world space.  Moves are snapped so that it ends on
+## the grid: the middle would put the corners of things of an odd size between grid lines.
+var snap_start: Vector3 = Vector3.ZERO
 
 var screen_direction: Vector2 = Vector2(1.0, 0.0)
 
@@ -172,14 +178,21 @@ static func create_for_gizmo_handle(
 		op.snap_step = snap_step_scale
 	elif handle_id >= UNIFORM_SCALE_HANDLE_ID:
 		op.delta_mode = DeltaMode.SCALE_UNIFORM
+		op.snap_step = snap_step_scale
 	elif handle_id >= VIEW_PLANE_HANDLE_ID:
 		op.delta_mode = DeltaMode.VIEWPORT_PLANE_PROJECT
+		op.snap_directions = local_axes
 	elif handle_id >= PLANE_HANDLE_OFFSET:
 		var plane_idx: int = handle_id - PLANE_HANDLE_OFFSET
 		op.delta_mode = DeltaMode.PLANE_PROJECT
 		var plane_normals: Array[Vector3] = [Vector3.BACK, Vector3.RIGHT, Vector3.UP]
 		op.world_axis = (use_basis * plane_normals[plane_idx]).normalized()
 		op.plane_index = plane_idx
+		var in_plane: Array[Vector2i] = [Vector2i(0, 1), Vector2i(1, 2), Vector2i(0, 2)]
+		op.snap_directions = [
+			(use_basis * local_axes[in_plane[plane_idx].x]).normalized(),
+			(use_basis * local_axes[in_plane[plane_idx].y]).normalized(),
+		]
 	elif handle_id >= SCALE_HANDLE_OFFSET:
 		var axis_idx: int = handle_id - SCALE_HANDLE_OFFSET
 		op.delta_mode = DeltaMode.SCALE_AXIS
@@ -197,9 +210,13 @@ static func create_for_gizmo_handle(
 		var axis_idx: int = handle_id - AXIS_HANDLE_OFFSET
 		op.delta_mode = DeltaMode.AXIS_PROJECT
 		op.world_axis = (use_basis * local_axes[axis_idx]).normalized()
+		op.snap_directions = [op.world_axis]
 		op.axis_index = axis_idx
 
 	op.drag_centroid = _compute_centroid_from_verts(initial_verts)
+	op.snap_start = Vector3.INF
+	for vertex: Vector3 in initial_verts.values():
+		op.snap_start = op.snap_start.min(node.global_transform * vertex)
 	return op
 
 

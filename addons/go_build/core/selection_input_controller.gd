@@ -464,7 +464,9 @@ func get_param_preview_overlay_text() -> String:
 	if _param_preview.snap_to_start:
 		snap_hint = "  [near %.2f snaps]" % _param_preview.param_start
 	var ctrl_hint: String = ""
-	if _param_preview.snap_step > 0.0:
+	if _param_preview.snap_to_grid:
+		ctrl_hint = "   " + _gizmo_plugin.grid.hint()
+	elif _param_preview.snap_step > 0.0:
 		ctrl_hint = "   Ctrl: snap to %.2f" % _param_preview.snap_step
 	var wheel_hint: String = ""
 	if _param_preview.wheel_hint != "":
@@ -760,8 +762,6 @@ func _begin_inset_drag(
 	for idx: int in affected:
 		initial_verts[idx] = gbm.vertices[idx]
 
-	var snap_default: float = GoBuildTransformHelpers.get_snap_step(
-			_gizmo_plugin.snap_step_override)
 	var preview_mode: bool = edited_node.auto_uv_mode != GoBuildFace.UvMode.NONE
 	var op := GoBuildDragOperation.create_for_gizmo_handle(
 			edited_node,
@@ -769,7 +769,7 @@ func _begin_inset_drag(
 			initial_verts,
 			pre_snap,
 			"Inset Face",
-			snap_default,
+			_gizmo_plugin.grid.size(),
 			_gizmo_plugin.rot_snap_override,
 			_gizmo_plugin.scale_snap_override,
 			_gizmo_plugin.snap_mode_override,
@@ -781,6 +781,7 @@ func _begin_inset_drag(
 	if op == null:
 		edited_node.restore_and_bake(pre_snap)
 		return false
+	op.snap_to_grid = _gizmo_plugin.grid.is_on
 	_drag_controller.begin(op, false)
 	_seed_drag_controller_viewport()
 	return true
@@ -1675,8 +1676,6 @@ func _start_normal_gizmo_drag(
 		initial_verts[idx] = gbm.vertices[idx]
 	var snapshot: Dictionary = edited_node.begin_edit()
 	var action_name: String = GoBuildDragOperation.action_name_for_handle(handle_id)
-	var snap_default: float = GoBuildTransformHelpers.get_snap_step(
-			_gizmo_plugin.snap_step_override)
 	var vertex_update_mode: bool = true
 	var preview_mode: bool = edited_node.auto_uv_mode != GoBuildFace.UvMode.NONE
 	var op := GoBuildDragOperation.create_for_gizmo_handle(
@@ -1685,7 +1684,7 @@ func _start_normal_gizmo_drag(
 			initial_verts,
 			snapshot,
 			action_name,
-			snap_default,
+			_gizmo_plugin.grid.size(),
 			_gizmo_plugin.rot_snap_override,
 			_gizmo_plugin.scale_snap_override,
 			_gizmo_plugin.snap_mode_override,
@@ -1696,6 +1695,7 @@ func _start_normal_gizmo_drag(
 			_gizmo_plugin.transform_space)
 	if op == null:
 		return false
+	op.snap_to_grid = _gizmo_plugin.grid.is_on
 	_drag_controller.begin(op, false)
 	_seed_drag_controller_viewport()
 	return true
@@ -1717,8 +1717,6 @@ func _start_gizmo_drag_with_verts(
 		return false
 	if initial_verts.is_empty():
 		return false
-	var snap_default: float = GoBuildTransformHelpers.get_snap_step(
-			_gizmo_plugin.snap_step_override)
 	var preview_mode: bool = edited_node.auto_uv_mode != GoBuildFace.UvMode.NONE
 	var op := GoBuildDragOperation.create_for_gizmo_handle(
 			edited_node,
@@ -1726,7 +1724,7 @@ func _start_gizmo_drag_with_verts(
 			initial_verts,
 			snapshot,
 			action_name,
-			snap_default,
+			_gizmo_plugin.grid.size(),
 			_gizmo_plugin.rot_snap_override,
 			_gizmo_plugin.scale_snap_override,
 			_gizmo_plugin.snap_mode_override,
@@ -1737,6 +1735,7 @@ func _start_gizmo_drag_with_verts(
 			_gizmo_plugin.transform_space)
 	if op == null:
 		return false
+	op.snap_to_grid = _gizmo_plugin.grid.is_on
 	_drag_controller.begin(op, false)
 	_seed_drag_controller_viewport()
 	return true

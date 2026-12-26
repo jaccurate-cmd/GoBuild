@@ -283,7 +283,7 @@ func _on_extrude_pressed() -> void:
 	preview.param_min   = -100.0
 	preview.param_max   = 100.0
 	preview.radial      = false
-	preview.snap_step   = 0.1
+	preview.snap_to_grid = true
 	preview.screen_direction = _drag_direction(sel_faces, 1.0)
 	preview.apply_fn    = func(p: float) -> void: \
 			ExtrudeOperation.apply(_target.go_build_mesh, faces_to_extrude, p)

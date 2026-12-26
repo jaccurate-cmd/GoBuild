@@ -215,3 +215,12 @@ func test_context_scale_shift_face_returns_inset() -> void:
 func test_context_scale_ctrl_returns_snap() -> void:
 	assert_str(OverlayHintHelper.build_panel_context(
 			SelectionManager.Mode.FACE, S, false, true, false)).is_equal("■ Snap")
+
+
+func test_ctrl_hints_are_the_opposite_when_drags_snap() -> void:
+	assert_str(OverlayHintHelper.build_hint(
+			SelectionManager.Mode.FACE, T, false, false, true)).contains("Ctrl+Drag: No Snap")
+	assert_str(OverlayHintHelper.build_hint(
+			SelectionManager.Mode.FACE, T, false, true, true)).contains("NO SNAP")
+	assert_str(OverlayHintHelper.build_panel_context(
+			SelectionManager.Mode.FACE, R, false, true, false, true)).is_equal("■ No Snap")

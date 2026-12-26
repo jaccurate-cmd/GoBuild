@@ -98,3 +98,6 @@ var wheel_hint: String = ""
 ## Set to 0 (default) to disable Ctrl-snap entirely.
 ## For normalised 0–1 parameters like inset amount, use 0.1.
 var snap_step: float = 0.0
+## Whether the parameter is a distance that snaps to the size of the grid, as moves do.
+## [member snap_step] is not used then.
+var snap_to_grid: bool = false

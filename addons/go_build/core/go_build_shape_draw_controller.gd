@@ -6,6 +6,9 @@
 ## finally commits the shape via the canonical [code]insert_shape()[/code] path
 ## on [GoBuildCreateDrawer].
 ##
+## Each step follows the mouse, with no button held, until the next left click.  A right
+## click cancels.
+##
 ## For polygon shapes, the flow is IDLE → POSITION → POLYGON → HEIGHT → commit.
 ## During POLYGON state, each left-click adds a vertex; clicking near the first
 ## vertex or pressing Enter closes the polygon and advances to HEIGHT.
@@ -42,12 +45,17 @@ const _TRANSFORM_HELPERS_SCRIPT := \
 const _PLAN_SCRIPT := \
 		preload("res://addons/go_build/core/go_build_wall_plan.gd")
 
+const _GRID_SCRIPT := preload("res://addons/go_build/core/go_build_grid.gd")
+
 const _POINT_PICK_PIXELS: float = 12.0
 const _DRAG_START_PIXELS: float = 4.0
 const _RAY_LENGTH: float = 4000.0
 const _MIN_DIM: float = 0.01
 const _CROSSHAIR_SIZE: float = 0.15
-const _DIM_SNAP: float = 0.02
+const _DIM_SNAP: float = 0.001
+
+## What everything that is drawn snaps to.
+var grid := GoBuildGrid.new()
 
 var _state: int = DrawState.IDLE
 var _shape_name: String = ""
@@ -85,6 +93,8 @@ var _surface_basis: Basis = Basis.IDENTITY
 var _drawn_width: float = 0.0
 var _drawn_depth: float = 0.0
 var _drawn_height: float = 0.0
+# The point on the surface that the cursor was over when the height step began.
+var _height_origin: Vector3 = Vector3.ZERO
 var _drag_dir_x: float = 1.0
 var _drag_dir_z: float = 1.0
 
@@ -96,14 +106,12 @@ var _held_places: Array[Vector2i] = []
 var _held_from: Vector2 = Vector2.ZERO
 var _is_moving_point: bool = false
 
-var _snap_step: float = -1.0
+# Where the cursor is on the surface under it.
+var _cursor: Vector3 = Vector3.INF
+var _cursor_normal: Vector3 = Vector3.UP
+
 var _last_camera: Camera3D = null
 var _last_screen_pos: Vector2 = Vector2.ZERO
-
-var _mouse_captured: bool = false
-var _prev_mouse_pos: Vector2 = Vector2.ZERO
-var _saved_mouse_mode: int = Input.MOUSE_MODE_VISIBLE
-var _capture_filter_count: int = 0
 
 
 func _ensure_scene_root() -> Node:
@@ -121,10 +129,6 @@ func _ensure_scene_root() -> Node:
 
 func is_active() -> bool:
 	return _state != DrawState.IDLE
-
-
-func is_mouse_captured() -> bool:
-	return _mouse_captured
 
 
 func get_state() -> int:
@@ -155,10 +159,6 @@ func set_extra_param(key: String, value: Variant) -> void:
 	_extra_params[key] = value
 	if is_active():
 		_ghost_dirty = true
-
-
-func set_snap_step(step: float) -> void:
-	_snap_step = step
 
 
 func set_align_to_surface(value: bool) -> void:
@@ -235,7 +235,6 @@ func start_at_position(
 
 
 func cancel() -> void:
-	_release_mouse_capture()
 	_remove_ghost()
 	_clear_polygon_vertex_markers()
 	_state = DrawState.IDLE
@@ -255,6 +254,7 @@ func cancel() -> void:
 	_hit_did_hit = false
 	_surface_basis = Basis.IDENTITY
 	_last_camera = null
+	_cursor = Vector3.INF
 	_last_screen_pos = Vector2.ZERO
 	_last_drawn_key = ""
 	_last_topology_key = ""
@@ -338,8 +338,25 @@ static func _moves_camera(event: InputEvent) -> bool:
 	return event is InputEventMouse and (event as InputEventMouse).button_mask & BUTTONS != 0
 
 
+## Where to show the grid, as a point and the normal of the plane, or empty.
+func grid_spot(view: Vector3) -> Array[Vector3]:
+	match _state:
+		DrawState.POSITION, DrawState.POLYGON, DrawState.PLAN:
+			if _cursor.is_finite():
+				return [_cursor, _cursor_normal]
+		DrawState.BASE:
+			return [_anchor_world, _hit_normal]
+		DrawState.HEIGHT:
+			var up: Vector3 = _surface_basis.y if _align_to_surface else Vector3.UP
+			if _TRANSFORM_HELPERS_SCRIPT.is_along_grid(up):
+				return [_anchor_world, _TRANSFORM_HELPERS_SCRIPT.facing_axis(view, up)]
+			return [_anchor_world, _hit_normal]
+	return []
+
+
 func build_state_label(shift_held: bool, ctrl_held: bool) -> String:
-	return _OVERLAY_SCRIPT.state_label(_shape_name, _state, shift_held, ctrl_held)
+	return "%s | %s" % [
+			_OVERLAY_SCRIPT.state_label(_shape_name, _state, shift_held, ctrl_held), grid.hint()]
 
 
 func build_dims_label() -> String:
@@ -352,17 +369,7 @@ func build_dims_label() -> String:
 # ---------------------------------------------------------------------------
 
 func _handle_mouse_motion(camera: Camera3D, event: InputEventMouseMotion) -> void:
-	var screen_pos: Vector2
-	if _mouse_captured:
-		if _capture_filter_count > 0:
-			if event.relative.length_squared() > 50.0 * 50.0:
-				_capture_filter_count -= 1
-				return
-			_capture_filter_count = 0
-		_prev_mouse_pos += event.relative
-		screen_pos = _prev_mouse_pos
-	else:
-		screen_pos = event.position
+	var screen_pos: Vector2 = event.position
 	_last_screen_pos = screen_pos
 	_last_camera = camera
 	match _state:
@@ -400,57 +407,49 @@ func _handle_mouse_button(camera: Camera3D, event: InputEventMouseButton) -> boo
 			_let_go_of_point()
 			if not was_moved:
 				_add_plan_point(camera, event.position)
-		return true
+	elif event.pressed:
+		_click(camera, event.position)
+	return true
+
+
+## End the current step.  A step that has no size yet goes on, so a double click is harmless.
+func _click(camera: Camera3D, screen_pos: Vector2) -> void:
 	match _state:
 		DrawState.POSITION:
-			if event.pressed:
-				_anchor_world = _current_hit_pos(camera, event.position)
-				_update_placement(camera, event.position)
-				if _MAPPING_SCRIPT.needs_polygon_step(_shape_name):
-					_state = DrawState.POLYGON
-					_polygon_points.clear()
-					_polygon_points.append(_anchor_world)
-					_drawn_height = 0.0
-					_hide_ghost()
-				else:
-					_state = DrawState.BASE
-					_drawn_width = 0.0
-					_drawn_depth = 0.0
-					_drawn_height = 0.0
-					_drag_dir_x = 1.0
-					_drag_dir_z = 1.0
-					_hide_ghost()
-					_capture_mouse(event.position)
-				return true
+			_anchor_world = _current_hit_pos(camera, screen_pos)
+			_update_placement(camera, screen_pos)
+			_drawn_height = 0.0
+			_hide_ghost()
+			if _MAPPING_SCRIPT.needs_polygon_step(_shape_name):
+				_state = DrawState.POLYGON
+				_polygon_points.clear()
+				_polygon_points.append(_anchor_world)
+			else:
+				_state = DrawState.BASE
+				_drawn_width = 0.0
+				_drawn_depth = 0.0
+				_drag_dir_x = 1.0
+				_drag_dir_z = 1.0
 		DrawState.BASE:
-			if not event.pressed:
-				if not _MAPPING_SCRIPT.needs_height_step(_shape_name):
-					_commit_shape()
-					return true
-				_state = DrawState.HEIGHT
-				_drawn_height = 0.0
-				_last_drawn_key = ""
-				_last_topology_key = ""
-				_last_edge_count = -1
-				return true
-		DrawState.POLYGON:
-			if event.pressed:
-				var hit: Vector3 = _current_hit_pos(camera, event.position)
-				if _polygon_points.size() >= 3:
-					var dist: float = hit.distance_to(_polygon_points[0])
-					var screen_dist: float = camera.unproject_position(hit).distance_to(
-						camera.unproject_position(_polygon_points[0]))
-					if screen_dist < _polygon_close_threshold * 80.0:
-						_close_polygon_and_advance()
-						return true
-				_polygon_points.append(hit)
-				_ghost_dirty = true
-				return true
-		DrawState.HEIGHT:
-			if event.pressed:
+			if _drawn_width == 0.0:
+				return
+			if not _MAPPING_SCRIPT.needs_height_step(_shape_name):
 				_commit_shape()
-				return true
-	return false
+				return
+			_begin_height(camera, screen_pos)
+		DrawState.POLYGON:
+			var hit: Vector3 = _current_hit_pos(camera, screen_pos)
+			if _polygon_points.size() >= 3:
+				var screen_dist: float = camera.unproject_position(hit).distance_to(
+					camera.unproject_position(_polygon_points[0]))
+				if screen_dist < _polygon_close_threshold * 80.0:
+					_close_polygon_and_advance()
+					return
+			_polygon_points.append(hit)
+			_ghost_dirty = true
+		DrawState.HEIGHT:
+			if _drawn_height > 0.0:
+				_commit_shape()
 
 
 ## Add a point, or take hold of the one that is there.  Whether that is a click or a drag
@@ -521,11 +520,16 @@ func _plan_point(camera: Camera3D, screen_pos: Vector2) -> Vector3:
 		if placement == null:
 			return Vector3.ZERO
 		result = placement.world_pos
-	if not Input.is_key_pressed(KEY_CTRL):
-		var step: float = _TRANSFORM_HELPERS_SCRIPT.get_snap_step(_snap_step)
-		result.x = snappedf(result.x, step)
-		result.z = snappedf(result.z, step)
-	return result
+	_cursor_normal = Vector3.UP
+	_cursor = _snapped_to_plane(result, _cursor_normal)
+	return _cursor
+
+
+func _snapped_to_plane(point: Vector3, normal: Vector3) -> Vector3:
+	var step: float = grid.step(Input.is_key_pressed(KEY_CTRL))
+	if step == 0.0:
+		return point
+	return _TRANSFORM_HELPERS_SCRIPT.snap_to_plane_grid(point, Plane(normal, point), step)
 
 
 func _close_polygon_and_advance() -> void:
@@ -537,30 +541,16 @@ func _close_polygon_and_advance() -> void:
 		centroid += p
 	centroid /= float(_polygon_points.size())
 	_anchor_world = centroid
+	_begin_height(_last_camera, _last_screen_pos)
+
+
+func _begin_height(camera: Camera3D, screen_pos: Vector2) -> void:
 	_state = DrawState.HEIGHT
+	_height_origin = _project_to_surface_plane(camera, screen_pos)
 	_drawn_height = 0.0
 	_last_drawn_key = ""
 	_last_topology_key = ""
 	_last_edge_count = -1
-	_capture_mouse(_last_screen_pos)
-
-
-func _capture_mouse(initial_pos: Vector2 = Vector2.ZERO) -> void:
-	if _mouse_captured:
-		return
-	_saved_mouse_mode = Input.mouse_mode
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_mouse_captured = true
-	_prev_mouse_pos = initial_pos
-	_capture_filter_count = 2
-
-
-func _release_mouse_capture() -> void:
-	if not _mouse_captured:
-		return
-	Input.mouse_mode = _saved_mouse_mode
-	_mouse_captured = false
-	_capture_filter_count = 0
 
 
 # ---------------------------------------------------------------------------
@@ -589,17 +579,11 @@ func _current_hit_pos(camera: Camera3D, screen_pos: Vector2) -> Vector3:
 	var edited: GoBuildMeshInstance = _edited_node
 	var placement := _SHAPE_PLACEMENT_SCRIPT.find_placement(
 			camera, screen_pos, edited, _ghost)
-	if placement != null:
-		if _align_to_surface:
-			var snap: float = _TRANSFORM_HELPERS_SCRIPT.get_snap_step(_snap_step)
-			if snap > 0.0 and Input.is_key_pressed(KEY_CTRL):
-				var snapped: Vector3 = Vector3(
-					snappedf(placement.world_pos.x, snap),
-					placement.world_pos.y,
-					snappedf(placement.world_pos.z, snap))
-				return snapped
-		return placement.world_pos
-	return Vector3.ZERO
+	if placement == null:
+		return Vector3.ZERO
+	_cursor_normal = placement.hit_normal
+	_cursor = _snapped_to_plane(placement.world_pos, _cursor_normal)
+	return _cursor
 
 
 func _project_to_surface_plane(camera: Camera3D, screen_pos: Vector2) -> Vector3:
@@ -612,19 +596,20 @@ func _project_to_surface_plane(camera: Camera3D, screen_pos: Vector2) -> Vector3
 	return _anchor_world
 
 
+## How far above [member _height_origin] the cursor is, so that the point under it follows it.
 func _project_height(camera: Camera3D, screen_pos: Vector2) -> float:
 	var normal_dir: Vector3 = _surface_basis.y if _align_to_surface else Vector3.UP
-	var cam_forward: Vector3 = -camera.global_basis.z.normalized()
-	var plane_normal: Vector3 = cam_forward
-	if absf(plane_normal.dot(normal_dir)) > 0.999:
-		plane_normal = camera.global_basis.x.normalized()
-	var plane := Plane(plane_normal, _anchor_world)
+	# Facing the camera, but upright, or the height would not keep up with the cursor.
+	var plane_normal: Vector3 = camera.global_basis.z.slide(normal_dir)
+	if plane_normal.length() < 0.05:
+		plane_normal = camera.global_basis.x
+	var plane := Plane(plane_normal.normalized(), _height_origin)
 	var ray_origin: Vector3 = camera.project_ray_origin(screen_pos)
 	var ray_dir: Vector3 = camera.project_ray_normal(screen_pos)
 	var hit := plane.intersects_ray(ray_origin, ray_dir)
 	if hit == null:
 		return _drawn_height
-	var diff: Vector3 = (hit as Vector3) - _anchor_world
+	var diff: Vector3 = (hit as Vector3) - _height_origin
 	var h: float = diff.dot(normal_dir)
 	if h < _MIN_DIM:
 		h = _MIN_DIM
@@ -657,15 +642,20 @@ func _update_base(
 		var m: float = maxf(w, d)
 		w = m
 		d = m
-	if ctrl_held:
-		var step: float = _TRANSFORM_HELPERS_SCRIPT.get_snap_step(_snap_step)
-		if step > 0.0:
-			w = snappedf(w, step)
-			d = snappedf(d, step)
-	_drawn_width = maxf(w, _MIN_DIM)
-	_drawn_depth = maxf(d, _MIN_DIM)
 	_drag_dir_x = signf(signed_w) if not is_zero_approx(signed_w) else 1.0
 	_drag_dir_z = signf(signed_d) if not is_zero_approx(signed_d) else 1.0
+	var step: float = grid.step(ctrl_held)
+	_drawn_width = _snapped_length(right * _drag_dir_x, w, step)
+	_drawn_depth = _snapped_length(fwd * _drag_dir_z, d, step)
+
+
+## [param length], measured from the anchor, or as near to it as the grid allows.  Never zero.
+func _snapped_length(direction: Vector3, length: float, step: float) -> float:
+	if step == 0.0:
+		return maxf(length, _MIN_DIM)
+	var snapped_length: float = _TRANSFORM_HELPERS_SCRIPT.snap_move(
+			_anchor_world, direction * length, [direction], step).dot(direction)
+	return snapped_length if snapped_length > _MIN_DIM else snapped_length + step
 
 
 func _update_height(
@@ -678,12 +668,8 @@ func _update_height(
 	if not _MAPPING_SCRIPT.needs_polygon_step(_shape_name) and shift_held:
 		var m: float = maxf(_drawn_width, _drawn_depth)
 		h = m
-	if ctrl_held:
-		var step: float = _TRANSFORM_HELPERS_SCRIPT.get_snap_step(_snap_step)
-		if step > 0.0:
-			h = snappedf(h, step)
-	var old_h: float = _drawn_height
-	_drawn_height = maxf(h, _MIN_DIM)
+	_drawn_height = _snapped_length(
+			_surface_basis.y if _align_to_surface else Vector3.UP, h, grid.step(ctrl_held))
 
 
 # ---------------------------------------------------------------------------
@@ -1052,18 +1038,7 @@ func _get_current_ghost_pos() -> Vector3:
 		return Vector3.ZERO
 	if _MAPPING_SCRIPT.needs_plan_step(_shape_name):
 		return _plan_point(_last_camera, _last_screen_pos)
-	var placement := _SHAPE_PLACEMENT_SCRIPT.find_placement(
-		_last_camera, _last_screen_pos, _edited_node, _ghost)
-	if placement != null:
-		if _align_to_surface:
-			var snap: float = _TRANSFORM_HELPERS_SCRIPT.get_snap_step(_snap_step)
-			if snap > 0.0 and Input.is_key_pressed(KEY_CTRL):
-				return Vector3(
-					snappedf(placement.world_pos.x, snap),
-					placement.world_pos.y,
-					snappedf(placement.world_pos.z, snap))
-		return placement.world_pos
-	return Vector3.ZERO
+	return _current_hit_pos(_last_camera, _last_screen_pos)
 
 
 func _remove_ghost() -> void:
@@ -1309,7 +1284,6 @@ func _commit_shape() -> void:
 	if _shape_name.is_empty() or _plugin == null:
 		cancel()
 		return
-	_release_mouse_capture()
 	var params: Dictionary
 	var is_polygon: bool = _MAPPING_SCRIPT.needs_polygon_step(_shape_name)
 	var is_plan: bool = _MAPPING_SCRIPT.needs_plan_step(_shape_name)

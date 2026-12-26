@@ -3,7 +3,7 @@
 ## Modelled on the Clip tool in s&box's Hammer.  Drag a line over a surface; the
 ## clip plane runs through the line, straight into the surface.  The result is
 ## previewed while the line's ends, or the whole line, are dragged into place.
-## Points snap to the world grid unless Ctrl is held.
+## Points snap to [member grid].
 ##
 ## Clicking away from the mesh draws on the last surface used, or else on the grid
 ## plane facing the camera.  Orthogonal views always use the plane facing the camera.
@@ -32,12 +32,12 @@ const _CLIP_OP_SCRIPT       := preload("res://addons/go_build/mesh/operations/cl
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _PICKING_SCRIPT       := preload("res://addons/go_build/core/picking_helper.gd")
 const _HELPERS_SCRIPT       := preload("res://addons/go_build/core/go_build_transform_helpers.gd")
+const _GRID_SCRIPT          := preload("res://addons/go_build/core/go_build_grid.gd")
 
 ## Screen distance within which a press grabs an end of the line, or the line.
 const _GRAB_PX: float = 12.0
 
-## Grid step chosen in the toolbar; not positive means the editor's own.
-var snap_step_override: float = -1.0
+var grid := GoBuildGrid.new()
 
 # These two are kept from one use of the tool to the next.
 var _keep: Keep = Keep.FRONT
@@ -61,6 +61,7 @@ var _grab_end: Vector3 = Vector3.ZERO
 
 ## Where a press would start a line, or [constant Vector3.INF].
 var _hover: Vector3 = Vector3.INF
+var _hover_normal: Vector3 = Vector3.UP
 var _last_camera: Camera3D = null
 
 
@@ -108,6 +109,15 @@ func is_active() -> bool:
 
 func has_line() -> bool:
 	return _has_line
+
+
+## Where to show the grid, as a point and the normal of the plane, or empty.
+func grid_spot() -> Array[Vector3]:
+	if _has_line or _drag != Drag.NONE:
+		return [_end, _surface.normal]
+	if _hover.is_finite():
+		return [_hover, _hover_normal]
+	return []
 
 
 func _forget_line() -> void:
@@ -183,6 +193,7 @@ func _handle_motion(camera: Camera3D, event: InputEventMouseMotion) -> int:
 		_drag = Drag.NONE  # The release happened outside the viewport.
 	if _drag == Drag.NONE:
 		var surface: Plane = _surface_at(camera, event.position)
+		_hover_normal = surface.normal
 		_hover = _snapped(
 				_cast(camera, event.position, surface), surface, event.ctrl_pressed)
 		return 0
@@ -262,11 +273,11 @@ static func local_plane(
 	return -plane if keep == Keep.BACK else plane
 
 
-func _snapped(point: Vector3, plane: Plane, free: bool) -> Vector3:
-	if free or not point.is_finite():
+func _snapped(point: Vector3, plane: Plane, is_ctrl_held: bool) -> Vector3:
+	var step: float = grid.step(is_ctrl_held)
+	if step == 0.0 or not point.is_finite():
 		return point
-	return GoBuildTransformHelpers.snap_to_plane_grid(
-			point, plane, GoBuildTransformHelpers.get_snap_step(snap_step_override))
+	return GoBuildTransformHelpers.snap_to_plane_grid(point, plane, step)
 
 
 static func _cast(camera: Camera3D, screen_pos: Vector2, plane: Plane) -> Vector3:
@@ -355,12 +366,7 @@ func overlay_data() -> Dictionary:
 
 func hint_text() -> String:
 	if not _has_line:
-		return "Clip — Drag a line across the mesh | %s | Esc: exit" % _grid_hint()
+		return "Clip — Drag a line across the mesh | %s | Esc: exit" % grid.hint()
 	return ("Clip — Keep: %s (Shift+X) | Cap: %s (C) | %s"
 			+ " | Enter: apply | Space: apply and continue | Esc: cancel") % [
-			["front", "back", "both"][_keep], "on" if _cap else "off", _grid_hint()]
-
-
-func _grid_hint() -> String:
-	return "Grid: %s m ([ ]) | Ctrl: no snap" % String.num(
-			GoBuildTransformHelpers.get_snap_step(snap_step_override), 3)
+			["front", "back", "both"][_keep], "on" if _cap else "off", grid.hint()]

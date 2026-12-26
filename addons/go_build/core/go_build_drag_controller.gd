@@ -236,6 +236,22 @@ func is_overlay_only() -> bool:
 	return _overlay_only
 
 
+## Where to show the grid during a move, as a point and the normal of the plane.  Empty if
+## what is dragged does not end on lines of the grid.
+func grid_spot(view: Vector3) -> Array[Vector3]:
+	if _op == null or _op.snap_directions.is_empty() \
+			or _op.snap_mode != GoBuildDragOperation.SnapMode.WORLD_GRID \
+			or not _op.snap_directions.all(GoBuildTransformHelpers.is_along_grid):
+		return []
+	var at: Vector3 = _op.snap_start + _op.node.global_transform.basis * _raw_translate
+	match _op.snap_directions.size():
+		1:
+			return [at, GoBuildTransformHelpers.facing_axis(view, _op.snap_directions[0])]
+		2:
+			return [at, _op.snap_directions[0].cross(_op.snap_directions[1])]
+	return [at, GoBuildTransformHelpers.facing_axis(view)]
+
+
 func get_cached_camera() -> Camera3D:
 	if _cached_camera == null and Engine.is_editor_hint():
 		var sv: SubViewport = EditorInterface.get_editor_viewport_3d(0)
@@ -378,7 +394,7 @@ func _update_gizmo_drag(
 		return
 
 	var precision_mult: float = _PRECISION_MULTIPLIER_VAL if shift_pressed else 1.0
-	var snap_enabled: bool = ctrl_pressed
+	var snap_enabled: bool = op.snap_to_grid != ctrl_pressed
 	var snap_step: float = op.snap_step
 	var world_centroid: Vector3 = node.global_transform * op.drag_centroid
 	var node_xform: Transform3D = node.global_transform
@@ -422,7 +438,6 @@ func _compute_frame_result(
 	# Snap is applied to a copy for display/mutation — never overwriting the
 	# raw total — so small deltas can cross grid boundaries over multiple frames.
 	var frame_result: GoBuildDeltaStrategy.StrategyResult
-	var local_centroid: Vector3 = op.drag_centroid
 
 	match op.delta_mode:
 		GoBuildDragOperation.DeltaMode.AXIS_PROJECT:
@@ -432,8 +447,7 @@ func _compute_frame_result(
 			_raw_translate += frame_result.vec_value
 			var result_val: Vector3 = _raw_translate
 			if snap_enabled:
-				result_val = _snap_translate(result_val, local_centroid,
-						node_xform, snap_step, op.snap_mode)
+				result_val = _snap_translate(result_val, node_xform, op)
 			var total_result := GoBuildDeltaStrategy.StrategyResult.new()
 			total_result.vec_value = result_val
 			return total_result
@@ -445,8 +459,7 @@ func _compute_frame_result(
 			_raw_translate += frame_result.vec_value
 			var result_val: Vector3 = _raw_translate
 			if snap_enabled:
-				result_val = _snap_translate(result_val, local_centroid,
-						node_xform, snap_step, op.snap_mode)
+				result_val = _snap_translate(result_val, node_xform, op)
 			var total_result := GoBuildDeltaStrategy.StrategyResult.new()
 			total_result.vec_value = result_val
 			return total_result
@@ -458,8 +471,7 @@ func _compute_frame_result(
 			_raw_translate += frame_result.vec_value
 			var result_val: Vector3 = _raw_translate
 			if snap_enabled:
-				result_val = _snap_translate(result_val, local_centroid,
-						node_xform, snap_step, op.snap_mode)
+				result_val = _snap_translate(result_val, node_xform, op)
 			var total_result := GoBuildDeltaStrategy.StrategyResult.new()
 			total_result.vec_value = result_val
 			return total_result
@@ -523,31 +535,18 @@ func _compute_frame_result(
 	return null
 
 
-## Snap a translate delta based on [param snap_mode].
+## Snap a translate delta, in mesh space, to the grid.  See
+## [method GoBuildTransformHelpers.snap_move].
 ##
-## [code]WORLD_GRID[/code] (default): snaps the centroid's final world position
-## to absolute grid lines, so objects naturally land on grid crossings regardless
-## of their starting offset.
+## [code]WORLD_GRID[/code] (default) ends on the grid lines of the world.
 ##
-## [code]DELTA_GRID[/code]: snaps the cumulative displacement to grid increments,
-## matching the behaviour of older GoBuild versions where each drag shifts by
-## multiples of the grid step from the drag start position.
+## [code]DELTA_GRID[/code] moves by whole grid steps from wherever the drag began.
 static func _snap_translate(
-		raw_delta: Vector3,
-		local_centroid: Vector3,
-		node_xform: Transform3D,
-		snap_step: float,
-		snap_mode: int,
-) -> Vector3:
-	match snap_mode:
-		GoBuildDragOperation.SnapMode.WORLD_GRID:
-			var tentative_local: Vector3 = local_centroid + raw_delta
-			var snapped_world: Vector3 = (node_xform * tentative_local).snapped(
-					Vector3.ONE * snap_step)
-			return node_xform.inverse() * snapped_world - local_centroid
-		GoBuildDragOperation.SnapMode.DELTA_GRID:
-			return raw_delta.snapped(Vector3.ONE * snap_step)
-	return raw_delta
+		raw_delta: Vector3, node_xform: Transform3D, op: GoBuildDragOperation) -> Vector3:
+	var start: Vector3 = op.snap_start \
+			if op.snap_mode == GoBuildDragOperation.SnapMode.WORLD_GRID else Vector3.ZERO
+	return node_xform.basis.inverse() * GoBuildTransformHelpers.snap_move(
+			start, node_xform.basis * raw_delta, op.snap_directions, op.snap_step)
 
 
 func _apply_strategy_result(
@@ -720,8 +719,8 @@ func _update_param_drag(ctrl_pressed: bool = false) -> void:
 			+ tracker_delta * op.units_per_pixel * precision_mult
 	var clamped: float = clampf(raw, op.param_min, op.param_max)
 	var hit_bound: bool = clamped != raw
-	if ctrl_pressed and op.snap_step > 0.0:
-		clamped = snappedf(clamped, op.snap_step)
+	if op.snap_to_grid != ctrl_pressed and op.snap_step > 0.0:
+		clamped = clampf(snappedf(clamped, op.snap_step), op.param_min, op.param_max)
 	if op.snap_to_start and absf(clamped - op.param_start) < op.snap_threshold:
 		clamped = op.param_start
 

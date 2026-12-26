@@ -45,6 +45,33 @@ static func next_snap_preset(
 	return found
 
 
+static func is_along_grid(direction: Vector3) -> bool:
+	return absf(direction[direction.abs().max_axis_index()]) > 0.9999
+
+
+## The world axis closest to [param view] of those at right angles to [param along], which has
+## to follow the grid, or of all of them.  It is the normal of the plane that shows a grid best.
+static func facing_axis(view: Vector3, along: Vector3 = Vector3.ZERO) -> Vector3:
+	var sizes: Vector3 = view.abs()
+	if along != Vector3.ZERO:
+		sizes[along.abs().max_axis_index()] = -1.0
+	return get_local_axis(sizes.max_axis_index())
+
+
+## [param move], a move from [param start], changed so that it ends on the grid, measured along
+## each of [param directions].  Nothing moves in any other direction.  Directions that do not
+## follow the grid have no lines to end on, so there the distance is snapped instead.
+static func snap_move(
+		start: Vector3, move: Vector3, directions: Array[Vector3], step: float) -> Vector3:
+	var result: Vector3 = Vector3.ZERO
+	for direction: Vector3 in directions:
+		var from: float = 0.0
+		if is_along_grid(direction):
+			from = start.dot(direction)
+		result += direction * (snappedf(from + move.dot(direction), step) - from)
+	return result
+
+
 ## Snap [param point], which lies on [param plane], to the world grid while staying on
 ## the plane: the nearest point where a grid line passes through it.  On a plane along
 ## the grid that is a grid corner.

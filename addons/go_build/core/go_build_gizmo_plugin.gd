@@ -28,6 +28,7 @@ const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh
 const _SEL_MGR_SCRIPT       := preload("res://addons/go_build/core/selection_manager.gd")
 const _MESH_INSTANCE_SCRIPT  := preload(_MESH_INSTANCE_SCRIPT_PATH)
 const _DRAG_OP_SCRIPT        := preload("res://addons/go_build/core/go_build_drag_operation.gd")
+const _GRID_SCRIPT           := preload("res://addons/go_build/core/go_build_grid.gd")
 
 ## Must match [constant GoBuildGizmo.AXIS_HANDLE_OFFSET].
 const AXIS_HANDLE_OFFSET: int = 1_000_000
@@ -216,11 +217,11 @@ var plane_quad_mesh_xz: ArrayMesh
 ## A single shared mesh — positioned and scaled per-axis at draw time.
 var scale_cube_mesh: ArrayMesh
 
-## Ctrl-snap step override.
-var snap_step_override: float = -1.0
-## Ctrl-snap step for rotation (degrees).
+## What moves snap to, and whether rotating and scaling snap.
+var grid := GoBuildGrid.new()
+## Snap step for rotation (degrees).
 var rot_snap_override: float = 15.0
-## Ctrl-snap step for scale ratio.
+## Snap step for scale ratio.
 var scale_snap_override: float = 0.1
 ## Snap mode: world-grid (absolute) vs delta-grid (incremental).
 var snap_mode_override: int = GoBuildDragOperation.SnapMode.WORLD_GRID

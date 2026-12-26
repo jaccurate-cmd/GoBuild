@@ -12,6 +12,7 @@ enum DrawState { IDLE, POSITION, BASE, HEIGHT, POLYGON, PLAN }
 
 const _MAPPING_SCRIPT := \
 		preload("res://addons/go_build/mesh/generators/shape_param_mapping.gd")
+const _CANCEL_HINT := "Right-click: Cancel"
 
 
 static func state_label(
@@ -24,20 +25,20 @@ static func state_label(
 		return ""
 	match state:
 		DrawState.POSITION:
-			return "Create %s — Click to place" % shape_name
+			return "Create %s — Click to place | %s" % [shape_name, _CANCEL_HINT]
 		DrawState.BASE:
 			var shift_hint: String = "Shift: Circle" \
 					if _MAPPING_SCRIPT.is_radial(shape_name) else "Shift: Square"
-			var parts: Array[String] = ["Set Width/Depth", shift_hint, "Ctrl: Snap"]
+			var parts: Array[String] = ["Click to set Width/Depth", shift_hint, _CANCEL_HINT]
 			return "Create %s — %s" % [shape_name, " | ".join(parts)]
 		DrawState.HEIGHT:
-			var parts2: Array[String] = ["Set Height", "Shift: Uniform", "Ctrl: Snap"]
+			var parts2: Array[String] = ["Click to set Height", "Shift: Uniform", _CANCEL_HINT]
 			return "Create %s — %s" % [shape_name, " | ".join(parts2)]
 		DrawState.POLYGON:
 			return "Create %s — Click vertices, close loop or Enter to finish" % shape_name
 		DrawState.PLAN:
 			return ("Create %s — Click points | Drag: Move Point | Enter: Build | Space: New Line"
-					+ " | Backspace: Undo Point | Ctrl: No Snap | Esc: Cancel") % shape_name
+					+ " | Backspace: Undo Point | Esc: Cancel") % shape_name
 	return ""
 
 
@@ -79,4 +80,5 @@ static func _fmt(v: float) -> String:
 		return "0"
 	if absf(v) >= 100.0:
 		return "%.1f" % v
-	return "%.2f" % v
+	# The finer grid sizes have more than two decimals.
+	return "%.2f" % v if is_equal_approx(v, snappedf(v, 0.01)) else String.num(v, 4)

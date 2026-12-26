@@ -276,8 +276,7 @@ func _set_handle(_id: int, _secondary: bool, camera: Camera3D, point: Vector2) -
 	if _resize == null:
 		return
 	var plugin = _manual_plugin_ref if _manual_plugin_ref != null else get_plugin()
-	_resize.drag_to(camera, point, 0.0 if Input.is_key_pressed(KEY_CTRL)
-			else GoBuildTransformHelpers.get_snap_step(plugin.snap_step_override))
+	_resize.drag_to(camera, point, plugin.grid.step(Input.is_key_pressed(KEY_CTRL)))
 
 
 func _commit_handle(_id: int, _secondary: bool, _restore: Variant, cancel: bool) -> void:

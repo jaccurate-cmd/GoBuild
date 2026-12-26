@@ -71,14 +71,18 @@ Switches the active gizmo drawn on the selected mesh. These follow Godot's own e
 Modifiers change what happens when you drag in the viewport. The gizmo tool (W/E/R) determines
 the base operation; the modifier overlays a context-specific action on top.
 
+Everything snaps while **Snap** in the toolbar is on, which it is by default. Hold `Ctrl` for the
+opposite. `[` and `]` make the grid finer and coarser, from 1.6 cm to 4 m. The grid shows in blue where
+you work, and hides while nothing snaps.
+
 | Modifier + Drag | Translate (W) | Scale (R) | Rotate (E) |
 |---|---|---|---|
-| Plain drag on handle | Move selected | Scale selected | Rotate selected |
-| `Ctrl` + drag | Grid-snapped move | Grid-snapped scale | — |
+| Plain drag on handle | Snapped move | Snapped scale | Snapped rotate |
+| `Ctrl` + drag | Free move | Free scale | Free rotate |
 | `V` + drag | Vertex-snapped move | — | — |
 | `Shift` + drag (Face mode) | **Extrude face** along normal | **Inset face** inward | — |
 | `Shift` + drag (Edge mode) | **Extrude edge** → new quad | — | — |
-| `Shift+Ctrl` + drag | Extrude / Inset + grid snap | — | — |
+| `Shift+Ctrl` + drag | Extrude / Inset without snap | — | — |
 
 Status: plain drag/Ctrl/V on Translate = ✅; all Shift+drag variants = 📋 Planned.
 
@@ -144,7 +148,7 @@ This teaches shortcuts while you work — you see what the modifier will do befo
 | `Shift` held (face, translate) | **"Extrude"** | Extrude button | "Shift+drag to extrude face" |
 | `Shift` held (edge, translate) | **"Extrude Edge"** | — | "Shift+drag to extrude edge" |
 | `Shift` held (face, scale) | **"Inset"** | Inset button | "Shift+drag to inset face" |
-| `Ctrl` held | "Snap" | — | "Ctrl+drag for grid snap" |
+| `Ctrl` held | "No Snap", or "Snap" if Snap is off | — | "Ctrl+drag: no snap" |
 | `V` held | "Vertex Snap" | — | "V+drag to snap to vertex" |
 | `Alt` held | — | — | *(reserved for loop select — future)* |
 

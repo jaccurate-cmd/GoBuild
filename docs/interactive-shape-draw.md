@@ -14,20 +14,23 @@ enum DrawState { IDLE, POSITION, BASE, HEIGHT }
 |---|---|---|---|
 | `IDLE` | Shape button / context menu | `POSITION` | Activate controller; spawn ghost (default size); ghost follows cursor via raycast |
 | `POSITION` | Mouse motion | `POSITION` | Raycast updates ghost position |
-| `POSITION` | Left click | `BASE` | Lock anchor point at hit position; begin base drag |
-| `BASE` | Mouse drag (held) | `BASE` | Base rectangle drawn anchor→cursor; ghost + dims update |
-| `BASE` | Left release | `HEIGHT` | Commit base dimensions; begin height phase |
-| `HEIGHT` | Mouse motion | `HEIGHT` | Height scales along normal; ghost + dims update |
+| `POSITION` | Left click | `BASE` | Lock anchor point at hit position; begin the base |
+| `BASE` | Mouse motion (no button) | `BASE` | Base rectangle drawn anchor→cursor; ghost + dims update |
+| `BASE` | Left click | `HEIGHT` | Commit base dimensions; begin height phase |
+| `HEIGHT` | Mouse motion | `HEIGHT` | Height along the normal, from where the base was clicked; ghost + dims update |
 | `HEIGHT` | Left click | `IDLE` | Commit shape via `insert_shape()` with undo/redo |
 | Any draw state | Escape / Right-click | `IDLE` | Cancel; remove ghost; no node inserted |
 
-**Plane exception:** BASE release commits immediately (skips HEIGHT).
+**Plane exception:** the BASE click commits immediately (skips HEIGHT).
+
+A click before the current step has a size does nothing.
+The cursor stays visible, and letting go of a button never ends a step.
 
 **Shift modifier:** Constrains base to uniform (width = depth for boxes;
 square → circle for radial). During HEIGHT, constrains height to match base
 (sphere/cube).
 
-**Ctrl modifier:** Snaps to GoBuild's grid snap settings.
+**Ctrl modifier:** Does the opposite of the Snap setting.
 
 ## AABB → Generator Parameter Mapping
 
@@ -50,9 +53,9 @@ semi-transparent blue. Rebuilds mesh on every mouse-motion during BASE/HEIGHT.
 ## Overlay Labels
 
 - **State label** (bottom-left, above mode hint): e.g.
-  `"Create Cube — Click to place"` /
-  `"Set Width/Depth | Shift: Square | Ctrl: Snap"` /
-  `"Set Height | Shift: Uniform | Ctrl: Snap"`
+  `"Create Cube — Click to place | Right-click: Cancel"` /
+  `"Click to set Width/Depth | Shift: Square | Right-click: Cancel"` /
+  `"Click to set Height | Shift: Uniform | Right-click: Cancel"`
 - **Dimensions label** (bottom-right, existing ruler position): e.g.
   `"W: 2.5m × D: 1.0m × H: 0.8m"` or `"R: 1.25m × H: 0.8m"` for radial shapes
 

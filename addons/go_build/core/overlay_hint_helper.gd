@@ -38,15 +38,18 @@ const SCALE:     int = 2
 ## [param mode]  — current selection mode.
 ## [param tmode] — current transform mode as an int (TRANSLATE / ROTATE / SCALE).
 ## [param shift] / [param ctrl] — modifier key states.
+## [param snaps] — whether drags snap without Ctrl.
 ## Returns an empty string when [param mode] is OBJECT.
 static func build_hint(
 		mode: SelectionManager.Mode,
 		tmode: int,
 		shift: bool,
-		ctrl: bool) -> String:
+		ctrl: bool,
+		snaps: bool = false) -> String:
 	if mode == SelectionManager.Mode.OBJECT:
 		return ""
 
+	var ctrl_drag: String = "No Snap" if snaps else "Snap"
 	var mode_label: String
 	match mode:
 		SelectionManager.Mode.VERTEX: mode_label = "Vertex"
@@ -61,7 +64,7 @@ static func build_hint(
 			if shift and mode == SelectionManager.Mode.FACE:
 				op = "■ INSET"
 			elif ctrl:
-				op = "■ SNAP"
+				op = "■ NO SNAP" if snaps else "■ SNAP"
 			else:
 				op = "Scale    Shift+Centre: Uniform"
 		_:  # TRANSLATE
@@ -71,7 +74,7 @@ static func build_hint(
 					SelectionManager.Mode.EDGE: op = "■ EXTRUDE EDGE"
 					_:                          op = "Move"
 			elif ctrl:
-				op = "■ SNAP"
+				op = "■ NO SNAP" if snaps else "■ SNAP"
 			else:
 				op = "Move"
 
@@ -83,7 +86,7 @@ static func build_hint(
 					hints.append("Shift: Extrude")
 				elif mode == SelectionManager.Mode.EDGE:
 					hints.append("Shift: Extrude Edge")
-				hints.append("Ctrl+Click: Toggle  Ctrl+Drag: Snap")
+				hints.append("Ctrl+Click: Toggle  Ctrl+Drag: %s" % ctrl_drag)
 				hints.append("Alt: Vertex Snap")
 				hints.append("Ctrl+=: Grow  Ctrl+-: Shrink")
 				if mode == SelectionManager.Mode.EDGE:
@@ -93,14 +96,14 @@ static func build_hint(
 			SCALE:
 				if mode == SelectionManager.Mode.FACE:
 					hints.append("Shift: Inset")
-				hints.append("Ctrl+Click: Toggle  Ctrl+Drag: Snap")
+				hints.append("Ctrl+Click: Toggle  Ctrl+Drag: %s" % ctrl_drag)
 				hints.append("Ctrl+=: Grow  Ctrl+-: Shrink")
 				if mode == SelectionManager.Mode.EDGE:
 					hints.append("Alt+Click: Loop (cycle)  Ctrl+Alt+Click: Ring")
 				elif mode == SelectionManager.Mode.FACE:
 					hints.append("Alt+Click: Path  Shift+Alt: Add to path  Ctrl+Alt+Click: Ring")
 	elif shift:
-		hints.append("+Ctrl: Snap")
+		hints.append("+Ctrl: %s" % ctrl_drag)
 
 	if hints.is_empty():
 		return "%s  ·  %s" % [mode_label, op]
@@ -120,26 +123,28 @@ static func build_panel_context(
 		tmode: int,
 		shift: bool,
 		ctrl: bool,
-		alt_key: bool) -> String:
+		alt_key: bool,
+		snaps: bool = false) -> String:
 	if mode == SelectionManager.Mode.OBJECT:
 		return ""
 
+	var snap_label: String = "■ No Snap" if snaps else "■ Snap"
 	var result: String
 	match tmode:
 		ROTATE:
-			result = "■ Snap" if ctrl else "Rotate"
+			result = snap_label if ctrl else "Rotate"
 		SCALE:
 			if shift and mode == SelectionManager.Mode.FACE:
 				result = "■ Inset"
 			elif ctrl:
-				result = "■ Snap"
+				result = snap_label
 			else:
 				result = "Scale"
 		_:  # TRANSLATE
 			if alt_key:
 				result = "■ Alt Vertex Snap"
 			elif ctrl:
-				result = "■ Snap"
+				result = snap_label
 			elif shift:
 				match mode:
 					SelectionManager.Mode.FACE: result = "■ Extrude"
