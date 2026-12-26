@@ -107,6 +107,11 @@ const _FACE_SCRIPT             := preload("res://addons/go_build/mesh/go_build_f
 ## Seam rotation in radians for cylindrical / spherical auto-UV projection.
 @export var auto_uv_seam_rotation: float = 0.0
 
+## Maps the mesh into the space that Planar UVs are projected in.  It makes up for
+## changes to the node's origin and scale, so that textures stay where they are; see
+## [GoBuildObjectTools].  Saved, but not shown in the inspector.
+@export var auto_uv_frame: Transform3D = Transform3D.IDENTITY
+
 ## Per-instance selection state: which mode is active and which elements are
 ## selected. The gizmo and panel both hold a reference to this object.
 var selection: SelectionManager = SelectionManager.new()
@@ -151,6 +156,8 @@ func _validate_property(property: Dictionary) -> void:
 				"collision_disable_mode", "collision_input_ray_pickable"]
 		if property.name in hidden:
 			property.usage = property.usage & ~PROPERTY_USAGE_EDITOR
+	if property.name == "auto_uv_frame":
+		property.usage = property.usage & ~PROPERTY_USAGE_EDITOR
 	if property.name == "auto_uv_mode":
 		# These describe a single face; they are not something to project a mesh with.
 		property.hint_string = property.hint_string.replace(",Custom:5", "").replace(",Axes:6", "")
@@ -382,7 +389,7 @@ func _apply_auto_uv() -> void:
 		return
 	match mode:
 		GoBuildFace.UvMode.PLANAR:
-			PlanarProjection.apply(go_build_mesh, auto_faces, scale, offset)
+			PlanarProjection.apply(go_build_mesh, auto_faces, scale, offset, auto_uv_frame)
 		GoBuildFace.UvMode.BOX:
 			BoxProjection.apply(go_build_mesh, auto_faces, scale, projection_xform, offset)
 		GoBuildFace.UvMode.CYLINDRICAL:
@@ -401,7 +408,8 @@ func _apply_face_projection(
 	var indices: Array[int] = [face_idx]
 	match face.uv_projection_mode:
 		GoBuildFace.UvMode.PLANAR:
-			PlanarProjection.apply(go_build_mesh, indices, face.uv_scale, face.uv_offset)
+			PlanarProjection.apply(
+				go_build_mesh, indices, face.uv_scale, face.uv_offset, auto_uv_frame)
 		GoBuildFace.UvMode.BOX:
 			BoxProjection.apply(go_build_mesh, indices, face.uv_scale, projection_xform, face.uv_offset)
 		GoBuildFace.UvMode.CYLINDRICAL:

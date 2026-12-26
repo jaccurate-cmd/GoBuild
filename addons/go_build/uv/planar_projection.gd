@@ -23,11 +23,14 @@ const _BOX_SCRIPT := preload("res://addons/go_build/uv/box_projection.gd")
 ##
 ## [param offset] is added to every UV coordinate after projection, in UV space.
 ## Use this to shift the entire face's UVs without changing the scale.
+##
+## [param transform] maps vertices into the space to project in, by default the mesh's
+## own.  See [member GoBuildMeshInstance.auto_uv_frame].
 static func apply(
 		mesh: GoBuildMesh,
 		face_indices: Array[int],
 		units_per_tile: float = 1.0,
 		offset: Vector2 = Vector2.ZERO,
+		transform: Transform3D = Transform3D.IDENTITY,
 ) -> void:
-	# Box projection in the mesh's own space.
-	BoxProjection.apply(mesh, face_indices, units_per_tile, Transform3D.IDENTITY, offset)
+	BoxProjection.apply(mesh, face_indices, units_per_tile, transform, offset)

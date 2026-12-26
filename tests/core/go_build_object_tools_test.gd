@@ -262,3 +262,91 @@ func test_separate_faces() -> void:
 	GoBuildObjectTools.separate_faces(node, [0, 1, 2, 3], _undo)
 	GoBuildObjectTools.separate([node], _undo)
 	assert_int(_undo.history.get_history_count()).is_equal(count)
+
+
+# ---------------------------------------------------------------------------
+# Textures stay put
+# ---------------------------------------------------------------------------
+
+## A wedge with slanted sides, off centre, textured by [param mode].
+func _add_textured(mode: GoBuildFace.UvMode, per_face: bool) -> GoBuildMeshInstance:
+	var node: GoBuildMeshInstance = _add("A", _root, _tilted(Vector3(3, 1, 0)))
+	node.auto_uv_mode = GoBuildFace.UvMode.PLANAR if per_face else mode
+	for vi: int in node.go_build_mesh.vertices.size():
+		var vertex: Vector3 = node.go_build_mesh.vertices[vi]
+		if vertex.y > 0.0:
+			vertex.x *= 0.3
+			vertex.z *= 0.2
+		node.go_build_mesh.vertices[vi] = vertex + Vector3(0.37, 0.61, -2.13)
+	if per_face:
+		for face: GoBuildFace in node.go_build_mesh.faces:
+			face.uv_projection_mode = mode
+	node._do_operation(func() -> void: pass)
+	return node
+
+
+func _uvs(node: GoBuildMeshInstance) -> PackedVector2Array:
+	var uvs := PackedVector2Array()
+	for face: GoBuildFace in node.go_build_mesh.faces:
+		uvs.append_array(PackedVector2Array(face.uvs))
+	return uvs
+
+
+func _check_uvs(node: GoBuildMeshInstance, expected: PackedVector2Array) -> void:
+	var actual: PackedVector2Array = _uvs(node)
+	assert_int(actual.size()).is_equal(expected.size())
+	for i: int in expected.size():
+		assert_vector(actual[i]).is_equal_approx(expected[i], Vector2.ONE * 1e-3)
+
+
+func test_textures_stay_put_in_every_mode() -> void:
+	for mode: GoBuildFace.UvMode in [GoBuildFace.UvMode.PLANAR, GoBuildFace.UvMode.BOX,
+			GoBuildFace.UvMode.CYLINDRICAL, GoBuildFace.UvMode.SPHERICAL]:
+		for per_face: bool in [false, true]:
+			var node: GoBuildMeshInstance = _add_textured(mode, per_face)
+			var before: PackedVector2Array = _uvs(node)
+			GoBuildObjectTools.center_origins([node], _undo)
+			_check_uvs(node, before)
+			GoBuildObjectTools.bake_scales([node], _undo)
+			_check_uvs(node, before)
+			GoBuildObjectTools.move_origin(node, Vector3(0.2, 0.3, 0.4), _undo)
+			_check_uvs(node, before)
+			# Nor when a later edit projects the textures again.
+			node._do_operation(func() -> void: pass)
+			_check_uvs(node, before)
+			for i: int in 3:
+				_undo.history.undo()
+			node._do_operation(func() -> void: pass)
+			_check_uvs(node, before)
+			assert_bool(node.auto_uv_frame == Transform3D.IDENTITY).is_true()
+			_undo.history.clear_history()
+			node.free()
+
+
+func test_separated_parts_keep_their_textures() -> void:
+	var node: GoBuildMeshInstance = _add_textured(GoBuildFace.UvMode.PLANAR, false)
+	var before: PackedVector2Array = _uvs(node)
+	var parts: Array[GoBuildMeshInstance] = \
+			GoBuildObjectTools.separate_faces(node, [4, 5], _undo)
+	var after: PackedVector2Array = _uvs(parts[0])
+	after.append_array(_uvs(parts[1]))
+	for i: int in before.size():
+		assert_vector(after[i]).is_equal_approx(before[i], Vector2.ONE * 1e-3)
+
+
+func test_small_scales_are_baked() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, Transform3D(
+			Basis.from_scale(Vector3.ONE * 0.01), Vector3.ZERO))
+	GoBuildObjectTools.bake_scales([node], _undo)
+	assert_vector(node.scale).is_equal_approx(Vector3.ONE, Vector3.ONE * 1e-4)
+	assert_float(node.go_build_mesh.compute_aabb().size.x).is_equal_approx(0.02, 1e-5)
+
+
+func test_texture_frame_is_saved_but_hidden() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
+	for property: Dictionary in node.get_property_list():
+		if property.name == "auto_uv_frame":
+			assert_int(property.usage & PROPERTY_USAGE_STORAGE).is_not_equal(0)
+			assert_int(property.usage & PROPERTY_USAGE_EDITOR).is_equal(0)
+			return
+	assert_bool(false).is_true()  # Not a property at all.

@@ -301,7 +301,8 @@ func _uv_project_batch(
 ) -> void:
 	match mode:
 		GoBuildFace.UvMode.PLANAR:
-			PlanarProjection.apply(_target.go_build_mesh, faces, scale, offset)
+			PlanarProjection.apply(
+				_target.go_build_mesh, faces, scale, offset, _target.auto_uv_frame)
 		GoBuildFace.UvMode.BOX:
 			BoxProjection.apply(_target.go_build_mesh, faces, scale, xform, offset)
 		GoBuildFace.UvMode.CYLINDRICAL:

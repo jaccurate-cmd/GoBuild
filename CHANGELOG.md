@@ -42,6 +42,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - **Center Origin** and **Origin to Sel.** move a node's origin to the middle of its
     mesh or of the selected elements, without moving anything else
   - **Bake Scale** puts the node's scale into the mesh
+  - Textures stay in place when the origin or scale changes, in every Auto UV mode
 - **`[` / `]`** step the grid size in the 3D viewport
 - **Half-edge topology layer** — `GoBuildHalfEdgeGraph` is now the authoritative
   connectivity structure, rebuilt alongside the edge list by `rebuild_edges()`.
@@ -102,6 +103,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Planar and Box UVs place textures upright** and match "To Grid" in the Face Texture
   drawer. They used to be flipped on floors and front walls and upside down on side walls,
   so textures on existing meshes turn the next time the mesh is edited
+- **Box UVs on unevenly scaled nodes** choose the texture direction of slanted faces by
+  where they really face. Such faces can turn the next time the mesh is edited
 - **Cylindrical UVs place textures upright** too. Existing ones flip vertically the next
   time the mesh is edited
 - **Pack Islands shrinks islands until they all fit**. Ones that did not fit used to stay

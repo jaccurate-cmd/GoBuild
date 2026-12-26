@@ -54,9 +54,11 @@ static func _apply_to_face(
 		return
 
 	var local_normal: Vector3 = mesh.compute_face_normal(face)
-	# Transform normal into projection space (inverse-transpose = basis for
-	# uniform-scale or orthogonal transforms; normalise to handle scale).
-	var normal: Vector3 = (transform.basis * local_normal).normalized()
+	# Normals need the inverse transpose, or uneven scale tilts them.
+	var to_normal: Basis = transform.basis
+	if to_normal.determinant() != 0.0:
+		to_normal = to_normal.inverse().transposed()
+	var normal: Vector3 = (to_normal * local_normal).normalized()
 	face.uvs.resize(vc)
 	for i: int in vc:
 		var point: Vector3 = transform * mesh.vertices[face.vertex_indices[i]]

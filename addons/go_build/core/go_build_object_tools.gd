@@ -5,7 +5,8 @@
 ## action to [param ur], an [EditorUndoRedoManager], or none when there is nothing to
 ## do.  The nodes must be in the tree and have a mesh.
 ##
-## Children are never disturbed: they stay where they are in the world.
+## Children are never disturbed: they stay where they are in the world.  Textures stay
+## in place too when the origin or scale changes.
 @tool
 class_name GoBuildObjectTools
 extends RefCounted
@@ -44,7 +45,7 @@ static func move_origin(node: GoBuildMeshInstance, point: Vector3, ur: Object) -
 static func bake_scales(nodes: Array[GoBuildMeshInstance], ur: Object) -> void:
 	_change_frames("Bake Scale", nodes, ur,
 			func(_node: GoBuildMeshInstance, transform: Transform3D) -> Transform3D:
-				if is_zero_approx(transform.basis.determinant()):
+				if transform.basis.determinant() == 0.0:
 					return Transform3D.IDENTITY  # Flattened; cannot be undone in the mesh.
 				var rotation := Basis(transform.basis.get_rotation_quaternion())
 				return Transform3D(rotation.inverse() * transform.basis, Vector3.ZERO))
@@ -83,7 +84,10 @@ static func _change_frames(
 		ur.add_do_property(node, "transform", transforms[node])
 		ur.add_undo_property(node, "transform", node.transform)
 	for node: GoBuildMeshInstance in changes:
-		_edit_mesh(ur, node, TransformOperation.apply.bind(changes[node]))
+		var change: Transform3D = changes[node]
+		ur.add_do_property(node, "auto_uv_frame", node.auto_uv_frame * change.affine_inverse())
+		ur.add_undo_property(node, "auto_uv_frame", node.auto_uv_frame)
+		_edit_mesh(ur, node, TransformOperation.apply.bind(change))
 	ur.commit_action()
 
 
@@ -216,7 +220,10 @@ static func _split(parts: Dictionary, ur: Object) -> Array[GoBuildMeshInstance]:
 			SeparateOperation.keep_only(part, lists[i])
 			var center: Vector3 = part.compute_aabb().get_center()
 			TransformOperation.apply(part, _shift(-center))
-			result.append(node.add_copy(ur, part, node.global_transform * _shift(center)))
+			var copy: GoBuildMeshInstance = node.add_copy(
+					ur, part, node.global_transform * _shift(center))
+			copy.auto_uv_frame = node.auto_uv_frame * _shift(center)
+			result.append(copy)
 		_edit_mesh(ur, node, SeparateOperation.keep_only.bind(lists[0]))
 	ur.commit_action()
 	for node: GoBuildMeshInstance in parts:
