@@ -286,10 +286,40 @@ func test_merge_edges_rejects_three_edges() -> void:
 	assert_bool(EdgeMergeOperation.merge_edges(mesh, picks)).is_false()
 
 
-func test_merge_edges_rejects_edges_sharing_a_vertex() -> void:
-	var mesh := _make_gapped_quads()
-	var picks: Array[int] = [mesh.find_edge(0, 1), mesh.find_edge(1, 2)]
-	assert_bool(EdgeMergeOperation.merge_edges(mesh, picks)).is_false()
+func test_merge_edges_joins_the_other_ends_of_edges_that_share_a_corner() -> void:
+	# [vertex to drop, vertex to use instead, ends of the second edge afterwards]
+	for case: Array in [[4, 1, 1, 6], [7, 2, 2, 4]]:
+		var mesh := _make_gapped_quads()
+		var corner: Vector3 = mesh.vertices[case[1]]
+		WeldOperation.apply_remap_and_clean(mesh, {case[0]: case[1]})
+		var picks: Array[int] = [mesh.find_edge(1, 2), mesh.find_edge(case[2], case[3])]
+		assert_bool(EdgeMergeOperation.merge_edges(mesh, picks)).is_true()
+		assert_int(mesh.vertices.size()).is_equal(6)
+		assert_int(mesh.faces.size()).is_equal(2)
+		assert_bool(mesh.vertices.has(corner)).is_true()
+		assert_bool(mesh.is_manifold()).is_true()
+
+
+func test_merge_edges_joins_every_touching_pair_and_leaves_the_rest() -> void:
+	# Four unit quads in a row, each with its own corners.
+	var mesh := GoBuildMesh.new()
+	for i: int in 4:
+		mesh.vertices.append_array([Vector3(i, 0, 0), Vector3(i, 0, 1),
+				Vector3(i + 1, 0, 1), Vector3(i + 1, 0, 0)] as Array[Vector3])
+		var face := GoBuildFace.new()
+		face.vertex_indices = [i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 3]
+		face.uvs = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+		mesh.faces.append(face)
+	mesh.rebuild_edges()
+	# Both sides of the first two seams, one side of the third, and an outer edge.
+	var picks: Array[int] = [mesh.find_edge(2, 3), mesh.find_edge(4, 5),
+			mesh.find_edge(6, 7), mesh.find_edge(8, 9),
+			mesh.find_edge(10, 11), mesh.find_edge(0, 1)]
+	assert_bool(EdgeMergeOperation.merge_edges(mesh, picks)).is_true()
+	assert_int(mesh.vertices.size()).is_equal(12)
+	assert_int(mesh.faces.size()).is_equal(4)
+	assert_int(mesh.find_unjoined_edges().size()).is_equal(2)
+	assert_bool(mesh.is_manifold()).is_true()
 
 
 func test_merge_edges_rejects_edges_of_the_same_face() -> void:

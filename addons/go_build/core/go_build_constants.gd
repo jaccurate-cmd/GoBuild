@@ -24,18 +24,3 @@ const EDGE_SELECTED_RIBBON_RATIO: float = 0.3
 ## Used by picking to compute a pick radius; intentionally wider than the
 ## visual ribbon so edge picking is forgiving.
 const EDGE_PICK_RIBBON_RATIO: float = 0.6
-
-## Dash length used when drawing open (boundary) edges, in local mesh space
-## before gizmo scaling.  Scaled by the gizmo scale at draw time so the dash
-## pattern holds a constant size on screen.
-const EDGE_BOUNDARY_DASH_LEN: float = 0.06
-
-## Gap between dashes when drawing open (boundary) edges, in local mesh space
-## before gizmo scaling.
-const EDGE_BOUNDARY_GAP_LEN: float = 0.04
-
-## Ceiling on the number of dashes drawn for a single open edge.
-## The dash size scales down with the camera, so without a cap a long edge
-## viewed close up would emit tens of thousands of prisms.  Past this count
-## the period is stretched to fit instead, coarsening the pattern.
-const EDGE_BOUNDARY_MAX_DASHES: int = 32

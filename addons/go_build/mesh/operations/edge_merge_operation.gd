@@ -12,7 +12,8 @@
 ##
 ##   [method merge_edges]    — take two selected edges, pair their endpoints,
 ##                             pull each pair to its midpoint and weld, closing
-##                             a seam without adding geometry.
+##                             a seam without adding geometry.  Of more than two
+##                             edges, join those that touch.
 ##
 ##   [method merge_collinear] — remove the shared vertex between two collinear
 ##                             edges so they become one longer edge, undoing a
@@ -111,27 +112,31 @@ static func _remove_duplicate_faces(mesh: GoBuildMesh) -> int:
 # Merge two edges together
 # ---------------------------------------------------------------------------
 
-## Merge exactly two edges of [param mesh] into one and return whether it ran.
+## Merge two edges of [param mesh] into one and return whether it ran.  Of more than two
+## edges, each is merged with the ones in the same place, and the rest stay as they are.
 ##
 ## Endpoints are paired by whichever of the two possible pairings is closer
-## overall, so the edges may be selected in either direction.  Each pair — plus
-## every vertex coincident with it, so split-vertex meshes stay consistent — is
+## overall, so the edges may be selected in either direction.  A corner that both
+## edges have already stays, and only the other ends are joined.  Each pair, plus
+## every vertex coincident with it so that split-vertex meshes stay consistent, is
 ## moved to its midpoint and welded.
 ##
-## Returns [code]false[/code] without touching the mesh when the selection is
-## not exactly two distinct edges, when the edges already share a vertex or a
-## face, or when their coincident groups overlap; in each of those cases a merge
-## would collapse geometry rather than close a seam.
+## Returns [code]false[/code] without touching the mesh when there are fewer than
+## two distinct edges, when none of more than two touch, when the edges belong to
+## the same face, or when their coincident groups overlap; in the last two cases a
+## merge would collapse geometry rather than close a seam.
 static func merge_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
 	if mesh == null:
 		return false
 	var valid: Array[int] = _unique_valid_edges(mesh, edge_indices)
-	if valid.size() != 2:
+	if valid.size() > 2:
+		return _merge_touching(mesh, valid)
+	if valid.size() < 2:
 		return false
 
 	var ea: GoBuildEdge = mesh.edges[valid[0]]
 	var eb: GoBuildEdge = mesh.edges[valid[1]]
-	if _edges_share_vertex(ea, eb) or _edges_share_face(ea, eb):
+	if _edges_share_face(ea, eb):
 		return false
 
 	var a0: int = ea.vertex_a
@@ -142,7 +147,8 @@ static func merge_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
 			+ mesh.vertices[a1].distance_to(mesh.vertices[b1])
 	var crossed: float = mesh.vertices[a0].distance_to(mesh.vertices[b1]) \
 			+ mesh.vertices[a1].distance_to(mesh.vertices[b0])
-	if crossed < straight:
+	var shares_corner: bool = a0 == b0 or a1 == b1
+	if a0 == b1 or a1 == b0 or (crossed < straight and not shares_corner):
 		var swap: int = b0
 		b0 = b1
 		b1 = swap
@@ -160,6 +166,37 @@ static func merge_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
 	if remap.is_empty():
 		return false
 
+	WeldOperation.apply_remap_and_clean(mesh, remap)
+	return true
+
+
+## Join those of [param edge_indices] that are open and lie on each other, and return
+## whether there were any.
+static func _merge_touching(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
+	var spots: Array[int] = WeldOperation.group_by_distance(mesh.vertices, 0.0001)
+	var edges_at: Dictionary = {}   # both spots, lowest first → Array of edges
+	var joined: Dictionary = {}     # spot → its vertices
+	for ei: int in edge_indices:
+		var edge: GoBuildEdge = mesh.edges[ei]
+		var a: int = spots[edge.vertex_a]
+		var b: int = spots[edge.vertex_b]
+		if a == b or not edge.is_boundary():
+			continue
+		var others: Array = edges_at.get_or_add(Vector2i(mini(a, b), maxi(a, b)), [])
+		for other: GoBuildEdge in others:
+			if not _edges_share_face(edge, other):
+				joined[a] = [] as Array[int]
+				joined[b] = [] as Array[int]
+		others.append(edge)
+	for vi: int in spots.size():
+		if joined.has(spots[vi]):
+			joined[spots[vi]].append(vi)
+
+	var remap: Dictionary = {}
+	for spot: int in joined:
+		_collapse_group(mesh, joined[spot], mesh.vertices[spot], remap)
+	if remap.is_empty():
+		return false
 	WeldOperation.apply_remap_and_clean(mesh, remap)
 	return true
 
@@ -283,12 +320,6 @@ static func _unique_valid_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> 
 	result.assign(seen.keys())
 	result.sort()
 	return result
-
-
-## Returns [code]true[/code] when the two edges have an endpoint in common.
-static func _edges_share_vertex(ea: GoBuildEdge, eb: GoBuildEdge) -> bool:
-	return ea.vertex_a == eb.vertex_a or ea.vertex_a == eb.vertex_b \
-			or ea.vertex_b == eb.vertex_a or ea.vertex_b == eb.vertex_b
 
 
 ## Returns [code]true[/code] when the two edges border a common face.

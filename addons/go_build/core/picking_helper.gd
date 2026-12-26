@@ -306,6 +306,9 @@ static func find_nearest_vertex(
 ## When [param threshold_px] is [code]-1.0[/code] (default), the edge pick radius
 ## is computed per-edge-midpoint through the node's global transform so it
 ## correctly accounts for perspective and non-uniform scale.
+##
+## Of open edges in the same place, the one whose face is under [param click_pos] counts, so
+## that each can be picked from its own side.
 static func find_nearest_edge(
 		camera: Camera3D,
 		click_pos: Vector2,
@@ -339,9 +342,13 @@ static func find_nearest_edge(
 
 	for idx: int in gbm.edges.size():
 		var edge: GoBuildEdge = gbm.edges[idx]
-		var mid_local: Vector3 = (gbm.vertices[edge.vertex_a] + gbm.vertices[edge.vertex_b]) * 0.5
 		var wa: Vector3 = gt * gbm.vertices[edge.vertex_a]
 		var wb: Vector3 = gt * gbm.vertices[edge.vertex_b]
+		# First, because it rules out most edges and the rest is slow.
+		var dist: float = point_to_segment_dist(
+				click_pos, camera.unproject_position(wa), camera.unproject_position(wb))
+		if dist >= best_dist:
+			continue
 		if not camera.is_position_in_frustum(wa) and not camera.is_position_in_frustum(wb):
 			continue
 		if gbm.is_edge_hidden(idx):
@@ -361,19 +368,27 @@ static func find_nearest_edge(
 			var b_occluded: bool = t_b > occlude_t + 0.001
 			if a_occluded and b_occluded:
 				continue
-		var sa: Vector2 = camera.unproject_position(wa)
-		var sb: Vector2 = camera.unproject_position(wb)
-		var dist: float = point_to_segment_dist(click_pos, sa, sb)
 		var pick_r: float
 		if use_per_edge:
+			var mid_local: Vector3 = (
+					gbm.vertices[edge.vertex_a] + gbm.vertices[edge.vertex_b]) * 0.5
 			pick_r = compute_edge_pick_radius_from_local(
 					camera, gt, mid_local, gizmo_scale)
 		else:
 			pick_r = global_pick_r
-		if dist < pick_r and dist < best_dist:
+		if dist < pick_r:
 			best_dist = dist
 			best_idx = idx
 
+	if best_idx == -1 or not gbm.edges[best_idx].is_boundary():
+		return best_idx
+	var twins: Array[int] = gbm.find_edges_touching(best_idx)
+	if twins.is_empty():
+		return best_idx
+	var face: int = find_nearest_face(camera, click_pos, node, gbm, cull_occluded)
+	for twin: int in twins:
+		if gbm.edges[twin].face_indices.has(face):
+			return twin
 	return best_idx
 
 

@@ -44,12 +44,10 @@ Owns:
 
 Owns:
 - `_redraw()`: draws vertex cubes, edge lines/ribbons, face overlays, transform handles
-- Open-edge styling: edges with one adjacent face draw as a dashed magenta run via
-  `_edge_dashed_prism_tris`, gated by `_should_style_open_edges` on an actual edge or
-  face selection — Edge mode with edges selected, or Face mode with faces selected.
-  Selection wins over the dash styling. The per-edge dash count is capped (`EDGE_BOUNDARY_MAX_DASHES`) because dash
-  size scales *down* as the camera closes in — uncapped, a long edge at close range
-  emits an unbounded vertex buffer.
+- Open-edge styling: edges with one adjacent face are pink, or yellow where they lie on
+  another one (`GoBuildMesh.find_unjoined_edges`), drawn a little into their own face. Gated by
+  `_should_style_open_edges` on an actual edge or face selection. Selection wins over the
+  colours; `plugin.gd` draws the legend from `shows_open_edges` and `shows_unjoined_edges`
 - `_add_ribbon_mesh(verts, mat)`: the single batching point for every ribbon pass, so
   each material costs exactly one `add_mesh` call per redraw
 - Reads `GoBuildGizmoPlugin.transform_mode` and `_hovered_handle_id` via `Object.get()`

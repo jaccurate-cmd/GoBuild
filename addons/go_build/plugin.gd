@@ -1043,6 +1043,8 @@ func _make_visible(visible: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
+	if _input_controller != null and event is InputEventMouse:
+		_input_controller.forget_hovered_edge()  # Until the event turns out to be a hover.
 	if _shape_draw_controller != null and _shape_draw_controller.is_active():
 		var result: int = _shape_draw_controller.handle_input(camera, event)
 		if result != 0:
@@ -1100,7 +1102,7 @@ func _forward_3d_draw_over_viewport(overlay: Control) -> void:
 	if _edited_node != null and _tool_pinner != null:
 		_tool_pinner.pin_if_active(_edited_node.selection.mode)
 	if _input_controller != null:
-		_input_controller.draw_overlay(overlay)
+		_input_controller.draw_overlay(overlay, _edited_node)
 	# Priority: drag-controller (unified indicator + text) > legacy param hint > mode hint.
 	var controller_active: bool = _drag_controller != null and _drag_controller.is_active()
 	if _input_controller != null:
@@ -1111,6 +1113,7 @@ func _forward_3d_draw_over_viewport(overlay: Control) -> void:
 		_draw_param_preview_hint(overlay)
 	else:
 		_draw_mode_hint(overlay)
+		_draw_edge_legend(overlay)
 	_draw_selection_dims(overlay)
 	_draw_shape_draw_overlay(overlay)
 	_draw_cut_overlay(overlay)
@@ -1377,13 +1380,15 @@ func _handle_delete_key() -> int:
 	return 0
 
 
-## Intercept M in Vertex mode only; pass through in all other modes.
+## Intercept M in Vertex and Edge mode; pass through in all other modes.
 func _handle_merge_key() -> int:
-	if _edited_node != null and _panel != null \
-			and _edited_node.selection.get_mode() == SelectionManager.Mode.VERTEX:
-		_panel.trigger_merge()
-		return 1
-	return 0
+	if _edited_node == null or _panel == null:
+		return 0
+	match _edited_node.selection.get_mode():
+		SelectionManager.Mode.VERTEX: _panel.trigger_merge()
+		SelectionManager.Mode.EDGE:   _panel.trigger_merge_edges()
+		_:                            return 0
+	return 1
 
 
 ## Intercept F in Edge mode only; triggers Bridge/Fill.  Pass through otherwise.
@@ -1535,6 +1540,32 @@ func _draw_mode_hint(overlay: Control) -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.0, 0.0, 0.0, 0.55))
 	overlay.draw_string(font, pos, hint,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.9, 0.9, 0.9, 0.85))
+
+
+## Say above the hint what the edge colours mean, for those that are in view.
+func _draw_edge_legend(overlay: Control) -> void:
+	if not is_instance_valid(_edited_node):
+		return
+	var entries: Array[Array] = []
+	for gizmo: Node3DGizmo in _edited_node.get_gizmos():
+		var ours := gizmo as GoBuildGizmo
+		if ours == null:
+			continue
+		if ours.shows_open_edges:
+			entries.append(["Pink: Open Edge", GoBuildGizmoPlugin.COLOR_EDGE_BOUNDARY])
+		if ours.shows_unjoined_edges:
+			entries.append(["Yellow: Touching, Not Joined (Weld in Vertex Mode joins them)",
+					GoBuildGizmoPlugin.COLOR_EDGE_UNJOINED])
+		break
+	var font: Font = ThemeDB.fallback_font
+	var fsize: int = 12
+	var pos := Vector2(8.0, overlay.size.y - 26.0)
+	for entry: Array in entries:
+		overlay.draw_string(font, pos + Vector2.ONE, entry[0],
+				HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.0, 0.0, 0.0, 0.55))
+		overlay.draw_string(font, pos, entry[0],
+				HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, entry[1])
+		pos.x += font.get_string_size(entry[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x + 16.0
 
 
 ## Draw the active parameter-preview label in the viewport overlay.

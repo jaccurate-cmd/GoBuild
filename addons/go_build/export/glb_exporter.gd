@@ -89,9 +89,7 @@ static func export_file(
 				func(face: GoBuildFace) -> bool: return face.hidden)
 	_set_hidden(mesh_instance, hidden, false)
 
-	# GLTFDocument traverses every child, so the physics body and the editor-only
-	# collision debug overlay have to come out first — the overlay is a
-	# MeshInstance3D and would otherwise be exported as a second visible mesh.
+	# GLTFDocument traverses every child, so the physics body has to come out first.
 	var detached: Array[Node] = mesh_instance.get_non_exportable_children()
 	for node: Node in detached:
 		mesh_instance.remove_child(node)
@@ -115,7 +113,7 @@ static func export_file(
 	mesh_instance.global_transform = orig_transform
 	mesh_instance.name = orig_name
 	for node: Node in detached:
-		mesh_instance.add_child(node, true)
+		mesh_instance.add_child(node, true, Node.INTERNAL_MODE_BACK)
 	_set_hidden(mesh_instance, hidden, true)
 
 	if err != OK:

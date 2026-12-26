@@ -109,6 +109,7 @@ needing to click a panel button.
 | `Delete` or `X` | Any sub-element mode | Delete selected elements | 📋 |
 | `F` | Vertex or Edge mode | Fill — create face from selected verts/edges | 📋 |
 | `M` | Vertex mode | Merge vertices (submenu: at center / at cursor / by distance) | 📋 |
+| `M` | Edge mode | Merge the two selected edges, or every touching pair of more | ✅ |
 | `Ctrl+B` | Edge mode | Bevel selected edges | 📋 |
 | `Ctrl+R` | Any | Loop cut — insert edge loop on hovered quad ring | 📋 |
 | `Shift+X` | Any | Clip — slice the mesh along a drawn line. In the tool: `Shift+X` side to keep, `C` cap, `Enter` apply, `Space` apply and continue, `Esc` cancel, `Ctrl` no snap | ✅ |

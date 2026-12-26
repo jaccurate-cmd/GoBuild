@@ -843,3 +843,45 @@ func test_hard_edges_follow_their_vertices_when_compacting() -> void:
 	m.hard_edge_pairs = [Vector2i(1, 2), Vector2i(0, 3)]
 	m.compact_vertices()
 	assert_array(m.hard_edge_pairs).is_equal([Vector2i(0, 1)])
+
+
+## Two quads side by side, of which the second has its own vertices along the shared side.
+func _make_unjoined_quads(gap: float = 0.0) -> GoBuildMesh:
+	var m := _make_xy_quad()
+	m.vertices.append_array([Vector3(1 + gap, 0, 0), Vector3(2, 0, 0), Vector3(2, 1, 0),
+			Vector3(1 + gap, 1, 0)])
+	var f := GoBuildFace.new()
+	f.vertex_indices = [4, 5, 6, 7]
+	f.uvs = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+	m.faces.append(f)
+	m.rebuild_edges()
+	return m
+
+
+func test_edges_that_touch_without_being_joined_are_found_and_weld_joins_them() -> void:
+	var m := _make_unjoined_quads()
+	var found: Dictionary = m.find_unjoined_edges()
+	assert_int(found.size()).is_equal(2)
+	for ei: int in found:
+		assert_float(m.vertices[m.edges[ei].vertex_a].x).is_equal(1.0)
+		assert_float(m.vertices[m.edges[ei].vertex_b].x).is_equal(1.0)
+	WeldOperation.apply_weld_by_threshold(m)
+	m.rebuild_edges()
+	assert_int(m.find_unjoined_edges().size()).is_equal(0)
+
+
+func test_open_edges_apart_and_closed_meshes_have_no_unjoined_edges() -> void:
+	assert_int(_make_unjoined_quads(0.01).find_unjoined_edges().size()).is_equal(0)
+	assert_int(CubeGenerator.generate().find_unjoined_edges().size()).is_equal(0)
+
+
+func test_each_of_two_touching_edges_finds_the_other_and_merge_joins_them() -> void:
+	var m := _make_unjoined_quads()
+	var pair: Array[int] = []
+	pair.assign(m.find_unjoined_edges().keys())
+	assert_array(m.find_edges_touching(pair[0])).is_equal([pair[1]])
+	assert_array(m.find_edges_touching(pair[1])).is_equal([pair[0]])
+	assert_bool(EdgeMergeOperation.merge_edges(m, pair)).is_true()
+	assert_int(m.find_unjoined_edges().size()).is_equal(0)
+	assert_int(m.vertices.size()).is_equal(6)
+	assert_int(m.faces.size()).is_equal(2)

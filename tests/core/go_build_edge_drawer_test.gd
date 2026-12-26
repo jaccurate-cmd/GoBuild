@@ -179,14 +179,14 @@ func test_merge_enabled_with_exactly_two_edges_selected() -> void:
 	assert_bool(d._merge_btn.disabled).is_false()
 
 
-func test_merge_disabled_with_three_edges_selected() -> void:
+func test_merge_enabled_with_three_edges_selected() -> void:
 	var d := _make_drawer()
 	var node := _make_node()
 	d.set_target(node)
 	node.selection.set_mode(SelectionManager.Mode.EDGE)
 	node.selection.set_selected_edges([0, 1, 2])
 	d.refresh_buttons()
-	assert_bool(d._merge_btn.disabled).is_true()
+	assert_bool(d._merge_btn.disabled).is_false()
 
 
 func test_merge_disabled_in_object_mode() -> void:

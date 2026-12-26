@@ -696,6 +696,62 @@ func get_coincident_vertices(vertex_index: int) -> Array[int]:
 	return result
 
 
+## The open edges that lie on another open edge without being joined to it, as a set of
+## edge indices.  Welding the mesh with the same [param distance] joins them.
+# ponytail: edges of different lengths that lie on each other are not found; compare
+# segments if T-junctions need marking too.
+func find_unjoined_edges(distance: float = 0.0001) -> Dictionary:
+	var open: Array[int] = []
+	var ends: Array[Vector3] = []
+	for ei: int in edges.size():
+		if edges[ei].is_boundary():
+			open.append(ei)
+			ends.append(vertices[edges[ei].vertex_a])
+			ends.append(vertices[edges[ei].vertex_b])
+	var spots: Array[int] = WeldOperation.group_by_distance(ends, distance)
+	var first_at: Dictionary = {}   # both ends, lowest first → edge
+	var result: Dictionary = {}
+	for i: int in open.size():
+		var a: int = spots[i * 2]
+		var b: int = spots[i * 2 + 1]
+		if a == b:
+			continue
+		var key := Vector2i(mini(a, b), maxi(a, b))
+		if first_at.has(key):
+			result[first_at[key]] = true
+			result[open[i]] = true
+		else:
+			first_at[key] = open[i]
+	return result
+
+
+## The other open edges between the same two places as edge [param ei].
+func find_edges_touching(ei: int, distance: float = 0.0001) -> Array[int]:
+	var a: Vector3 = vertices[edges[ei].vertex_a]
+	var b: Vector3 = vertices[edges[ei].vertex_b]
+	var result: Array[int] = []
+	for other: int in edges.size():
+		if other == ei or not edges[other].is_boundary():
+			continue
+		var c: Vector3 = vertices[edges[other].vertex_a]
+		var d: Vector3 = vertices[edges[other].vertex_b]
+		if maxf(a.distance_to(c), b.distance_to(d)) <= distance \
+				or maxf(a.distance_to(d), b.distance_to(c)) <= distance:
+			result.append(other)
+	return result
+
+
+## The direction from open edge [param edge] into its face.
+func direction_into_face(edge: GoBuildEdge) -> Vector3:
+	var face: GoBuildFace = faces[edge.face_indices[0]]
+	var along: Vector3 = vertices[edge.vertex_b] - vertices[edge.vertex_a]
+	var at: int = face.vertex_indices.find(edge.vertex_a)
+	# The ring goes counter-clockwise around the normal, so the face is on its left.
+	if face.vertex_indices[(at + 1) % face.vertex_indices.size()] != edge.vertex_b:
+		along = -along
+	return compute_face_normal(face).cross(along).normalized()
+
+
 # ---------------------------------------------------------------------------
 # Hidden faces
 # ---------------------------------------------------------------------------

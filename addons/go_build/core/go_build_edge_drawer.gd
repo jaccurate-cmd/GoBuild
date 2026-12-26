@@ -137,13 +137,14 @@ func _ready() -> void:
 	_register_op(_dissolve_btn, _cond_edge_any)
 
 	_merge_btn = _op_button("Merge",
-		"Merge two selected edges into one: their endpoints are paired, pulled\n"
+		"Merge two selected edges into one (M): their endpoints are paired, pulled\n"
 		+ "to the midpoint between them, and welded, closing the seam without\n"
-		+ "adding geometry. Requires Edge mode with exactly 2 edges selected\n"
-		+ "that share neither a vertex nor a face.")
+		+ "adding geometry. With more than two selected, every pair that touches\n"
+		+ "(yellow) is joined. Requires Edge mode with \u22652 edges selected;\n"
+		+ "two edges of the same face cannot be merged.")
 	_merge_btn.pressed.connect(_on_merge_pressed)
 	grid.add_child(_merge_btn)
-	_register_op(_merge_btn, _cond_edge_pair)
+	_register_op(_merge_btn, _cond_edge_several)
 
 	_merge_line_btn = _op_button("Merge Line",
 		"Join collinear edges by removing the vertex between them.\n"
@@ -273,11 +274,10 @@ func _cond_has_mesh() -> bool:
 			and not _target.go_build_mesh.faces.is_empty()
 
 
-## Merge pairs endpoints between two edges, which is only defined for a pair.
-func _cond_edge_pair() -> bool:
+func _cond_edge_several() -> bool:
 	return _target != null \
 			and _target.selection.get_mode() == SelectionManager.Mode.EDGE \
-			and _target.selection.get_selected_edges().size() == 2
+			and _target.selection.get_selected_edges().size() >= 2
 
 
 func _cond_edge_bridge() -> bool:
@@ -580,12 +580,16 @@ func _on_merge_pressed() -> void:
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
 		return
 	var sel_edges: Array[int] = _target.selection.get_selected_edges()
-	if sel_edges.size() != 2:
+	if sel_edges.size() < 2:
 		return
 	var edges: Array[int] = []
 	edges.assign(sel_edges)
 	_run_op("Merge Edges",
-			func(mesh: GoBuildMesh): EdgeMergeOperation.merge_edges(mesh, edges))
+			func(mesh: GoBuildMesh) -> void:
+				if not EdgeMergeOperation.merge_edges(mesh, edges):
+					push_warning("GoBuild: nothing merged. Two edges of the same face would "
+							+ "collapse it, and of more than two edges only those that "
+							+ "touch are joined"))
 
 
 func _on_merge_line_pressed() -> void:

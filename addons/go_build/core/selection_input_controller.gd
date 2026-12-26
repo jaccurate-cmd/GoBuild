@@ -41,6 +41,7 @@ const _DRAG_CTRL_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_drag_controller.gd")
 const _DRAG_OP_SCRIPT    := preload(
 		"res://addons/go_build/core/go_build_drag_operation.gd")
+const _EDGE_HOVER_SCRIPT := preload("res://addons/go_build/core/go_build_edge_hover.gd")
 const _SEL_HELPERS_SCRIPT := preload("res://addons/go_build/core/selection_helpers.gd")
 
 # ---------------------------------------------------------------------------
@@ -80,6 +81,8 @@ var _edited_node: GoBuildMeshInstance = null
 ## When true, the SIC skips drawing its param-preview indicator because the
 ## DragController is drawing its own.  Set by plugin.gd on each overlay draw.
 var _suppress_preview_indicator: bool = false
+
+var _edge_hover := EdgeHover.new()
 
 # ---------------------------------------------------------------------------
 # Box-select state
@@ -219,11 +222,14 @@ func process_input(
 	return 0
 
 
-## Draw the box-select rectangle and param-preview indicator.
+## Draw the hovered edge of [param edited_node], the box-select rectangle and the
+## param-preview indicator.
 ## Call from [method EditorPlugin._forward_3d_draw_over_viewport].
 ## When the DragController is active in param mode, it handles the indicator
 ## drawing via plugin.gd, so the SIC skips its own indicator to avoid double-draw.
-func draw_overlay(overlay: Control) -> void:
+func draw_overlay(overlay: Control, edited_node: GoBuildMeshInstance) -> void:
+	if _gizmo_plugin != null and _gizmo_plugin._hovered_handle_id == -1 and not _context_menu_open:
+		_edge_hover.draw_over(overlay, edited_node, _pick_edge)
 	if _box_select_active:
 		var rect: Rect2 = _get_box_select_rect()
 		overlay.draw_rect(rect, Color(0.25, 0.45, 0.8, 0.15), true)
@@ -282,7 +288,12 @@ func cancel_drag(edited_node: GoBuildMeshInstance) -> void:
 	_cancel_active_drag(edited_node)
 
 
-## Clear the hovered-handle highlight.
+## Stop highlighting an edge until the mouse hovers again.
+func forget_hovered_edge() -> void:
+	_edge_hover.forget()
+
+
+## Clear the hovered-handle and hovered-edge highlights.
 func clear_hover(edited_node: GoBuildMeshInstance) -> void:
 	_clear_hover(edited_node)
 
@@ -1220,7 +1231,7 @@ func _handle_pick(
 		SelectionManager.Mode.VERTEX:
 			hit_idx = PickingHelper.find_nearest_vertex(camera, click_pos, edited_node, gbm, -1.0, no_xray)
 		SelectionManager.Mode.EDGE:
-			hit_idx = PickingHelper.find_nearest_edge(camera, click_pos, edited_node, gbm, -1.0, no_xray)
+			hit_idx = _pick_edge(edited_node, camera, click_pos)
 		SelectionManager.Mode.FACE:
 			hit_idx = PickingHelper.find_nearest_face(camera, click_pos, edited_node, gbm, no_xray)
 
@@ -1251,6 +1262,12 @@ func _handle_pick(
 
 	_apply_pick(sel, mode, hit_idx, additive, toggle)
 	return 1
+
+
+## The edge that a click at [param at] selects, or -1.
+func _pick_edge(edited_node: GoBuildMeshInstance, camera: Camera3D, at: Vector2) -> int:
+	return PickingHelper.find_nearest_edge(camera, at, edited_node, edited_node.go_build_mesh,
+			-1.0, _gizmo_plugin != null and not _gizmo_plugin.xray_mode)
 
 
 func _apply_pick(
@@ -1331,9 +1348,7 @@ func _handle_edge_loop_ring(
 		pre_edges: Array[int],
 		ring: bool,
 ) -> void:
-	var no_xray: bool = _gizmo_plugin != null and not _gizmo_plugin.xray_mode
-	var seed_ei: int = PickingHelper.find_nearest_edge(
-			camera, click_pos, edited_node, gbm, -1.0, no_xray)
+	var seed_ei: int = _pick_edge(edited_node, camera, click_pos)
 	if seed_ei == -1:
 		return
 	if ring:
@@ -1577,6 +1592,9 @@ func _update_hover(
 ) -> void:
 	if _gizmo_plugin == null:
 		return
+	if edited_node.selection.get_mode() == SelectionManager.Mode.EDGE:
+		_edge_hover.track(camera, pos)
+		_editor_plugin.update_overlays()
 	var new_hover: int = _find_hovered_handle_id(edited_node, camera, pos)
 	if new_hover != _gizmo_plugin._hovered_handle_id:
 		_gizmo_plugin._hovered_handle_id = new_hover
@@ -1584,6 +1602,7 @@ func _update_hover(
 
 
 func _clear_hover(edited_node: GoBuildMeshInstance) -> void:
+	forget_hovered_edge()
 	if _gizmo_plugin == null:
 		return
 	if _gizmo_plugin._hovered_handle_id == -1:
@@ -1831,7 +1850,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Extrude Edge", 21)
 				popup.add_item("Rip  (V)", 26)
 				popup.add_item("Dissolve", 27)
-				if sel.get_selected_edges().size() == 2:
+				if sel.get_selected_edges().size() >= 2:
 					popup.add_item("Merge Edges", 28)
 				popup.add_item("Merge Line (Collinear)", 29)
 				popup.add_separator()

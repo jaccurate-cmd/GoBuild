@@ -3,7 +3,7 @@
 ## Tests for [GlbExporter] covering:
 ##   collision_name_suffix        — the importer hint that carries collision
 ##                                  through a format that has no collision.
-##   get_non_exportable_children  — the physics/editor helper children that must
+##   get_non_exportable_children  — the physics helper children that must
 ##                                  be detached before GLTFDocument walks the node.
 ##   export_file                  — argument validation.
 ##
@@ -72,6 +72,40 @@ func test_suffix_constants_match_godots_import_hints() -> void:
 # get_non_exportable_children
 # ---------------------------------------------------------------------------
 
+func test_collision_is_on_by_default_and_draws_nothing() -> void:
+	var node := _make_node()
+	assert_int(node.find_children("*", "CollisionShape3D", true, false).size()).is_equal(1)
+	assert_array(node.find_children("*", "VisualInstance3D", true, false)).is_empty()
+
+
+func test_collision_survives_leaving_the_tree() -> void:
+	var node := _make_node()
+	remove_child(node)
+	add_child(node)
+	assert_int(node.find_children("*", "CollisionShape3D", true, false).size()).is_equal(1)
+
+
+func test_collision_is_rebuilt_when_an_edit_ends_and_not_before() -> void:
+	var node := _make_node()
+	var shape: Shape3D = node._collision_shape.shape
+	node.bake_in_place()
+	node.begin_preview()
+	node.go_build_mesh.vertices[0] += Vector3.UP
+	node.bake_preview()
+	assert_object(node._collision_shape.shape).is_same(shape)
+	node.end_preview()
+	node.bake()
+	assert_object(node._collision_shape.shape).is_not_same(shape)
+	assert_bool(node._collision_shape.shape.get_faces().has(node.go_build_mesh.vertices[0])) \
+			.is_true()
+
+
+func test_a_duplicate_has_one_collision_body() -> void:
+	var copy: Node = auto_free(_make_node().duplicate())
+	add_child(copy)
+	assert_int(copy.find_children("*", "CollisionShape3D", true, false).size()).is_equal(1)
+
+
 func test_nothing_to_detach_when_collision_is_off() -> void:
 	var node := _make_node()
 	node.use_collision = false
@@ -103,14 +137,15 @@ func test_no_reported_child_is_the_mesh_node_itself() -> void:
 func test_detaching_and_reattaching_restores_the_child_count() -> void:
 	var node := _make_node()
 	node.use_collision = true
-	var before: int = node.get_child_count()
+	var before: int = node.get_child_count(true)
 	var detached: Array[Node] = node.get_non_exportable_children()
 	for child: Node in detached:
 		node.remove_child(child)
-	assert_int(node.get_child_count()).is_equal(before - detached.size())
+	assert_int(node.get_child_count()).is_equal(0)
+	assert_int(before).is_equal(detached.size())
 	for child: Node in detached:
-		node.add_child(child, true)
-	assert_int(node.get_child_count()).is_equal(before)
+		node.add_child(child, true, Node.INTERNAL_MODE_BACK)
+	assert_int(node.get_child_count(true)).is_equal(before)
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +177,7 @@ func test_a_rejected_export_leaves_the_node_untouched() -> void:
 	var node := _make_node()
 	node.use_collision = true
 	var before_name: String = node.name
-	var before_children: int = node.get_child_count()
+	var before_children: int = node.get_child_count(true)
 	GlbExporter.export_file(node, "user://x.obj")
 	assert_str(node.name).is_equal(before_name)
-	assert_int(node.get_child_count()).is_equal(before_children)
+	assert_int(node.get_child_count(true)).is_equal(before_children)

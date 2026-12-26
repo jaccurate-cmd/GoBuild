@@ -77,6 +77,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - **Find** another material, or faces without one, in the whole scene or the selected
     meshes; then **Replace** it with the picked one or **Select** where it is used
 - **`[` / `]`** step the grid size in the 3D viewport
+- **Open edges have clear colors.** Pink is an open edge, and yellow an open edge that touches
+  another one without being joined to it; a label in the viewport says so. The dashes are gone,
+  as they looked solid on short edges and where two edges overlapped
+- **Touching open edges can be selected one by one**: click on the side of the face whose edge
+  you want, and `Shift`+click on the other side to add that one. They are drawn beside each
+  other, and Merge joins them
+- **The edge under the mouse is highlighted** in Edge mode, so you see what a click would
+  select. Marks show which face an open edge belongs to
+- **Merge** also joins two edges that share a corner already, which it refused without a word.
+  `M` is its key in Edge mode. With more than two edges selected it joins every pair that
+  touches, so a whole seam closes at once
+- **Collision is on by default.** Meshes saved with it off get it when their scene is opened,
+  because Godot does not save a setting that is at its default; switch it off again there
+- Moving a mesh with Auto UV, dragging UVs and painting materials no longer rebuild collision
+  over and over; they do not change the shape
+- The editor no longer draws collision over a mesh, which flickered. Collision also comes back
+  with a mesh that leaves the scene tree and returns, such as after undo and redo
 - **Shapes are drawn click by click**, without holding the mouse button: click to place, move
   and click for the width and depth, move and click for the height. Right-click or `Esc`
   cancels. The cursor stays visible, and the height starts at zero where the base was
@@ -113,16 +130,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   tidying up after a cut. A vertex qualifies at valence 2 within the angle tolerance;
   corners and triangle vertices are left alone. Edge drawer button + context menu (ID 29)
 
-- **Open edges are drawn dashed** — edges with a single adjacent face render as a dashed
-  magenta run instead of a solid ribbon, so holes in a surface read at a glance rather
-  than having to be inferred from shading. Shown only while a face or an edge is actually
-  selected (`GoBuildGizmo._should_style_open_edges`), so the dashes stay out of the way on
-  a mesh that is legitimately open; Vertex and Object mode never show them, since a mode
-  change clears every element set. Selection still wins: a selected open edge draws solid
-  orange like any other selection. Dash and gap sizes scale with the gizmo so the pattern holds
-  a constant size on screen; `GoBuildConstants.EDGE_BOUNDARY_DASH_LEN` /
-  `EDGE_BOUNDARY_GAP_LEN` / `EDGE_BOUNDARY_MAX_DASHES` tune it. New materials
-  `mat_edge_boundary` and `mat_edge_boundary_context` plus their `_depth` twins
 - **Cut tool** — draw a line from a point on one edge to a point on another edge
   of the same face to split it in two. Click to place each point; the preview line
   turns red when the cut would be rejected. Points snap to corners, `Ctrl` snaps to

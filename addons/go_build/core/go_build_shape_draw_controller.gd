@@ -910,6 +910,7 @@ func _ensure_ghost() -> void:
 	if _scene_root == null:
 		return
 	_ghost = GoBuildMeshInstance.new()
+	_ghost.use_collision = false
 	_ghost.name = _CATALOG_SCRIPT.node_name(_shape_name) + "DrawGhost"
 	_ghost.material_override = _ghost_material
 	_ghost.owner = null

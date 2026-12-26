@@ -203,7 +203,6 @@ static func _replace(
 	for source: GoBuildMeshInstance in sources:
 		ur.add_undo_method(source.get_parent(), "add_child", source, true)
 		ur.add_undo_method(source, "set_owner", source.owner)
-		ur.add_undo_method(source, "_update_collision")
 		for child: Node in _children_to_keep(source, sources):
 			ur.add_undo_method(child, "reparent", source)
 			ur.add_undo_property(child, "name", child.name)

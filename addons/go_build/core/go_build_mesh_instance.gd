@@ -55,7 +55,7 @@ const _FACE_SCRIPT             := preload("res://addons/go_build/mesh/go_build_f
 
 @export_group("Collision")
 
-@export var use_collision: bool = false:
+@export var use_collision: bool = true:
 	set(value):
 		use_collision = value
 		_update_collision()
@@ -124,7 +124,6 @@ var selection: SelectionManager = SelectionManager.new()
 
 var _collision_body: StaticBody3D = null
 var _collision_shape: CollisionShape3D = null
-var _collision_debug_mesh: MeshInstance3D = null
 
 ## When true, [method bake] applies double-sided (cull-disabled) surface
 ## override materials so back-faces are visible in the editor viewport.
@@ -153,11 +152,6 @@ func _ready() -> void:
 	if use_collision:
 		_ensure_collision_nodes()
 		_update_collision_shape()
-		_update_collision_debug_overlay()
-
-
-func _exit_tree() -> void:
-	_remove_collision_nodes()
 
 
 func _notification(what: int) -> void:
@@ -236,6 +230,9 @@ func _bake_internal(emit_changed: bool) -> void:
 ##
 ## This is ideal for high-frequency editor updates (e.g. object-mode world-space
 ## UV refresh) because it reuses the same [ArrayMesh] object reference.
+##
+## Only for changes to UVs and materials: collision is slow to build and is left as it is.
+## Use [method bake] once the shape has changed.
 func bake_in_place() -> void:
 	if go_build_mesh == null:
 		mesh = null
@@ -248,7 +245,6 @@ func bake_in_place() -> void:
 	if _edit_cull_override:
 		_apply_cull_overrides()
 	mesh_changed.emit()
-	_update_collision_shape()
 
 
 ## Begin preview mode: allocate a persistent [ArrayMesh] and assign it to
@@ -608,22 +604,14 @@ func _ensure_vertex_alpha_materials() -> void:
 # Export support
 # ---------------------------------------------------------------------------
 
-## Children that exist only to serve physics or editor display, and so must
-## never be written into an exported file: the generated collision body and the
-## editor-only collision debug overlay.
-##
-## [GlbExporter] detaches these for the duration of an export.  [GLTFDocument]
-## walks every child it is given, and the debug overlay is a [MeshInstance3D],
-## so without this it lands in the file as a second translucent copy of the
-## collision hull — stuck at the pre-export transform into the bargain.
+## Children that exist only to serve physics, and so must never be written into an
+## exported file: the generated collision body.  [GlbExporter] detaches these for the
+## duration of an export, because [GLTFDocument] walks every child it is given.
 func get_non_exportable_children() -> Array[Node]:
 	var result: Array[Node] = []
 	if _collision_body != null and is_instance_valid(_collision_body) \
 			and _collision_body.get_parent() == self:
 		result.append(_collision_body)
-	if _collision_debug_mesh != null and is_instance_valid(_collision_debug_mesh) \
-			and _collision_debug_mesh.get_parent() == self:
-		result.append(_collision_debug_mesh)
 	return result
 
 
@@ -632,11 +620,9 @@ func _update_collision() -> void:
 		if not is_inside_tree():
 			call_deferred("_ensure_collision_nodes")
 			call_deferred("_update_collision_shape")
-			call_deferred("_update_collision_debug_overlay")
 			return
 		_ensure_collision_nodes()
 		_update_collision_shape()
-		_update_collision_debug_overlay()
 		notify_property_list_changed()
 	else:
 		_remove_collision_nodes()
@@ -657,9 +643,10 @@ func _ensure_collision_nodes() -> void:
 	_collision_shape = CollisionShape3D.new()
 	_collision_shape.name = "CollisionShape3D"
 	_collision_body.add_child(_collision_shape, true)
-	# No owner — don't pollute scene saves.
-	# Editor debug overlay (Visible Collision Shapes) renders the shape.
-	add_child(_collision_body, true)
+	# No owner — don't pollute scene saves.  It also keeps the editor from drawing the
+	# shape, which would flicker because it is exactly on the mesh.
+	# Internal, so that it is not duplicated and stays out of the order of the children.
+	add_child(_collision_body, true, INTERNAL_MODE_BACK)
 
 
 func _remove_collision_nodes() -> void:
@@ -670,7 +657,6 @@ func _remove_collision_nodes() -> void:
 		_collision_body.queue_free()
 	_collision_body = null
 	_collision_shape = null
-	_remove_collision_debug_overlay()
 
 
 func _update_collision_shape() -> void:
@@ -688,48 +674,6 @@ func _update_collision_shape() -> void:
 	elif collision_type == CollisionType.CONVEX:
 		new_shape = baked_mesh.create_convex_shape()
 	_collision_shape.shape = new_shape
-	_update_collision_debug_overlay()
-
-
-func _update_collision_debug_overlay() -> void:
-	if not Engine.is_editor_hint():
-		_remove_collision_debug_overlay()
-		return
-	if not use_collision or mesh == null:
-		_remove_collision_debug_overlay()
-		return
-	if not is_inside_tree():
-		return
-	if _collision_shape == null or not is_instance_valid(_collision_shape) \
-			or _collision_shape.shape == null:
-		_remove_collision_debug_overlay()
-		return
-	var debug_mesh: Mesh = _collision_shape.shape.get_debug_mesh()
-	if _collision_debug_mesh != null and is_instance_valid(_collision_debug_mesh):
-		_collision_debug_mesh.mesh = debug_mesh
-		_collision_debug_mesh.global_transform = global_transform
-		return
-	_collision_debug_mesh = MeshInstance3D.new()
-	_collision_debug_mesh.name = "CollisionDebugOverlay"
-	_collision_debug_mesh.mesh = debug_mesh
-	_collision_debug_mesh.global_transform = global_transform
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.0, 0.6, 0.7, 0.15)
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_collision_debug_mesh.material_override = mat
-	_collision_debug_mesh.owner = null
-	add_child(_collision_debug_mesh, true)
-
-
-func _remove_collision_debug_overlay() -> void:
-	if _collision_debug_mesh != null and is_instance_valid(_collision_debug_mesh):
-		var parent := _collision_debug_mesh.get_parent()
-		if parent != null:
-			parent.remove_child(_collision_debug_mesh)
-		_collision_debug_mesh.queue_free()
-	_collision_debug_mesh = null
 
 
 func _property_can_revert(property: StringName) -> bool:
@@ -752,7 +696,7 @@ func _property_can_revert(property: StringName) -> bool:
 func _property_get_revert(property: StringName) -> Variant:
 	match property:
 		&"use_collision":
-			return false
+			return true
 		&"collision_type":
 			return CollisionType.CONCAVE
 		&"collision_layer":

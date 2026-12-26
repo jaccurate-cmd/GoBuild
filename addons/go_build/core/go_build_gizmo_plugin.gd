@@ -94,16 +94,14 @@ const COLOR_AXIS_Z      := Color(0.2,  0.4,  1.0,  1.0)   ## Blue — Z axis.
 ## the light blue face hint, so a hole never reads as any of them.
 const COLOR_EDGE_BOUNDARY := Color(1.0, 0.25, 0.75, 1.0)
 
-## Dimmed magenta for open edges drawn as context in Vertex / Face mode,
-## matching how context edges sit back from the active-mode edges.
-const COLOR_EDGE_BOUNDARY_CONTEXT := Color(0.72, 0.20, 0.56, 0.75)
+## Yellow — open edges that lie on another one but are not joined to it.
+const COLOR_EDGE_UNJOINED := Color(0.9, 1.0, 0.15, 1.0)
 
 # ── Shared materials ──────────────────────────────────────────────────────
 var mat_edge_normal:     StandardMaterial3D
-var mat_edge_selected:   StandardMaterial3D
 var mat_edge_context:    StandardMaterial3D
 var mat_edge_boundary:   StandardMaterial3D
-var mat_edge_boundary_context: StandardMaterial3D
+var mat_edge_unjoined:   StandardMaterial3D
 var mat_vertex_normal:   StandardMaterial3D
 var mat_vertex_selected: StandardMaterial3D
 var mat_face_normal:     StandardMaterial3D
@@ -155,7 +153,7 @@ var mat_normal_vertex: StandardMaterial3D
 var mat_edge_normal_depth:     StandardMaterial3D
 var mat_edge_context_depth:    StandardMaterial3D
 var mat_edge_boundary_depth:   StandardMaterial3D
-var mat_edge_boundary_context_depth: StandardMaterial3D
+var mat_edge_unjoined_depth:   StandardMaterial3D
 var mat_vertex_normal_depth:   StandardMaterial3D
 
 ## Vertex-coloured material for paint mode: vertex colours drive albedo.
@@ -246,10 +244,9 @@ func setup(plugin: EditorPlugin) -> void:
 	# are z-fighting with (or occluded by) the opaque mesh geometry — the vertex
 	# positions are exactly ON the surface, so depth-testing makes them invisible.
 	mat_edge_normal     = _line_mat_nodepth(Color(0.05, 0.05, 0.05, 1.0))   # near-black
-	mat_edge_selected   = _line_mat_nodepth(COLOR_SELECTED)
 	mat_edge_context    = _line_mat_nodepth(Color(0.2, 0.2, 0.2, 1.0))    # dark grey: context edges
 	mat_edge_boundary   = _line_mat_nodepth(COLOR_EDGE_BOUNDARY)
-	mat_edge_boundary_context = _line_mat_nodepth(COLOR_EDGE_BOUNDARY_CONTEXT)
+	mat_edge_unjoined   = _line_mat_nodepth(COLOR_EDGE_UNJOINED)
 	# Vertex handles are now solid filled cubes — use _cone_mat (solid, no_depth_test,
 	# double-sided) instead of _line_mat_nodepth.  Near-black for unselected, orange for selected.
 	mat_vertex_normal   = _cone_mat(Color(0.05, 0.05, 0.05, 1.0))
@@ -300,7 +297,7 @@ func setup(plugin: EditorPlugin) -> void:
 	mat_edge_normal_depth   = _line_mat_depth(Color(0.05, 0.05, 0.05, 1.0))
 	mat_edge_context_depth  = _line_mat_depth(Color(0.2, 0.2, 0.2, 1.0))
 	mat_edge_boundary_depth = _line_mat_depth(COLOR_EDGE_BOUNDARY)
-	mat_edge_boundary_context_depth = _line_mat_depth(COLOR_EDGE_BOUNDARY_CONTEXT)
+	mat_edge_unjoined_depth = _line_mat_depth(COLOR_EDGE_UNJOINED)
 	mat_vertex_normal_depth = _cone_mat_depth(Color(0.05, 0.05, 0.05, 1.0))
 	mat_vertex_colored      = _cone_mat_vertex_color()
 	mat_vertex_colored_depth = _cone_mat_vertex_color_depth()
