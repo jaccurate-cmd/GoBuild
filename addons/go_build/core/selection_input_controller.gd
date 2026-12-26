@@ -383,6 +383,13 @@ func handle_global_input(event: InputEvent) -> bool:
 			if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
 				process_global_button(mb)
 				return true
+			if _param_preview.wheel_fn.is_valid() and mb.button_index in [
+					MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+				if mb.pressed:
+					_param_preview.wheel_fn.call(
+							1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1, mb.alt_pressed)
+					_drag_controller.refresh_param()
+				return true
 		if event is InputEventKey:
 			if (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 				_cancel_param_preview_via_controller(_edited_node)
@@ -459,8 +466,11 @@ func get_param_preview_overlay_text() -> String:
 	var ctrl_hint: String = ""
 	if _param_preview.snap_step > 0.0:
 		ctrl_hint = "   Ctrl: snap to %.2f" % _param_preview.snap_step
-	return "%s: %.4f%s%s   LMB=accept   RMB/Esc=cancel" % [
-		_param_preview.param_label, _param_preview.param, snap_hint, ctrl_hint]
+	var wheel_hint: String = ""
+	if _param_preview.wheel_hint != "":
+		wheel_hint = "   " + _param_preview.wheel_hint
+	return "%s: %.4f%s%s%s   LMB=accept   RMB/Esc=cancel" % [
+		_param_preview.param_label, _drag_controller.get_param(), snap_hint, ctrl_hint, wheel_hint]
 
 
 
@@ -1818,6 +1828,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Bevel", 20)
 				popup.add_item("Loop Cut", 23)
 				popup.add_item("Bridge/Fill  (F)", 22)
+				popup.add_item("Arch  (Y)", 68)
 				popup.add_item("Extrude Edge", 21)
 				popup.add_item("Rip  (V)", 26)
 				popup.add_item("Dissolve", 27)
@@ -2089,6 +2100,7 @@ func _deferred_context_op(id: int) -> void:
 		31:  _panel.trigger_inset()
 		62:  _panel.trigger_thicken()
 		67:  _panel.trigger_extrude_along_path()
+		68:  _panel.trigger_arch()
 
 
 # ---------------------------------------------------------------------------

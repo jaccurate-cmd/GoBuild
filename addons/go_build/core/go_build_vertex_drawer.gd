@@ -179,29 +179,9 @@ func _on_rip_pressed() -> void:
 	var direction: Vector3 = RipOperation.compute_rip_direction(gbm, rip_faces)
 	GoBuildDebug.log("[RipVertex] to_rip=%s faces_for_rip=%s direction=%s rip_faces=%s" \
 			% [str(to_rip), str(faces_for_rip), str(direction), str(rip_faces)])
-	var world_direction: Vector3 = _target.global_transform.basis * direction
+	var centre: Vector3 = gbm.compute_centroid(to_rip)
+	var screen_dir: Vector2 = _screen_direction(centre, centre + direction)
 	direction = direction.normalized()
-
-	var screen_dir: Vector2 = Vector2(1.0, 0.0)
-	var sv: SubViewport = EditorInterface.get_editor_viewport_3d(0)
-	if sv != null:
-		var cam: Camera3D = sv.get_camera_3d()
-		if cam != null:
-			var centroid: Vector3 = Vector3.ZERO
-			var vcount: int = 0
-			for vi: int in to_rip:
-				if vi < 0 or vi >= gbm.vertices.size():
-					continue
-				centroid += gbm.vertices[vi]
-				vcount += 1
-			if vcount > 0:
-				centroid /= vcount
-			var world_pos: Vector3 = _target.global_transform * centroid
-			var center_screen: Vector2 = cam.unproject_position(world_pos)
-			var tip_screen: Vector2 = cam.unproject_position(world_pos + world_direction)
-			var dir: Vector2 = tip_screen - center_screen
-			if dir.length() > 1.0:
-				screen_dir = dir.normalized()
 
 	var preview := GoBuildParamPreview.new()
 	preview.action_name = "Rip Vertex"

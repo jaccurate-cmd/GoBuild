@@ -297,6 +297,16 @@ func set_param(value: float) -> void:
 		_op.param = value
 
 
+func get_param() -> float:
+	return _op.param if _op != null else 0.0
+
+
+## Apply the param operation again, after something else than the parameter changed.
+func refresh_param() -> void:
+	if _op != null and is_instance_valid(_op.node):
+		_do_param_apply(_op.node, _op.param)
+
+
 ## Re-anchor the gizmo drag after a cursor warp.  Bakes the current cumulative
 ## delta into [member GoBuildDragOperation.initial_vertex_positions] so that
 ## the mesh state is preserved, then resets the cumulative deltas and the

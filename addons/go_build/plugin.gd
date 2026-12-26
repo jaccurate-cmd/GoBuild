@@ -698,7 +698,8 @@ func _is_event_in_viewport(event: InputEvent, vp: SubViewport) -> bool:
 ## Returns [code]true[/code] if the event was consumed.
 func _handle_global_key(key: InputEventKey) -> bool:
 	if _handle_delete_in_global(key) or _handle_grid_in_global(key) \
-			or _handle_preview_in_global(key) or _handle_face_in_global(key):
+			or _handle_preview_in_global(key) \
+			or _handle_face_in_global(key) or _handle_edge_in_global(key):
 		return true
 	return _handle_mode_switch_in_global(key)
 
@@ -744,8 +745,7 @@ func _handle_preview_in_global(key: InputEventKey) -> bool:
 ## Handle the shortcuts that only exist in Face mode.  Global because H would otherwise
 ## go on to the Scene dock and hide the whole node.
 func _handle_face_in_global(key: InputEventKey) -> bool:
-	if _edited_node == null or not _panel_takes_keys() or _is_tool_active() \
-			or _edited_node.selection.get_mode() != SelectionManager.Mode.FACE:
+	if not _mode_takes_keys(SelectionManager.Mode.FACE):
 		return false
 	match key.get_keycode_with_modifiers():
 		KEY_D:                  _panel.trigger_detach()
@@ -757,6 +757,22 @@ func _handle_face_in_global(key: InputEventKey) -> bool:
 		KEY_MASK_ALT | KEY_H:   _panel.trigger_unhide()
 		_:                      return false
 	return true
+
+
+## Handle the shortcuts that only exist in Edge mode.  Global because Y would otherwise
+## switch the editor's own snapping.
+func _handle_edge_in_global(key: InputEventKey) -> bool:
+	if key.get_keycode_with_modifiers() != KEY_Y \
+			or not _mode_takes_keys(SelectionManager.Mode.EDGE):
+		return false
+	_panel.trigger_arch()
+	return true
+
+
+## Whether keys are meant for the elements of the edited mesh, in [param mode].
+func _mode_takes_keys(mode: SelectionManager.Mode) -> bool:
+	return _edited_node != null and _panel_takes_keys() and not _is_tool_active() \
+			and _edited_node.selection.get_mode() == mode
 
 
 ## Whether keys are meant for the 3D view or the panel.  Not while a mouse button is

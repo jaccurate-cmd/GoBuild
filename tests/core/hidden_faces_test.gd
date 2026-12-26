@@ -74,3 +74,15 @@ func test_hidden_is_never_saved() -> void:
 			"user://hidden_test.tres", "", ResourceLoader.CACHE_MODE_IGNORE)
 	assert_int(loaded.faces.size()).is_equal(6)
 	assert_bool(loaded.has_hidden_faces()).is_false()
+
+
+func test_elements_that_an_undo_removes_are_deselected() -> void:
+	var before: Dictionary = _node.go_build_mesh.take_snapshot()
+	var count: int = _node.go_build_mesh.edges.size()
+	EdgeExtrudeOperation.apply(_node.go_build_mesh, [0], 1.0)
+	_node.bake()
+	_node.selection.set_mode(SelectionManager.Mode.EDGE)
+	_node.selection.set_selected_edges([0, count])
+	assert_array(_node.selection.get_selected_edges()).is_equal([0, count])
+	_node.restore_and_bake(before)
+	assert_array(_node.selection.get_selected_edges()).is_equal([0])

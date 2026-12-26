@@ -90,6 +90,7 @@ func test_ends_when_the_path_or_the_faces_go() -> void:
 	add_child(_path)
 	_preview.start(_node, _top, _path)
 	_node.go_build_mesh.faces.pop_back()
+	_node.go_build_mesh.rebuild_edges()
 	_node.bake()
 	assert_bool(_preview.update()).is_true()
 	assert_bool(_preview.is_active()).is_false()

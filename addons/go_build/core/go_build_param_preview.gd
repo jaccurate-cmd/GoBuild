@@ -40,8 +40,6 @@ var action_name: String = ""
 ## Short label shown in the viewport overlay (e.g. "Width", "Distance", "Position").
 var param_label: String = "Value"
 
-## Current parameter value — updated continuously during mouse motion.
-var param: float = 0.0
 ## Parameter value applied immediately when the preview starts.
 var param_start: float = 0.0
 ## Minimum allowed parameter value (clamped before calling apply_fn).
@@ -86,6 +84,14 @@ var screen_direction: Vector2 = Vector2(1.0, 0.0)
 ## Signature: [code]() -> void[/code].
 ## Used to update the selection (e.g. select the new edges after extrude).
 var post_commit_fn: Callable = Callable()
+
+## Optional callback for the mouse wheel, to change a second setting of the operation;
+## [member apply_fn] is called again afterwards.
+## Signature: [code](direction: int, alt: bool) -> void[/code], with 1 for up and -1 for
+## down.
+var wheel_fn: Callable = Callable()
+## What the wheel does, for the viewport overlay.
+var wheel_hint: String = ""
 
 ## Snap step for Ctrl+snap during param drag.  When Ctrl is held and this
 ## value is positive, the parameter snaps to the nearest multiple of this step.

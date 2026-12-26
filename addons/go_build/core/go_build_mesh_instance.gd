@@ -404,10 +404,12 @@ func _can_select(element: SelectionManager.Mode, index: int) -> bool:
 		return true
 	match element:
 		SelectionManager.Mode.VERTEX:
-			return not go_build_mesh.is_vertex_hidden(index)
+			return index < go_build_mesh.vertices.size() \
+					and not go_build_mesh.is_vertex_hidden(index)
 		SelectionManager.Mode.EDGE:
-			return not go_build_mesh.is_edge_hidden(index)
-	return not go_build_mesh.is_face_hidden(index)
+			return index < go_build_mesh.edges.size() \
+					and not go_build_mesh.is_edge_hidden(index)
+	return index < go_build_mesh.faces.size() and not go_build_mesh.is_face_hidden(index)
 
 
 ## Apply the global auto-UV mode to every face that has not been explicitly

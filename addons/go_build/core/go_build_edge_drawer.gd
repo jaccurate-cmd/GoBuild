@@ -23,6 +23,8 @@ const _EDGE_EXTRUDE_SCRIPT_E  := \
 		preload("res://addons/go_build/mesh/operations/edge_extrude_operation.gd")
 const _BEVEL_SCRIPT_E         := \
 		preload("res://addons/go_build/mesh/operations/bevel_operation.gd")
+const _ARCH_SCRIPT_E          := \
+		preload("res://addons/go_build/mesh/operations/edge_arch_operation.gd")
 const _BRIDGE_SCRIPT_E        := \
 		preload("res://addons/go_build/mesh/operations/bridge_operation.gd")
 const _LOOP_CUT_SCRIPT_E      := \
@@ -40,6 +42,7 @@ const _EDGE_MERGE_SCRIPT_E    := \
 
 const _EDGE_EXTRUDE_DEFAULT_WIDTH: float = 0.5
 const _BEVEL_DEFAULT_WIDTH: float = 0.01
+const _ARCH_DEFAULT_HEIGHT: float = 0.5
 
 # Buttons — exposed for tests.
 var _extrude_edge_btn: Button = null
@@ -54,6 +57,9 @@ var _rip_btn:          Button = null
 var _dissolve_btn:     Button = null
 var _merge_btn:        Button = null
 var _merge_line_btn:   Button = null
+var _arch_btn:         Button = null
+var _arch_steps_spin:  SpinBox = null
+var _arch_offset_spin: SpinBox = null
 
 
 func _ready() -> void:
@@ -148,19 +154,41 @@ func _ready() -> void:
 	grid.add_child(_merge_line_btn)
 	_register_op(_merge_line_btn, _cond_edge_any)
 
-	var segments_label := Label.new()
-	segments_label.text = "Bevel segments:"
-	segments_label.add_theme_font_size_override("font_size", 11)
-	grid.add_child(segments_label)
+	_arch_btn = _op_button("Arch",
+		"Bend selected edge(s) into an arch (Y).  Drag sets the height, the wheel\n"
+		+ "the steps, Alt+wheel the offset.  For a doorway in a thick wall, select\n"
+		+ "its top edge on both sides of the wall.\n"
+		+ "Requires Edge mode with \u22651 edge selected.")
+	_arch_btn.pressed.connect(_on_arch_pressed)
+	grid.add_child(_arch_btn)
+	_register_op(_arch_btn, _cond_edge_any)
+	grid.add_child(Control.new())  # The spin boxes begin on a row of their own.
 
-	_bevel_segments_spin = SpinBox.new()
-	_bevel_segments_spin.min_value = 1
-	_bevel_segments_spin.max_value = 16
-	_bevel_segments_spin.rounded = true
-	_bevel_segments_spin.tooltip_text = (
-		"Quads across each bevelled edge. 1 = flat, more = rounder.")
-	_bevel_segments_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_child(_bevel_segments_spin)
+	_bevel_segments_spin = _add_spin_box(grid, "Bevel segments:", 1, 16, 1,
+			"Quads across each bevelled edge. 1 = flat, more = rounder.")
+	_arch_steps_spin = _add_spin_box(grid, "Arch steps:", 2, 32, 1,
+			"Pieces in each arch. More = rounder.")
+	_arch_steps_spin.value = 8
+	_arch_offset_spin = _add_spin_box(grid, "Arch offset:", -100, 100, 0.1,
+			"Widens arches sideways, or narrows them if negative.")
+	_arch_offset_spin.value = 0
+
+
+func _add_spin_box(
+		grid: GridContainer, text: String,
+		low: float, high: float, step: float, tooltip: String) -> SpinBox:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 11)
+	grid.add_child(label)
+	var spin_box := SpinBox.new()
+	spin_box.min_value = low
+	spin_box.max_value = high
+	spin_box.step = step
+	spin_box.tooltip_text = tooltip
+	spin_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(spin_box)
+	return spin_box
 
 
 # ---------------------------------------------------------------------------
@@ -220,6 +248,11 @@ func trigger_merge() -> void:
 ## Equivalent to pressing the Merge Line button.
 func trigger_merge_line() -> void:
 	_on_merge_line_pressed()
+
+
+## Equivalent to pressing the Arch button.
+func trigger_arch() -> void:
+	_on_arch_pressed()
 
 
 # ---------------------------------------------------------------------------
@@ -318,6 +351,38 @@ func _on_bevel_pressed() -> void:
 	_plugin.call("begin_param_preview", preview)
 
 
+func _on_arch_pressed() -> void:
+	if _plugin == null or not _cond_edge_any():
+		return
+	var edges: Array[int] = _target.selection.get_selected_edges()
+	var node: GoBuildMeshInstance = _target
+	var gbm: GoBuildMesh = node.go_build_mesh
+	var first: GoBuildEdge = gbm.edges[edges[0]]
+	var middle: Vector3 = gbm.compute_centroid([first.vertex_a, first.vertex_b])
+	var arch_edges: Array[int] = []
+
+	var preview := GoBuildParamPreview.new()
+	preview.action_name = "Arch Edge"
+	preview.param_label = "Height"
+	# Into the wall above a doorway, but away from a loose sheet.
+	preview.param_start = _ARCH_DEFAULT_HEIGHT if first.is_boundary() else -_ARCH_DEFAULT_HEIGHT
+	preview.param_min   = -100.0
+	preview.param_max   = 100.0
+	preview.radial      = false
+	preview.snap_step   = 0.1
+	preview.screen_direction = _screen_direction(
+			middle, middle + EdgeArchOperation.direction_of(gbm, edges, edges[0]))
+	preview.apply_fn    = func(height: float) -> void:
+		arch_edges.assign(EdgeArchOperation.apply(node.go_build_mesh, edges,
+				int(_arch_steps_spin.value), height, _arch_offset_spin.value))
+	preview.wheel_fn    = func(direction: int, alt: bool) -> void:
+		var spin_box: SpinBox = _arch_offset_spin if alt else _arch_steps_spin
+		spin_box.value += direction * spin_box.step
+	preview.wheel_hint  = "Wheel: steps   Alt+Wheel: offset"
+	preview.post_commit_fn = _make_select_edges_fn(node, arch_edges)
+	_plugin.call("begin_param_preview", preview)
+
+
 func _on_bridge_pressed() -> void:
 	if _target == null or _plugin == null:
 		return
@@ -343,30 +408,9 @@ func _on_loop_cut_pressed() -> void:
 	var edges_to_cut: Array[int] = []
 	edges_to_cut.assign(sel_edges)
 
-	# Project the seed edge into screen space to determine the visual drag direction.
-	# screen_dir points from vertex_a to vertex_b in viewport pixels (normalised).
-	# The parameter delta = dot(cursor_offset, screen_dir) × units_per_pixel, so
-	# dragging along the edge moves the cut in the matching visual direction whether
-	# the edge runs horizontally, vertically, or diagonally on screen.
-	var upp: float = 0.004
-	var screen_dir: Vector2 = Vector2(1.0, 0.0)  # safe fallback — horizontal
-	var sv: SubViewport = EditorInterface.get_editor_viewport_3d(0)
-	if sv != null:
-		var cam: Camera3D = sv.get_camera_3d()
-		if cam != null:
-			var gbm: GoBuildMesh = _target.go_build_mesh
-			var seed_e: GoBuildEdge = gbm.edges[edges_to_cut[0]]
-			var va_w: Vector3 = _target.global_transform \
-					* gbm.vertices[seed_e.vertex_a]
-			var vb_w: Vector3 = _target.global_transform \
-					* gbm.vertices[seed_e.vertex_b]
-			var sv_a: Vector2 = cam.unproject_position(va_w)
-			var sv_b: Vector2 = cam.unproject_position(vb_w)
-			var dir: Vector2 = sv_b - sv_a
-			# Only replace the fallback when the edge projects to a non-degenerate
-			# length (edge nearly perpendicular to view → keep horizontal fallback).
-			if dir.length() > 1.0:
-				screen_dir = dir.normalized()
+	# Dragging along the seed edge, as it is seen on screen, moves the cut that way.
+	var gbm: GoBuildMesh = _target.go_build_mesh
+	var seed_edge: GoBuildEdge = gbm.edges[edges_to_cut[0]]
 
 	var preview := GoBuildParamPreview.new()
 	preview.action_name      = "Loop Cut"
@@ -374,8 +418,9 @@ func _on_loop_cut_pressed() -> void:
 	preview.param_start      = 0.5
 	preview.param_min        = 0.0
 	preview.param_max        = 1.0
-	preview.units_per_pixel  = upp
-	preview.screen_direction = screen_dir
+	preview.units_per_pixel  = 0.004
+	preview.screen_direction = _screen_direction(
+			gbm.vertices[seed_edge.vertex_a], gbm.vertices[seed_edge.vertex_b])
 	preview.scale_by_gizmo   = false
 	preview.snap_to_start    = true
 	preview.snap_threshold   = 0.04
@@ -475,29 +520,9 @@ func _on_rip_pressed() -> void:
 	var direction: Vector3 = RipOperation.compute_rip_direction(gbm, rip_faces)
 	GoBuildDebug.log("[RipEdge] edges=%s verts=%s faces=%s direction=%s" \
 			% [str(edges_to_rip), str(rip_verts), str(rip_faces), str(direction)])
-	var world_direction: Vector3 = _target.global_transform.basis * direction
+	var centre: Vector3 = gbm.compute_centroid(rip_verts)
+	var screen_dir: Vector2 = _screen_direction(centre, centre + direction)
 	direction = direction.normalized()
-
-	var screen_dir: Vector2 = Vector2(1.0, 0.0)
-	var sv: SubViewport = EditorInterface.get_editor_viewport_3d(0)
-	if sv != null:
-		var cam: Camera3D = sv.get_camera_3d()
-		if cam != null:
-			var centroid: Vector3 = Vector3.ZERO
-			var vcount: int = 0
-			for vi: int in rip_verts:
-				if vi < 0 or vi >= gbm.vertices.size():
-					continue
-				centroid += gbm.vertices[vi]
-				vcount += 1
-			if vcount > 0:
-				centroid /= vcount
-			var world_pos: Vector3 = _target.global_transform * centroid
-			var center_screen: Vector2 = cam.unproject_position(world_pos)
-			var tip_screen: Vector2 = cam.unproject_position(world_pos + world_direction)
-			var dir: Vector2 = tip_screen - center_screen
-			if dir.length() > 1.0:
-				screen_dir = dir.normalized()
 
 	var preview := GoBuildParamPreview.new()
 	preview.action_name = "Rip Edge"

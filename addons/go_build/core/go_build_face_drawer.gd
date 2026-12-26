@@ -402,11 +402,6 @@ func _go_back(node: GoBuildMeshInstance, faces: Array[int]) -> void:
 ## The direction on screen that leads away from the front of [param face_indices], or
 ## with [param side] set to -1, from their back.  Rightwards when seen head-on.
 func _drag_direction(face_indices: Array[int], side: float) -> Vector2:
-	var fallback := Vector2(1.0, 0.0)
-	var sv: SubViewport = EditorInterface.get_editor_viewport_3d(0)
-	var cam: Camera3D = sv.get_camera_3d() if sv != null else null
-	if cam == null:
-		return fallback
 	var gbm: GoBuildMesh = _target.go_build_mesh
 	var normal := Vector3.ZERO
 	var count: int = 0
@@ -418,12 +413,9 @@ func _drag_direction(face_indices: Array[int], side: float) -> Vector2:
 		count += 1
 		vertices.append_array(gbm.faces[fi].vertex_indices)
 	if count == 0:
-		return fallback
-	var world_normal: Vector3 = _target.global_transform.basis * (normal / count) * side
-	var centre: Vector3 = _target.global_transform * gbm.compute_centroid(vertices)
-	var direction: Vector2 = cam.unproject_position(centre + world_normal) \
-			- cam.unproject_position(centre)
-	return direction.normalized() if direction.length() > 1.0 else fallback
+		return Vector2.RIGHT
+	var centre: Vector3 = gbm.compute_centroid(vertices)
+	return _screen_direction(centre, centre + normal / count * side)
 
 
 func _on_inset_pressed() -> void:

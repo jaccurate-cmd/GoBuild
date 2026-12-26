@@ -31,9 +31,18 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 			face.uvs[i] = _uv_at(face, mesh.vertices[face.vertex_indices[i]])
 
 
+## [param face] itself if its axes are current, otherwise a copy that has them.
+static func with_axes(mesh: GoBuildMesh, face: GoBuildFace) -> GoBuildFace:
+	if _axes_match_uvs(mesh, face):
+		return face
+	var copy: GoBuildFace = face.clone()
+	_ensure_axes(mesh, copy)
+	return copy
+
+
 ## Units covered by one texture repeat along U and V.
 static func get_scale(mesh: GoBuildMesh, face: GoBuildFace) -> Vector2:
-	var axes: GoBuildFace = _with_axes(mesh, face)
+	var axes: GoBuildFace = with_axes(mesh, face)
 	return Vector2(1.0 / axes.uv_axis_u.length(), 1.0 / axes.uv_axis_v.length())
 
 
@@ -54,7 +63,7 @@ static func set_scale(
 
 ## Texture offset in UV space.
 static func get_offset(mesh: GoBuildMesh, face: GoBuildFace) -> Vector2:
-	return _with_axes(mesh, face).uv_offset
+	return with_axes(mesh, face).uv_offset
 
 
 ## Set the offset along [param axis], leaving the other axis alone.
@@ -196,6 +205,25 @@ static func wrap_faces(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 	apply(mesh, reached)
 
 
+## Continue the texture of [param from] over [param face_indices], one after the other.
+## Each is folded around its edge in [param edges], which it shares with the one before.
+## [param from] may be a face that is no longer in the mesh.
+static func continue_over(
+		mesh: GoBuildMesh, from: GoBuildFace,
+		face_indices: Array[int], edges: Array[Vector2i]) -> void:
+	var last: GoBuildFace = from
+	for i: int in face_indices.size():
+		var face: GoBuildFace = mesh.faces[face_indices[i]]
+		var axes: GoBuildFace = face.clone()
+		_fold(mesh, last, axes, edges[i])
+		for k: int in face.uvs.size():
+			face.uvs[k] = _uv_at(axes, mesh.vertices[axes.vertex_indices[k]])
+		if face.uv_projection_mode == GoBuildFace.UvMode.AXES:
+			axes.uvs = face.uvs
+			mesh.faces[face_indices[i]] = axes
+		last = axes
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -212,15 +240,6 @@ static func _faces(mesh: GoBuildMesh, face_indices: Array[int]) -> Array[GoBuild
 
 static func _uv_at(face: GoBuildFace, point: Vector3) -> Vector2:
 	return Vector2(face.uv_axis_u.dot(point), face.uv_axis_v.dot(point)) + face.uv_offset
-
-
-## [param face] itself if its axes are current, otherwise a copy that has them.
-static func _with_axes(mesh: GoBuildMesh, face: GoBuildFace) -> GoBuildFace:
-	if _axes_match_uvs(mesh, face):
-		return face
-	var copy: GoBuildFace = face.clone()
-	_ensure_axes(mesh, copy)
-	return copy
 
 
 ## Whether the stored axes still describe the face's UVs.  They stop doing so when

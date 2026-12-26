@@ -217,3 +217,19 @@ func test_merge_line_disabled_with_no_selection() -> void:
 	node.selection.clear()
 	d.refresh_buttons()
 	assert_bool(d._merge_line_btn.disabled).is_true()
+
+
+# ---------------------------------------------------------------------------
+# Arch
+# ---------------------------------------------------------------------------
+
+func test_arch_needs_an_edge() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	d.set_target(node)
+	node.selection.set_mode(SelectionManager.Mode.EDGE)
+	d.refresh_buttons()
+	assert_bool(d._arch_btn.disabled).is_true()
+	node.selection.select_edge(0)
+	d.refresh_buttons()
+	assert_bool(d._arch_btn.disabled).is_false()

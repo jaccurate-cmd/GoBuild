@@ -149,6 +149,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "G (Face)", desc = "Thicken a sheet of faces"},
 			{key = "H / Shift + H (Face)", desc = "Hide selected / other faces"},
 			{key = "Alt + H (Face)", desc = "Unhide all faces"},
+			{key = "Y (Edge)", desc = "Bend edges into an arch"},
 			{key = "F", desc = "Bridge / Fill edges"},
 			{key = "V", desc = "Rip vertices / edges"},
 			{key = "K", desc = "Cut tool (edge to edge)"},

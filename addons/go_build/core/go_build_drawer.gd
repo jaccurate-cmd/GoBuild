@@ -206,6 +206,18 @@ func _run_op(
 	_target.update_gizmos()
 
 
+## The direction on screen from [param from] to [param to], which are in the space of the
+## mesh.  Rightwards if they are in the same place on screen.
+func _screen_direction(from: Vector3, to: Vector3) -> Vector2:
+	var sv: SubViewport = EditorInterface.get_editor_viewport_3d(0)
+	var cam: Camera3D = sv.get_camera_3d() if sv != null else null
+	if cam == null:
+		return Vector2.RIGHT
+	var direction: Vector2 = cam.unproject_position(_target.global_transform * to) \
+			- cam.unproject_position(_target.global_transform * from)
+	return direction.normalized() if direction.length() > 1.0 else Vector2.RIGHT
+
+
 ## Make [param nodes] what is selected in the editor.
 static func _select(nodes: Array[GoBuildMeshInstance]) -> void:
 	var selection: EditorSelection = EditorInterface.get_selection()

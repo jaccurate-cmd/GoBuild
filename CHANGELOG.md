@@ -54,6 +54,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - **Thicken** (`G`) gives a sheet of faces a back and sides; drag sets the thickness
   - **Hide** (`H`), **Hide Others** (`Shift+H`) and **Unhide All** (`Alt+H`) get faces out
     of the way while editing. Hidden faces are not saved as hidden, and always exported
+- **Arch** (`Y`, in Edge mode) bends the selected edges into arches, such as the top of
+  a doorway; for one through a thick wall, select the edge on both sides. Drag sets the
+  height, the wheel the number of steps, and `Alt`+wheel how wide the arch bulges. Half
+  the length of the edge as height makes a round arch
 - **Extrude Along Path** (`Alt+X`, in Face mode) extrudes the selected faces along a
   `Path3D` of the scene, with mitred corners. **New Path from Here** adds one that starts
   at the faces. The result is shown while you shape the path, until you apply (`Enter`)
@@ -140,6 +144,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   not exist. It now follows Translate Snap in Godot's Configure Snap dialog
 - Shape draw ignored the grid size picked in the toolbar unless it was changed mid-draw
 - Cutting through a hard edge made both parts of it soft
+- Undoing an operation that had selected its new edges, such as Extrude Edge, printed an
+  error, because edges that were gone stayed selected
+- The hint at the bottom of the viewport always showed 0 while dragging a value, such as
+  the width of a bevel
 - Inserting a shape or importing a mesh could delete the node from the scene when the
   editor cleared its undo history, and leaked it when the insert was undone for good
 - **Rip along edges opens the selected edges**. It used to leave them joined and tear the
