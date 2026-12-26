@@ -112,9 +112,10 @@ needing to click a panel button.
 | `Enter` / `Esc` / `X` | Object, during a boolean preview | Apply / cancel / swap the two meshes | ✅ |
 | Drag a side handle | Object | Resize the mesh; `Ctrl` no snap, `Esc` / right-click cancel | ✅ |
 | `[` / `]` | Any | Finer / coarser grid | ✅ |
-| `Shift+D` | Any sub-element mode | Duplicate selected elements | 📋 |
-| `H` | Any sub-element mode | Hide selected | 📋 |
-| `Alt+H` | Any sub-element mode | Unhide all | 📋 |
+| `D` / `Shift+D` | Face mode | Detach selected faces from the mesh / duplicate them in place | ✅ |
+| `G` | Face mode | Thicken a sheet of faces; drag sets the thickness | ✅ |
+| `H` / `Shift+H` | Face mode | Hide the selected faces / all others | ✅ |
+| `Alt+H` | Face mode | Unhide all | ✅ |
 | `N` | Any | Toggle panel visibility (Blender-style side panel) | 📋 |
 
 > **Why no `E` for extrude?** `E` is already claimed by the Rotate gizmo (QWER convention).

@@ -350,7 +350,10 @@ func _draw_context_edges(
 	var split_boundary: bool = mat_boundary != null
 	var ribbon_verts := PackedVector3Array()
 	var boundary_verts := PackedVector3Array()
-	for edge: GoBuildEdge in gbm.edges:
+	for idx: int in gbm.edges.size():
+		if gbm.is_edge_hidden(idx):
+			continue
+		var edge: GoBuildEdge = gbm.edges[idx]
 		var va: Vector3 = gbm.vertices[edge.vertex_a]
 		var vb: Vector3 = gbm.vertices[edge.vertex_b]
 		if split_boundary and edge.is_boundary():
@@ -408,6 +411,8 @@ func _draw_edges(
 	var gap: float          = _EDGE_BOUNDARY_GAP_LEN * scale
 
 	for idx: int in gbm.edges.size():
+		if gbm.is_edge_hidden(idx):
+			continue
 		var edge: GoBuildEdge = gbm.edges[idx]
 		var va: Vector3 = gbm.vertices[edge.vertex_a]
 		var vb: Vector3 = gbm.vertices[edge.vertex_b]
@@ -615,6 +620,8 @@ func _draw_vertices(
 	var group_data: Dictionary = {}
 
 	for idx: int in gbm.vertices.size():
+		if gbm.is_vertex_hidden(idx):
+			continue
 		var group_id: int = gbm.coincident_groups[idx] if has_groups else idx
 		var is_sel: bool = sel.is_vertex_selected(idx)
 		var vert_color: Color = gbm.vertex_colors[idx] if has_colors else Color.WHITE
@@ -695,7 +702,7 @@ func _draw_face_centres(
 
 	for idx: int in gbm.faces.size():
 		var face: GoBuildFace = gbm.faces[idx]
-		if face.vertex_indices.size() < 3:
+		if face.vertex_indices.size() < 3 or face.hidden:
 			continue
 
 		if sel.is_face_selected(idx):
@@ -737,7 +744,7 @@ func _draw_face_normals(gbm: GoBuildMesh, mat: Material, gizmo_s: float) -> void
 	lines.resize(gbm.faces.size() * 2)
 	var i := 0
 	for face: GoBuildFace in gbm.faces:
-		if face.vertex_indices.size() < 3:
+		if face.vertex_indices.size() < 3 or face.hidden:
 			continue
 		var centre := Vector3.ZERO
 		for vi: int in face.vertex_indices:
@@ -769,6 +776,8 @@ func _draw_vertex_normals(gbm: GoBuildMesh, mat: Material, gizmo_s: float) -> vo
 	vert_normals.resize(gbm.vertices.size())
 	var lines := PackedVector3Array()
 	for vi: int in gbm.vertices.size():
+		if gbm.is_vertex_hidden(vi):
+			continue
 		var n := Vector3.ZERO
 		for fi: int in gbm.faces_of_vertex(vi):
 			n += face_normals[fi]

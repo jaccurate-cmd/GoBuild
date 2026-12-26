@@ -698,7 +698,7 @@ func _is_event_in_viewport(event: InputEvent, vp: SubViewport) -> bool:
 ## Returns [code]true[/code] if the event was consumed.
 func _handle_global_key(key: InputEventKey) -> bool:
 	if _handle_delete_in_global(key) or _handle_grid_in_global(key) \
-			or _handle_boolean_in_global(key):
+			or _handle_boolean_in_global(key) or _handle_face_in_global(key):
 		return true
 	return _handle_mode_switch_in_global(key)
 
@@ -738,12 +738,42 @@ func _handle_grid_in_global(key: InputEventKey) -> bool:
 ## meanwhile, and because a click on one of its buttons leaves the focus in the panel,
 ## where Enter would press that button again.
 func _handle_boolean_in_global(key: InputEventKey) -> bool:
+	return _panel_takes_keys() and _panel.handle_boolean_key(key)
+
+
+## Handle the shortcuts that only exist in Face mode.  Global because H would otherwise
+## go on to the Scene dock and hide the whole node.
+func _handle_face_in_global(key: InputEventKey) -> bool:
+	if _edited_node == null or not _panel_takes_keys() or _is_tool_active() \
+			or _edited_node.selection.get_mode() != SelectionManager.Mode.FACE:
+		return false
+	match key.get_keycode_with_modifiers():
+		KEY_D:                  _panel.trigger_detach()
+		KEY_MASK_SHIFT | KEY_D: _panel.trigger_duplicate()
+		KEY_G:                  _panel.trigger_thicken()
+		KEY_H:                  _panel.trigger_hide()
+		KEY_MASK_SHIFT | KEY_H: _panel.trigger_hide_others()
+		KEY_MASK_ALT | KEY_H:   _panel.trigger_unhide()
+		_:                      return false
+	return true
+
+
+## Whether keys are meant for the 3D view or the panel.  Not while a mouse button is
+## down, when they fly the camera.
+func _panel_takes_keys() -> bool:
 	if _panel == null or Input.get_mouse_button_mask() != 0 or _text_input_has_focus():
 		return false
 	var focus: Control = get_viewport().gui_get_focus_owner()
-	if focus != null and not _panel.is_ancestor_of(focus) and not _viewport_3d_has_focus():
-		return false
-	return _panel.handle_boolean_key(key)
+	return focus == null or _panel.is_ancestor_of(focus) or _viewport_3d_has_focus()
+
+
+## Whether something is being drawn, dragged or painted, so the mesh must be left alone.
+func _is_tool_active() -> bool:
+	return (_shape_draw_controller != null and _shape_draw_controller.is_active()) \
+			or (_line_tool != null and _line_tool.is_active()) \
+			or (_cut_controller != null and _cut_controller.is_active()) \
+			or (_drag_controller != null and _drag_controller.is_active()) \
+			or (_vc_painter != null and _vc_painter.is_paint_mode())
 
 
 ## Return [code]true[/code] if keyboard focus currently sits inside one of the

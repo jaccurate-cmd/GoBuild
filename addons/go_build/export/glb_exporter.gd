@@ -82,6 +82,13 @@ static func export_file(
 		push_warning("GlbExporter: path must end with .glb, got %s" % path)
 		return ERR_INVALID_PARAMETER
 
+	# Hiding faces is for editing only; the file gets the whole mesh.
+	var hidden: Array[GoBuildFace] = []
+	if mesh_instance.go_build_mesh != null:
+		hidden = mesh_instance.go_build_mesh.faces.filter(
+				func(face: GoBuildFace) -> bool: return face.hidden)
+	_set_hidden(mesh_instance, hidden, false)
+
 	# GLTFDocument traverses every child, so the physics body and the editor-only
 	# collision debug overlay have to come out first — the overlay is a
 	# MeshInstance3D and would otherwise be exported as a second visible mesh.
@@ -109,6 +116,7 @@ static func export_file(
 	mesh_instance.name = orig_name
 	for node: Node in detached:
 		mesh_instance.add_child(node, true)
+	_set_hidden(mesh_instance, hidden, true)
 
 	if err != OK:
 		push_warning("GlbExporter: GLTFDocument.append_from_scene failed with error %d" % err)
@@ -124,3 +132,12 @@ static func export_file(
 	if err != OK:
 		push_warning("GlbExporter: write_to_filesystem failed with error %d" % err)
 	return err
+
+
+static func _set_hidden(
+		mesh_instance: GoBuildMeshInstance, faces: Array[GoBuildFace], hidden: bool) -> void:
+	if faces.is_empty():
+		return
+	for face: GoBuildFace in faces:
+		face.hidden = hidden
+	mesh_instance.bake_silently()

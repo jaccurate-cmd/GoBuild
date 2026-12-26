@@ -25,6 +25,8 @@ const _EXTRUDE_SCRIPT       := preload(
 		"res://addons/go_build/mesh/operations/extrude_operation.gd")
 const _INSET_SCRIPT         := preload(
 		"res://addons/go_build/mesh/operations/inset_operation.gd")
+const _THICKEN_SCRIPT       := preload(
+		"res://addons/go_build/mesh/operations/thicken_operation.gd")
 const _EDGE_EXTRUDE_SCRIPT  := preload(
 		"res://addons/go_build/mesh/operations/edge_extrude_operation.gd")
 const _EDGE_SCRIPT          := preload(
@@ -59,7 +61,7 @@ const _PRECISION_MULTIPLIER: float = 0.1
 ## be deferred until the popup has fully closed and the viewport has reclaimed
 ## input focus, otherwise MOUSE_MODE_CAPTURED is set while the popup still
 ## owns focus and motion events never reach _forward_3d_gui_input.
-const _DEFERRED_OPS: Array[int] = [20, 21, 23, 30, 31]
+const _DEFERRED_OPS: Array[int] = [20, 21, 23, 30, 31, 62]
 
 # ---------------------------------------------------------------------------
 # External references (set by setup())
@@ -1789,7 +1791,15 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				if sel.get_selected_faces().size() >= 2:
 					popup.add_item("Dissolve", 38)
 				popup.add_separator()
+				popup.add_item("Detach  (D)", 60)
+				popup.add_item("Duplicate  (Shift+D)", 61)
+				if not ThickenOperation.sheet_faces(
+						edited_node.go_build_mesh, sel.get_selected_faces()).is_empty():
+					popup.add_item("Thicken  (G)", 62)
 				popup.add_item("Flip Normals", 32)
+				popup.add_separator()
+				popup.add_item("Hide  (H)", 63)
+				popup.add_item("Hide Others  (Shift+H)", 64)
 				popup.add_separator()
 				popup.add_item("Flat Shading", 34)
 				popup.add_item("Smooth Shading", 35)
@@ -1798,6 +1808,9 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Add Texture", 37)
 				popup.add_separator()
 				popup.add_item("Delete", 10)
+
+			if edited_node.go_build_mesh != null and edited_node.go_build_mesh.has_hidden_faces():
+				popup.add_item("Unhide All  (Alt+H)", 65)
 
 	var mode_int: int = mode as int
 	popup.id_pressed.connect(
@@ -1911,6 +1924,21 @@ func _on_context_menu_pressed(
 		39:  # Triangulate
 			if _panel != null:
 				_panel.trigger_triangulate()
+		60:  # Detach
+			if _panel != null:
+				_panel.trigger_detach()
+		61:  # Duplicate
+			if _panel != null:
+				_panel.trigger_duplicate()
+		63:  # Hide
+			if _panel != null:
+				_panel.trigger_hide()
+		64:  # Hide others
+			if _panel != null:
+				_panel.trigger_hide_others()
+		65:  # Unhide all
+			if _panel != null:
+				_panel.trigger_unhide()
 		24:  # Hard edge
 			if _panel != null:
 				_panel.trigger_hard_edge()
@@ -2008,6 +2036,7 @@ func _deferred_context_op(id: int) -> void:
 		23:  _panel.trigger_loop_cut()
 		30:  _panel.trigger_extrude()
 		31:  _panel.trigger_inset()
+		62:  _panel.trigger_thicken()
 
 
 # ---------------------------------------------------------------------------

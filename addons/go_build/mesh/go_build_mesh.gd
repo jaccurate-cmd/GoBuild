@@ -72,7 +72,8 @@ var topology: GoBuildHalfEdgeGraph = GoBuildHalfEdgeGraph.new()
 ## [code]coincident_groups[i][/code] is the canonical group ID for vertex [code]i[/code],
 ## defined as the lowest vertex index in the coincident set.
 ## Vertices that share the same 3D position (within a small epsilon) belong to
-## the same group and must be moved together during mesh editing operations.
+## the same group and must be moved together during mesh editing operations,
+## unless their faces have a different [member GoBuildFace.part].
 ##
 ## Generators like [CubeGenerator] create per-face vertex grids (via
 ## [MeshGeneratorUtils.add_quad_grid]) resulting in duplicate vertex positions
@@ -289,7 +290,7 @@ func build_vertex_position_buffers() -> Array[PackedByteArray]:
 		var verts := PackedVector3Array()
 		for fi in faces.size():
 			var face: GoBuildFace = faces[fi]
-			if face.material_index != mat_idx:
+			if face.material_index != mat_idx or face.hidden:
 				continue
 			for tri: Array in face_triangles(fi):
 				for li: int in tri:
@@ -299,13 +300,13 @@ func build_vertex_position_buffers() -> Array[PackedByteArray]:
 	return result
 
 
-## Return the sorted list of material indices present in [member faces].
+## Return the sorted list of material indices present on visible [member faces].
 ## Extracted so [method bake] and [method build_vertex_position_buffers]
 ## iterate surfaces in the same deterministic order.
 func _collect_material_indices() -> Array[int]:
 	var mat_indices: Array[int] = []
 	for face in faces:
-		if not mat_indices.has(face.material_index):
+		if not face.hidden and not mat_indices.has(face.material_index):
 			mat_indices.append(face.material_index)
 	mat_indices.sort()
 	return mat_indices
@@ -341,7 +342,7 @@ func _build_surface(
 
 	for fi in faces.size():
 		var face: GoBuildFace = faces[fi]
-		if face.material_index != mat_idx:
+		if face.material_index != mat_idx or face.hidden:
 			continue
 
 		var fn: Vector3 = face_normals[fi]
@@ -663,6 +664,19 @@ func append_vertex_default(position: Vector3) -> int:
 ## Called automatically at the end of [method rebuild_edges].
 func rebuild_coincident_groups(epsilon: float = 1e-5) -> void:
 	coincident_groups = WeldOperation.group_by_distance(vertices, epsilon)
+	var part_of: Dictionary = {}   # vertex → highest part of its faces, if not 0
+	for face: GoBuildFace in faces:
+		if face.part != 0:
+			for vi: int in face.vertex_indices:
+				part_of[vi] = maxi(face.part, part_of.get(vi, 0))
+	if part_of.is_empty():
+		return
+	var lowest: Dictionary = {}   # (group, part) → lowest vertex
+	for vi: int in vertices.size():
+		var key := Vector2i(coincident_groups[vi], part_of.get(vi, 0))
+		if not lowest.has(key):
+			lowest[key] = vi
+		coincident_groups[vi] = lowest[key]
 
 
 ## Return all vertex indices that share the same coincident group as
@@ -680,6 +694,36 @@ func get_coincident_vertices(vertex_index: int) -> Array[int]:
 		if coincident_groups[i] == group_id:
 			result.append(i)
 	return result
+
+
+# ---------------------------------------------------------------------------
+# Hidden faces
+# ---------------------------------------------------------------------------
+
+func is_face_hidden(fi: int) -> bool:
+	return fi >= 0 and fi < faces.size() and faces[fi].hidden
+
+
+## Return [code]true[/code] when every face on edge [param ei] is hidden.
+func is_edge_hidden(ei: int) -> bool:
+	return ei >= 0 and ei < edges.size() and _are_hidden(edges[ei].face_indices)
+
+
+## Return [code]true[/code] when every face around vertex [param vi] is hidden.
+func is_vertex_hidden(vi: int) -> bool:
+	return _are_hidden(_vertex_to_faces.get(vi, []))
+
+
+func has_hidden_faces() -> bool:
+	return faces.any(func(face: GoBuildFace) -> bool: return face.hidden)
+
+
+## Loose elements, with no faces at all, are never hidden.
+func _are_hidden(face_indices: Array) -> bool:
+	for fi: int in face_indices:
+		if not is_face_hidden(fi):
+			return false
+	return not face_indices.is_empty()
 
 
 # ---------------------------------------------------------------------------

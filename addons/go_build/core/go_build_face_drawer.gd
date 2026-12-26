@@ -1,6 +1,7 @@
 ## Face-mode operations drawer for the GoBuild editor panel.
 ##
-## Hosts Extrude, Inset, Subdivide, and Flip Normals buttons.
+## Hosts Extrude, Inset, Subdivide, Flip Normals, Dissolve, Triangulate, Detach,
+## Duplicate, Thicken and the hide buttons.
 ##
 ## Drop into any [VBoxContainer] with [method Node.add_child].  After adding:
 ##   - Call [method GoBuildDrawer.set_plugin] once.
@@ -30,9 +31,14 @@ const _MERGE_FACES_SCRIPT_F  := \
 		preload("res://addons/go_build/mesh/operations/merge_faces_operation.gd")
 const _TRIANGULATE_SCRIPT_F := \
 		preload("res://addons/go_build/mesh/operations/triangulate_operation.gd")
+const _DETACH_SCRIPT_F := \
+		preload("res://addons/go_build/mesh/operations/detach_faces_operation.gd")
+const _THICKEN_SCRIPT_F := \
+		preload("res://addons/go_build/mesh/operations/thicken_operation.gd")
 
 const _EXTRUDE_DEFAULT_DISTANCE: float = 0.5
 const _INSET_DEFAULT_AMOUNT: float = 0.1
+const _THICKEN_DEFAULT: float = 0.1
 
 # Buttons — exposed for tests.
 var _extrude_btn:   Button = null
@@ -41,6 +47,12 @@ var _subdivide_btn: Button = null
 var _flip_btn:      Button = null
 var _dissolve_btn:    Button = null
 var _triangulate_btn: Button = null
+var _detach_btn:      Button = null
+var _duplicate_btn:   Button = null
+var _thicken_btn:     Button = null
+var _hide_btn:        Button = null
+var _hide_others_btn: Button = null
+var _unhide_btn:      Button = null
 
 
 func _ready() -> void:
@@ -92,6 +104,46 @@ func _ready() -> void:
 	grid.add_child(_triangulate_btn)
 	_register_op(_triangulate_btn, _cond_face_any)
 
+	_detach_btn = _op_button("Detach",
+		"Cut selected face(s) loose from the rest of the mesh, so they move on their\n"
+		+ "own (D). To make them a node of their own, use Separate in the Object drawer.")
+	_detach_btn.pressed.connect(_on_detach_pressed)
+	grid.add_child(_detach_btn)
+	_register_op(_detach_btn, _cond_face_any)
+
+	_duplicate_btn = _op_button("Duplicate",
+		"Copy selected face(s) within the mesh (Shift+D).\n"
+		+ "The copy starts in the same place and is selected, ready to be moved.")
+	_duplicate_btn.pressed.connect(_on_duplicate_pressed)
+	grid.add_child(_duplicate_btn)
+	_register_op(_duplicate_btn, _cond_face_any)
+
+	_thicken_btn = _op_button("Thicken",
+		"Give selected flat sheets a back and sides, then drag to set the thickness (G).\n"
+		+ "Needs faces with nothing else attached to their edges; Detach them first.")
+	_thicken_btn.pressed.connect(_on_thicken_pressed)
+	grid.add_child(_thicken_btn)
+	_register_op(_thicken_btn, _cond_sheet)
+
+	_hide_btn = _op_button("Hide",
+		"Hide selected face(s) to get at what is behind (H).\n"
+		+ "Only while editing: they are back when the scene is reopened or played.")
+	_hide_btn.pressed.connect(_on_hide_pressed)
+	grid.add_child(_hide_btn)
+	_register_op(_hide_btn, _cond_face_any)
+
+	_hide_others_btn = _op_button("Hide Others",
+		"Hide every face of the mesh that is not selected (Shift+H).")
+	_hide_others_btn.pressed.connect(_on_hide_others_pressed)
+	grid.add_child(_hide_others_btn)
+	_register_op(_hide_others_btn, _cond_face_any)
+
+	_unhide_btn = _op_button("Unhide All",
+		"Show all hidden faces of the mesh again (Alt+H).")
+	_unhide_btn.pressed.connect(_on_unhide_pressed)
+	grid.add_child(_unhide_btn)
+	_register_op(_unhide_btn, _cond_hidden)
+
 
 # ---------------------------------------------------------------------------
 # External trigger entry points
@@ -127,6 +179,50 @@ func trigger_triangulate() -> void:
 	_on_triangulate_pressed()
 
 
+## Equivalent to pressing the Detach button.
+func trigger_detach() -> void:
+	_on_detach_pressed()
+
+
+## Equivalent to pressing the Duplicate button.
+func trigger_duplicate() -> void:
+	_on_duplicate_pressed()
+
+
+## Equivalent to pressing the Thicken button.
+func trigger_thicken() -> void:
+	_on_thicken_pressed()
+
+
+## Equivalent to pressing the Hide button.
+func trigger_hide() -> void:
+	_on_hide_pressed()
+
+
+## Equivalent to pressing the Hide Others button.
+func trigger_hide_others() -> void:
+	_on_hide_others_pressed()
+
+
+## Equivalent to pressing the Unhide All button.
+func trigger_unhide() -> void:
+	_on_unhide_pressed()
+
+
+# ---------------------------------------------------------------------------
+# Conditions
+# ---------------------------------------------------------------------------
+
+func _cond_sheet() -> bool:
+	return _cond_face_any() and not ThickenOperation.sheet_faces(
+			_target.go_build_mesh, _target.selection.get_selected_faces()).is_empty()
+
+
+func _cond_hidden() -> bool:
+	return _target != null and _target.go_build_mesh != null \
+			and _target.go_build_mesh.has_hidden_faces()
+
+
 # ---------------------------------------------------------------------------
 # Operation handlers
 # ---------------------------------------------------------------------------
@@ -142,41 +238,6 @@ func _on_extrude_pressed() -> void:
 	var faces_to_extrude: Array[int] = []
 	faces_to_extrude.assign(sel_faces)
 
-	var screen_dir: Vector2 = Vector2(1.0, 0.0)
-	var sv: SubViewport = EditorInterface.get_editor_viewport_3d(0)
-	if sv != null:
-		var cam: Camera3D = sv.get_camera_3d()
-		if cam != null:
-			var gbm: GoBuildMesh = _target.go_build_mesh
-			var avg_normal: Vector3 = Vector3.ZERO
-			var count: int = 0
-			for fi: int in sel_faces:
-				if fi < 0 or fi >= gbm.faces.size():
-					continue
-				var n: Vector3 = gbm.compute_face_normal(gbm.faces[fi])
-				avg_normal += n
-				count += 1
-			if count > 0:
-				avg_normal /= count
-			var world_normal: Vector3 = _target.global_transform.basis * avg_normal
-			var centroid: Vector3 = Vector3.ZERO
-			var vcount: int = 0
-			for fi: int in sel_faces:
-				if fi < 0 or fi >= gbm.faces.size():
-					continue
-				var face: GoBuildFace = gbm.faces[fi]
-				for vi: int in face.vertex_indices:
-					centroid += gbm.vertices[vi]
-					vcount += 1
-			if vcount > 0:
-				centroid /= vcount
-			var world_pos: Vector3 = _target.global_transform * centroid
-			var center_screen: Vector2 = cam.unproject_position(world_pos)
-			var tip_screen: Vector2 = cam.unproject_position(world_pos + world_normal)
-			var dir: Vector2 = tip_screen - center_screen
-			if dir.length() > 1.0:
-				screen_dir = dir.normalized()
-
 	var preview := GoBuildParamPreview.new()
 	preview.action_name = "Extrude Face"
 	preview.param_label = "Distance"
@@ -185,10 +246,37 @@ func _on_extrude_pressed() -> void:
 	preview.param_max   = 100.0
 	preview.radial      = false
 	preview.snap_step   = 0.1
-	preview.screen_direction = screen_dir
+	preview.screen_direction = _drag_direction(sel_faces, 1.0)
 	preview.apply_fn    = func(p: float) -> void: \
 			ExtrudeOperation.apply(_target.go_build_mesh, faces_to_extrude, p)
 	_plugin.call("begin_param_preview", preview)
+
+
+## The direction on screen that leads away from the front of [param face_indices], or
+## with [param side] set to -1, from their back.  Rightwards when seen head-on.
+func _drag_direction(face_indices: Array[int], side: float) -> Vector2:
+	var fallback := Vector2(1.0, 0.0)
+	var sv: SubViewport = EditorInterface.get_editor_viewport_3d(0)
+	var cam: Camera3D = sv.get_camera_3d() if sv != null else null
+	if cam == null:
+		return fallback
+	var gbm: GoBuildMesh = _target.go_build_mesh
+	var normal := Vector3.ZERO
+	var count: int = 0
+	var vertices: Array[int] = []
+	for fi: int in face_indices:
+		if fi < 0 or fi >= gbm.faces.size():
+			continue
+		normal += gbm.compute_face_normal(gbm.faces[fi])
+		count += 1
+		vertices.append_array(gbm.faces[fi].vertex_indices)
+	if count == 0:
+		return fallback
+	var world_normal: Vector3 = _target.global_transform.basis * (normal / count) * side
+	var centre: Vector3 = _target.global_transform * gbm.compute_centroid(vertices)
+	var direction: Vector2 = cam.unproject_position(centre + world_normal) \
+			- cam.unproject_position(centre)
+	return direction.normalized() if direction.length() > 1.0 else fallback
 
 
 func _on_inset_pressed() -> void:
@@ -270,3 +358,69 @@ func _on_triangulate_pressed() -> void:
 	faces_to_triangulate.assign(sel_faces)
 	_run_op("Triangulate Faces",
 			func(mesh: GoBuildMesh): TriangulateOperation.apply(mesh, faces_to_triangulate))
+
+
+func _on_detach_pressed() -> void:
+	if not _cond_face_any():
+		return
+	var faces: Array[int] = _target.selection.get_selected_faces()
+	_run_op("Detach Faces",
+			func(mesh: GoBuildMesh): DetachFacesOperation.apply(mesh, faces), false)
+
+
+func _on_duplicate_pressed() -> void:
+	if not _cond_face_any() or _plugin == null:
+		return
+	var faces: Array[int] = _target.selection.get_selected_faces()
+	var copies: Array[int] = []
+	_run_op("Duplicate Faces", func(mesh: GoBuildMesh):
+			copies.assign(DetachFacesOperation.duplicate_faces(mesh, faces)))
+	_make_select_faces_fn(_target, copies).call()
+
+
+func _on_thicken_pressed() -> void:
+	if not _cond_sheet() or _plugin == null:
+		return
+	var faces: Array[int] = _target.selection.get_selected_faces()
+	var preview := GoBuildParamPreview.new()
+	preview.action_name = "Thicken Faces"
+	preview.param_label = "Thickness"
+	preview.param_start = _THICKEN_DEFAULT
+	preview.param_min   = 0.01
+	preview.param_max   = 100.0
+	preview.radial      = false
+	preview.snap_step   = 0.1
+	preview.screen_direction = _drag_direction(faces, -1.0)
+	preview.apply_fn    = func(p: float) -> void: \
+			ThickenOperation.apply(_target.go_build_mesh, faces, p, _target.global_transform)
+	_plugin.call("begin_param_preview", preview)
+
+
+func _on_hide_pressed() -> void:
+	if _cond_face_any():
+		_set_hidden("Hide Faces", _target.selection.get_selected_faces(), true)
+
+
+func _on_hide_others_pressed() -> void:
+	if not _cond_face_any():
+		return
+	var others: Array[int] = []
+	for fi: int in _target.go_build_mesh.faces.size():
+		if not _target.selection.is_face_selected(fi):
+			others.append(fi)
+	_set_hidden("Hide Other Faces", others, true)
+
+
+func _on_unhide_pressed() -> void:
+	if not _cond_hidden():
+		return
+	var all: Array[int] = []
+	all.assign(range(_target.go_build_mesh.faces.size()))
+	_set_hidden("Unhide All Faces", all, false)
+
+
+func _set_hidden(action_name: String, face_indices: Array[int], hidden: bool) -> void:
+	_run_op(action_name, func(mesh: GoBuildMesh):
+			for fi: int in face_indices:
+				if fi < mesh.faces.size():
+					mesh.faces[fi].hidden = hidden, false)

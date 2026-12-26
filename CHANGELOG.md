@@ -48,6 +48,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
     mesh or of the selected elements, without moving anything else
   - **Bake Scale** puts the node's scale into the mesh
   - Textures stay in place when the origin or scale changes, in every Auto UV mode
+- **Face tools** — in the Face drawer, the right-click menu and on keys, in Face mode:
+  - **Detach** (`D`) cuts the selected faces loose from the rest of the mesh, and
+    **Duplicate** (`Shift+D`) copies them. Either way they can be moved freely
+  - **Thicken** (`G`) gives a sheet of faces a back and sides; drag sets the thickness
+  - **Hide** (`H`), **Hide Others** (`Shift+H`) and **Unhide All** (`Alt+H`) get faces out
+    of the way while editing. Hidden faces are not saved as hidden, and always exported
 - **`[` / `]`** step the grid size in the 3D viewport
 - **Half-edge topology layer** — `GoBuildHalfEdgeGraph` is now the authoritative
   connectivity structure, rebuilt alongside the edge list by `rebuild_edges()`.

@@ -154,6 +154,7 @@ static func _add_wall(
 	]
 	side.material_index = face.material_index
 	side.smooth_group   = face.smooth_group
+	side.part           = face.part
 	# Simple planar UV for the side quad: bottom-left → bottom-right → top-right → top-left.
 	side.uvs = [Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)]
 	mesh.faces.append(side)

@@ -265,7 +265,7 @@ static func find_nearest_vertex(
 	for idx: int in gbm.vertices.size():
 		var local_pos: Vector3 = gbm.vertices[idx]
 		var world_pos: Vector3 = gt * local_pos
-		if not camera.is_position_in_frustum(world_pos):
+		if not camera.is_position_in_frustum(world_pos) or gbm.is_vertex_hidden(idx):
 			continue
 		if cull_occluded:
 			# Compute the parametric t of this vertex along the camera ray.
@@ -343,6 +343,8 @@ static func find_nearest_edge(
 		var wa: Vector3 = gt * gbm.vertices[edge.vertex_a]
 		var wb: Vector3 = gt * gbm.vertices[edge.vertex_b]
 		if not camera.is_position_in_frustum(wa) and not camera.is_position_in_frustum(wb):
+			continue
+		if gbm.is_edge_hidden(idx):
 			continue
 		if cull_occluded:
 			# An edge is pickable if EITHER endpoint is in front of the nearest
@@ -422,7 +424,7 @@ static func _nearest_face_hit(
 	var best_t: float = INF
 	for idx: int in gbm.faces.size():
 		var face: GoBuildFace = gbm.faces[idx]
-		if face.vertex_indices.size() < 3:
+		if face.vertex_indices.size() < 3 or face.hidden:
 			continue
 		if cull_backfaces and ray_dir.dot(gbm.compute_face_normal(face)) >= 0.0:
 			continue
@@ -504,7 +506,7 @@ static func find_vertices_in_rect(
 		var world_pos: Vector3 = gt * local_pos
 		if not camera.is_position_in_frustum(world_pos):
 			continue
-		if not rect.has_point(camera.unproject_position(world_pos)):
+		if not rect.has_point(camera.unproject_position(world_pos)) or gbm.is_vertex_hidden(idx):
 			continue
 		if cull_occluded:
 			var screen_pos: Vector2 = camera.unproject_position(world_pos)
@@ -549,7 +551,7 @@ static func find_edges_in_rect(
 				and rect.has_point(camera.unproject_position(wa))
 		var in_b: bool = camera.is_position_in_frustum(wb) \
 				and rect.has_point(camera.unproject_position(wb))
-		if not in_a and not in_b:
+		if not in_a and not in_b or gbm.is_edge_hidden(idx):
 			continue
 		if cull_occluded:
 			var mid_local: Vector3 = (gbm.vertices[edge.vertex_a] + gbm.vertices[edge.vertex_b]) * 0.5
@@ -596,7 +598,7 @@ static func find_faces_in_rect(
 
 	for idx: int in gbm.faces.size():
 		var face: GoBuildFace = gbm.faces[idx]
-		if face.vertex_indices.is_empty():
+		if face.vertex_indices.is_empty() or face.hidden:
 			continue
 		if cull_backfaces:
 			var face_normal: Vector3 = gbm.compute_face_normal(face)

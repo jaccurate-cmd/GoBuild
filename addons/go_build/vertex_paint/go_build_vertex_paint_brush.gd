@@ -108,7 +108,8 @@ static func paint_vertices_in_radius(
 	var src: Array[Color] = _VC_OP_SCRIPT_PB._get_channel(
 		mesh, target as _VC_OP_SCRIPT_PB.TargetChannel)
 	for i: int in mesh.vertices.size():
-		if mesh.vertices[i].distance_squared_to(local_pos) <= radius_sq:
+		if mesh.vertices[i].distance_squared_to(local_pos) <= radius_sq \
+				and not mesh.is_vertex_hidden(i):
 			if not painted_vertices.has(i):
 				painted_vertices[i] = src[i] if i < src.size() else Color()
 			affected.append(i)

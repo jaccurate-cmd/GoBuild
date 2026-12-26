@@ -63,8 +63,16 @@ enum UvMode {
 @export var uv_axis_u: Vector3 = Vector3.ZERO
 @export var uv_axis_v: Vector3 = Vector3.ZERO
 
+## Faces with different numbers do not stick together where their vertices are in the
+## same place; see [member GoBuildMesh.coincident_groups].  Set by [DetachFacesOperation].
+@export var part: int = 0
 
-## Copy every per-face setting (material, shading, UV projection) from
+## Left out when drawing and picking, to get at what is behind.  Not exported on
+## purpose: it is an editing aid that must never be saved or reach a game.
+var hidden: bool = false
+
+
+## Copy every per-face setting (material, shading, UV projection, part, visibility) from
 ## [param src], leaving the per-corner data alone.  Use this whenever an
 ## operation derives a new face from an existing one, so new per-face fields
 ## only need adding here.
@@ -77,6 +85,8 @@ func copy_settings_from(src: GoBuildFace) -> void:
 	uv_seam_rotation = src.uv_seam_rotation
 	uv_axis_u = src.uv_axis_u
 	uv_axis_v = src.uv_axis_v
+	part = src.part
+	hidden = src.hidden
 
 
 ## Return an independent copy of this face, per-corner data included.

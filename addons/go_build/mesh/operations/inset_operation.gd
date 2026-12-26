@@ -89,6 +89,7 @@ static func _inset_single_face(
 		]
 		border.material_index = face.material_index
 		border.smooth_group   = face.smooth_group
+		border.part           = face.part
 		border.uvs = [Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)]
 		mesh.faces.append(border)
 

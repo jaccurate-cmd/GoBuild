@@ -137,6 +137,10 @@ var _edit_cull_override: bool = false
 var _preview_mesh: ArrayMesh = null
 
 
+func _init() -> void:
+	selection.can_select = _can_select
+
+
 func _ready() -> void:
 	# After a scene reload the mesh data (vertices, faces, material_slots) is
 	# restored by Godot's serialiser, but the derived caches (edges,
@@ -391,7 +395,19 @@ func _do_operation(operation: Callable) -> void:
 	if auto_uv_mode != GoBuildFace.UvMode.NONE:
 		_apply_auto_uv()
 	bake()
+	selection.drop_unselectable()
 	update_gizmos()
+
+
+func _can_select(element: SelectionManager.Mode, index: int) -> bool:
+	if go_build_mesh == null:
+		return true
+	match element:
+		SelectionManager.Mode.VERTEX:
+			return not go_build_mesh.is_vertex_hidden(index)
+		SelectionManager.Mode.EDGE:
+			return not go_build_mesh.is_edge_hidden(index)
+	return not go_build_mesh.is_face_hidden(index)
 
 
 ## Apply the global auto-UV mode to every face that has not been explicitly
@@ -499,6 +515,7 @@ func restore_and_bake(snapshot: Dictionary) -> void:
 	own_mesh()
 	go_build_mesh.restore_snapshot(snapshot)
 	bake()
+	selection.drop_unselectable()
 	update_gizmos()
 
 

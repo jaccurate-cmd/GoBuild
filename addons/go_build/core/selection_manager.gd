@@ -28,6 +28,10 @@ var mode: Mode = Mode.OBJECT:
 	get:
 		return _mode
 
+## Asked before an element is selected, with its [enum Mode] and index.  When not set,
+## everything can be.  [GoBuildMeshInstance] uses it to keep hidden elements out.
+var can_select: Callable = Callable()
+
 var _mode: Mode = Mode.OBJECT
 
 var _selected_vertices: Array[int] = []
@@ -71,7 +75,7 @@ func get_mode() -> Mode:
 
 ## Add [param index] to the vertex selection. No-op if already selected.
 func select_vertex(index: int) -> void:
-	if _vertex_set.has(index):
+	if _vertex_set.has(index) or not _allows(Mode.VERTEX, index):
 		return
 	_vertex_set[index] = true
 	_selected_vertices.append(index)
@@ -113,7 +117,7 @@ func get_selected_vertices() -> Array[int]:
 
 ## Add [param index] to the edge selection. No-op if already selected.
 func select_edge(index: int) -> void:
-	if _edge_set.has(index):
+	if _edge_set.has(index) or not _allows(Mode.EDGE, index):
 		return
 	_edge_set[index] = true
 	_selected_edges.append(index)
@@ -155,7 +159,7 @@ func get_selected_edges() -> Array[int]:
 
 ## Add [param index] to the face selection. No-op if already selected.
 func select_face(index: int) -> void:
-	if _face_set.has(index):
+	if _face_set.has(index) or not _allows(Mode.FACE, index):
 		return
 	_face_set[index] = true
 	_selected_faces.append(index)
@@ -217,29 +221,45 @@ func is_empty() -> bool:
 
 ## Replace the current vertex selection with [param indices] (bulk assign).
 func set_selected_vertices(indices: Array[int]) -> void:
-	_selected_vertices.clear()
+	_selected_vertices = _allowed(Mode.VERTEX, indices)
 	_vertex_set.clear()
-	_selected_vertices.assign(indices)
-	for vi: int in indices:
+	for vi: int in _selected_vertices:
 		_vertex_set[vi] = true
 	selection_changed.emit()
 
 
 ## Replace the current edge selection with [param indices] (bulk assign).
 func set_selected_edges(indices: Array[int]) -> void:
-	_selected_edges.clear()
+	_selected_edges = _allowed(Mode.EDGE, indices)
 	_edge_set.clear()
-	_selected_edges.assign(indices)
-	for ei: int in indices:
+	for ei: int in _selected_edges:
 		_edge_set[ei] = true
 	selection_changed.emit()
 
 
 ## Replace the current face selection with [param indices] (bulk assign).
 func set_selected_faces(indices: Array[int]) -> void:
-	_selected_faces.clear()
+	_selected_faces = _allowed(Mode.FACE, indices)
 	_face_set.clear()
-	_selected_faces.assign(indices)
-	for fi: int in indices:
+	for fi: int in _selected_faces:
 		_face_set[fi] = true
 	selection_changed.emit()
+
+
+## Deselect elements that can no longer be selected, such as faces that were hidden.
+func drop_unselectable() -> void:
+	if _allowed(Mode.VERTEX, _selected_vertices).size() < _selected_vertices.size():
+		set_selected_vertices(_selected_vertices)
+	if _allowed(Mode.EDGE, _selected_edges).size() < _selected_edges.size():
+		set_selected_edges(_selected_edges)
+	if _allowed(Mode.FACE, _selected_faces).size() < _selected_faces.size():
+		set_selected_faces(_selected_faces)
+
+
+func _allows(element: Mode, index: int) -> bool:
+	return not can_select.is_valid() or can_select.call(element, index)
+
+
+## A copy of [param indices] without those that cannot be selected.
+func _allowed(element: Mode, indices: Array[int]) -> Array[int]:
+	return indices.filter(func(index: int) -> bool: return _allows(element, index))

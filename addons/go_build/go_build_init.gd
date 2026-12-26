@@ -82,6 +82,9 @@ const _AUTO_SMOOTH    := preload("res://addons/go_build/mesh/operations/auto_smo
 const _SMOOTH_GRP     := preload("res://addons/go_build/mesh/operations/smooth_group_operation.gd")
 const _HARD_EDGE      := preload("res://addons/go_build/mesh/operations/hard_edge_operation.gd")
 const _TRIANGULATE_OP := preload("res://addons/go_build/mesh/operations/triangulate_operation.gd")
+const _DETACH_FACES   := preload(
+		"res://addons/go_build/mesh/operations/detach_faces_operation.gd")
+const _THICKEN_OP     := preload("res://addons/go_build/mesh/operations/thicken_operation.gd")
 
 # ── Layer 2: UV (depends on GoBuildMesh) ─────────────────────────────────
 

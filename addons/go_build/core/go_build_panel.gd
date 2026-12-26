@@ -372,6 +372,25 @@ func trigger_triangulate() -> void:
 	if _face_drawer != null: _face_drawer.trigger_triangulate()
 
 
+func trigger_detach() -> void:
+	if _face_drawer != null: _face_drawer.trigger_detach()
+
+func trigger_duplicate() -> void:
+	if _face_drawer != null: _face_drawer.trigger_duplicate()
+
+func trigger_thicken() -> void:
+	if _face_drawer != null: _face_drawer.trigger_thicken()
+
+func trigger_hide() -> void:
+	if _face_drawer != null: _face_drawer.trigger_hide()
+
+func trigger_hide_others() -> void:
+	if _face_drawer != null: _face_drawer.trigger_hide_others()
+
+func trigger_unhide() -> void:
+	if _face_drawer != null: _face_drawer.trigger_unhide()
+
+
 func trigger_subdivide() -> void:
 	if _face_drawer != null: _face_drawer.trigger_subdivide()
 
