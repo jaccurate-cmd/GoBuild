@@ -96,11 +96,15 @@ var post_commit_fn: Callable = Callable()
 
 var handle_id: int = -1
 
-## World-space size of the selected geometry along [member world_axis] at drag
-## start.  Used by accumulated scale strategies to convert pixel offset to a
-## scale ratio.  Computed from [member initial_vertex_positions] once at drag
-## start.
-var initial_world_size: float = 1.0
+## How far what is scaled reaches from the centroid in world space at drag start, along
+## [member world_axis] if it is scaled along one.
+var scale_reach: float = 1.0
+
+## Where the handle was pressed, in the viewport.
+var press_position: Vector2 = Vector2.INF
+
+## Whether Shift chose this operation.  It does not slow the drag until it is pressed again.
+var is_shift_taken: bool = false
 
 var _gizmo_cumulative_translate: Vector3 = Vector3.ZERO
 var _gizmo_cumulative_angle: float = 0.0

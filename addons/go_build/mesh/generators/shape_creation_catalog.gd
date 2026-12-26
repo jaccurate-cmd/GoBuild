@@ -211,6 +211,7 @@ static func default_non_drawable_params(shape_name: String) -> Dictionary:
 				"height": 3.0,
 				"thickness": 0.2,
 				"alignment": WallGenerator.Alignment.CENTER,
+				"curve_segments": 12,
 				"cap_bottom": true,
 				"cap_top": true,
 			}
@@ -283,6 +284,8 @@ static func non_drawable_param_specs(shape_name: String) -> Array[Dictionary]:
 					"min": 0.01, "max": 100.0, "step": 0.01},
 				{"type": "enum", "key": "alignment", "label": "Line Is",
 					"options": ["Center", "Inside Face", "Outside Face"]},
+				{"type": "int", "key": "curve_segments", "label": "Curve Segments",
+					"min": 2, "max": 64, "step": 1},
 				{"type": "bool", "key": "cap_bottom", "label": "Cap Bottom"},
 				{"type": "bool", "key": "cap_top", "label": "Cap Top"},
 			]

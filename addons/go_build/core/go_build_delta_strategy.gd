@@ -17,6 +17,10 @@ const _TRANSFORM_HELPERS_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
 
 
+## The shortest that [method follow_mouse] takes a direction to look, of its real length.
+const _MIN_FORESHORTENING: float = 0.05
+
+
 ## Result of a delta computation. The controller interprets this based on the
 ## [member delta_mode] stored in the [GoBuildDragOperation].
 ##
@@ -353,8 +357,52 @@ static func param_linear(
 # ---------------------------------------------------------------------------
 
 
-## Per-frame axis translate: project one frame's pixel delta onto the
-## screen-space direction of [param world_axis] and convert to world-space.
+## How far to go along [param a] and [param b], in their own lengths, so that what is at
+## [param at] stays under the mouse when that moves by [param frame_delta].
+##
+## A direction that points towards the camera looks short, so it takes a longer way.  That is
+## limited by [constant _MIN_FORESHORTENING]: seen from its end there is no telling how far.
+static func follow_mouse(
+		frame_delta: Vector2,
+		camera: Camera3D,
+		at: Vector3,
+		a: Vector3,
+		b: Vector3 = Vector3.ZERO,
+) -> Vector2:
+	var upp: float = compute_units_per_pixel(camera, at)
+	if upp < 1e-7 or camera.is_position_behind(at):
+		return Vector2.ZERO
+	# Damped least squares.  The damping only matters for directions that look very short.
+	var on_a: Vector2 = _pixels_along(camera, at, a, upp)
+	var on_b: Vector2 = _pixels_along(camera, at, b, upp)
+	var least: float = pow(_MIN_FORESHORTENING * maxf(a.length(), b.length()) / upp, 2.0)
+	var aa: float = on_a.length_squared() + least
+	var bb: float = on_b.length_squared() + least
+	var ab: float = on_a.dot(on_b)
+	var determinant: float = aa * bb - ab * ab
+	if is_zero_approx(determinant):
+		return Vector2.ZERO
+	var on_mouse := Vector2(frame_delta.dot(on_a), frame_delta.dot(on_b))
+	var result: Vector2 = Vector2(on_mouse.x * bb - on_mouse.y * ab,
+			on_mouse.y * aa - on_mouse.x * ab) / determinant
+	# A flick of the mouse must not take it behind the camera, where it would be lost.
+	var forward: Vector3 = -camera.global_transform.basis.z
+	var nearer: float = -forward.dot(a * result.x + b * result.y)
+	var limit: float = forward.dot(at - camera.global_position) * 0.5
+	return result * (limit / nearer) if nearer > limit else result
+
+
+## How many pixels, and which way, [param direction] is on screen at [param at].
+static func _pixels_along(
+		camera: Camera3D, at: Vector3, direction: Vector3, upp: float) -> Vector2:
+	if direction.is_zero_approx():
+		return Vector2.ZERO
+	var part: float = 10.0 * upp / direction.length()   # Perspective bends longer ones.
+	return (camera.unproject_position(at + direction * part)
+			- camera.unproject_position(at)) / part
+
+
+## Per-frame axis translate, along [param world_axis].
 static func axis_project_frame(
 		frame_delta: Vector2,
 		camera: Camera3D,
@@ -363,21 +411,13 @@ static func axis_project_frame(
 		node_xform: Transform3D,
 		precision_multiplier: float,
 ) -> StrategyResult:
-	var upp: float = compute_units_per_pixel(camera, world_centroid)
-	if upp < 1e-7:
-		return make_result_vec(Vector3.ZERO)
-	var screen_dir: Vector2 = world_axis_to_screen(camera, world_centroid, world_axis)
-	if screen_dir.length_squared() < 1e-8:
-		return make_result_vec(Vector3.ZERO)
-	var projected_pixels: float = frame_delta.dot(screen_dir)
-	var world_delta: float = projected_pixels * upp * precision_multiplier
-	var delta_world: Vector3 = world_axis.normalized() * world_delta
-	var delta_local: Vector3 = node_xform.basis.inverse() * delta_world
-	return make_result_vec(delta_local)
+	var way: Vector3 = world_axis.normalized()
+	var delta_world: Vector3 = way * precision_multiplier \
+			* follow_mouse(frame_delta, camera, world_centroid, way).x
+	return make_result_vec(node_xform.basis.inverse() * delta_world)
 
 
-## Per-frame plane translate: decompose one frame's pixel delta into two
-## screen-space tangent directions of the plane.
+## Per-frame plane translate, along two directions at right angles in the plane.
 static func plane_project_frame(
 		frame_delta: Vector2,
 		camera: Camera3D,
@@ -386,20 +426,12 @@ static func plane_project_frame(
 		node_xform: Transform3D,
 		precision_multiplier: float,
 ) -> StrategyResult:
-	var upp: float = compute_units_per_pixel(camera, world_centroid)
-	if upp < 1e-7:
-		return make_result_vec(Vector3.ZERO)
 	var tangent_a: Vector3 = _plane_tangent_a(camera, world_normal)
-	if tangent_a.length_squared() < 1e-10:
-		return make_result_vec(Vector3.ZERO)
 	var tangent_b: Vector3 = world_normal.cross(tangent_a).normalized()
-	var screen_ea: Vector2 = world_axis_to_screen(camera, world_centroid, tangent_a)
-	var screen_eb: Vector2 = world_axis_to_screen(camera, world_centroid, tangent_b)
-	var proj_a: float = frame_delta.dot(screen_ea) * upp * precision_multiplier
-	var proj_b: float = frame_delta.dot(screen_eb) * upp * precision_multiplier
-	var delta_world: Vector3 = tangent_a * proj_a + tangent_b * proj_b
-	var delta_local: Vector3 = node_xform.basis.inverse() * delta_world
-	return make_result_vec(delta_local)
+	var along: Vector2 = precision_multiplier \
+			* follow_mouse(frame_delta, camera, world_centroid, tangent_a, tangent_b)
+	return make_result_vec(node_xform.basis.inverse()
+			* (tangent_a * along.x + tangent_b * along.y))
 
 
 ## Per-frame viewport-plane translate: like plane_project_frame but uses
@@ -416,49 +448,35 @@ static func viewport_plane_project_frame(
 			camera_forward, node_xform, precision_multiplier)
 
 
-## Per-frame rotate: project one frame's pixel delta onto the screen-space
-## perpendicular of the rotation axis and convert to an angular delta.
+## Per-frame rotate: an angle around [param rotation_axis] that keeps the point at
+## [param radius] from the centroid under the mouse.
 static func rotate_frame(
 		frame_delta: Vector2,
 		camera: Camera3D,
 		world_centroid: Vector3,
 		rotation_axis: Vector3,
+		radius: Vector3,
 		precision_multiplier: float,
 ) -> StrategyResult:
-	var upp: float = compute_units_per_pixel(camera, world_centroid)
-	if upp < 1e-7:
-		return make_result_float(0.0)
-	var screen_axis: Vector2 = world_axis_to_screen(camera, world_centroid, rotation_axis)
-	if screen_axis.length_squared() < 1e-8:
-		return make_result_float(0.0)
-	var screen_perp: Vector2 = Vector2(-screen_axis.y, screen_axis.x)
-	var angular_pixels: float = frame_delta.dot(screen_perp)
-	var radius_pixels: float = 10.0
-	var angle: float = angular_pixels * upp / radius_pixels * precision_multiplier
-	return make_result_float(angle)
+	return make_result_float(precision_multiplier * follow_mouse(frame_delta, camera,
+			world_centroid + radius, rotation_axis.cross(radius)).x)
 
 
 ## Per-frame axis scale: project one frame's pixel delta onto the axis
-## direction and return an incremental scale delta.
+## direction and return an incremental scale delta.  What is [param reach] from the centroid
+## stays under the mouse.
 static func scale_axis_frame(
 		frame_delta: Vector2,
 		camera: Camera3D,
 		world_centroid: Vector3,
 		world_axis: Vector3,
-		initial_world_size: float,
+		reach: float,
 		precision_multiplier: float,
 ) -> StrategyResult:
-	if initial_world_size < 1e-5:
+	if reach < 1e-5:
 		return make_result_float(0.0)
-	var upp: float = compute_units_per_pixel(camera, world_centroid)
-	if upp < 1e-7:
-		return make_result_float(0.0)
-	var screen_dir: Vector2 = world_axis_to_screen(camera, world_centroid, world_axis)
-	if screen_dir.length_squared() < 1e-8:
-		return make_result_float(0.0)
-	var projected_pixels: float = frame_delta.dot(screen_dir)
-	var world_delta: float = projected_pixels * upp / initial_world_size * precision_multiplier
-	return make_result_float(world_delta)
+	return make_result_float(precision_multiplier / reach * follow_mouse(
+			frame_delta, camera, world_centroid, world_axis.normalized()).x)
 
 
 ## Per-frame uniform scale: project one frame's pixel delta onto a screen
@@ -468,10 +486,10 @@ static func scale_uniform_frame(
 		camera: Camera3D,
 		world_centroid: Vector3,
 		camera_forward: Vector3,
-		initial_world_size: float,
+		reach: float,
 		precision_multiplier: float,
 ) -> StrategyResult:
-	if initial_world_size < 1e-5:
+	if reach < 1e-5:
 		return make_result_float(0.0)
 	var upp: float = compute_units_per_pixel(camera, world_centroid)
 	if upp < 1e-7:
@@ -481,7 +499,7 @@ static func scale_uniform_frame(
 	if screen_up.length_squared() < 1e-8:
 		screen_up = Vector2.UP
 	var projected_pixels: float = frame_delta.dot(screen_up.normalized())
-	var world_delta: float = projected_pixels * upp / initial_world_size * precision_multiplier
+	var world_delta: float = projected_pixels * upp / reach * precision_multiplier
 	return make_result_float(world_delta)
 
 

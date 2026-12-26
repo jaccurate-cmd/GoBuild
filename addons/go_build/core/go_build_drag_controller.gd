@@ -24,6 +24,7 @@ const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh
 const _FACE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _TRANSFORM_HELPERS_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
+const _PICKING_SCRIPT := preload("res://addons/go_build/core/picking_helper.gd")
 
 ## Precision multiplier applied when Shift is held during a drag.
 const _PRECISION_MULTIPLIER_VAL: float = 0.1
@@ -52,6 +53,10 @@ var _raw_angle: float = 0.0
 var _raw_scale: float = 1.0
 var _raw_inset: float = 0.0
 
+## From the centroid to where the handle was grabbed, in world space, or [constant
+## Vector3.INF] before the first motion.  That point stays under the mouse.
+var _grab: Vector3 = Vector3.INF
+
 var _overlay_anchor: Vector2 = Vector2.ZERO
 var _overlay_vp_size: Vector2 = Vector2.ZERO
 
@@ -75,8 +80,9 @@ func begin(op: GoBuildDragOperation, overlay_only: bool = false) -> void:
 	_raw_angle = 0.0
 	_raw_scale = 1.0
 	_raw_inset = 0.0
+	_grab = Vector3.INF
 
-	_compute_initial_world_size(op)
+	_compute_scale_reach(op)
 
 	if _is_gizmo_mode():
 		if op.node != null and is_instance_valid(op.node):
@@ -156,6 +162,8 @@ func handle_motion_raw(
 ) -> void:
 	if not _active or _op == null:
 		return
+	# With the mouse captured, the rest of the motion arrives without a camera.
+	_cached_camera = camera
 	if _is_gizmo_mode():
 		_update_gizmo_drag(camera, frame_delta, shift_pressed, ctrl_pressed)
 	else:
@@ -393,10 +401,14 @@ func _update_gizmo_drag(
 	if gbm == null:
 		return
 
-	var precision_mult: float = _PRECISION_MULTIPLIER_VAL if shift_pressed else 1.0
+	op.is_shift_taken = op.is_shift_taken and shift_pressed
+	var is_precise: bool = shift_pressed and not op.is_shift_taken
+	var precision_mult: float = _PRECISION_MULTIPLIER_VAL if is_precise else 1.0
 	var snap_enabled: bool = op.snap_to_grid != ctrl_pressed
 	var snap_step: float = op.snap_step
-	var world_centroid: Vector3 = node.global_transform * op.drag_centroid
+	if not _grab.is_finite():
+		_grab = _grabbed_offset(op, camera, node.global_transform * op.drag_centroid)
+	var world_centroid: Vector3 = node.global_transform * (op.drag_centroid + _raw_translate)
 	var node_xform: Transform3D = node.global_transform
 
 	_apply_gizmo_strategy(op, camera, frame_delta, world_centroid, node_xform,
@@ -442,7 +454,7 @@ func _compute_frame_result(
 	match op.delta_mode:
 		GoBuildDragOperation.DeltaMode.AXIS_PROJECT:
 			frame_result = GoBuildDeltaStrategy.axis_project_frame(
-					frame_delta, camera, world_centroid,
+					frame_delta, camera, world_centroid + _grab,
 					world_axis, node_xform, precision_mult)
 			_raw_translate += frame_result.vec_value
 			var result_val: Vector3 = _raw_translate
@@ -454,7 +466,7 @@ func _compute_frame_result(
 
 		GoBuildDragOperation.DeltaMode.PLANE_PROJECT:
 			frame_result = GoBuildDeltaStrategy.plane_project_frame(
-					frame_delta, camera, world_centroid,
+					frame_delta, camera, world_centroid + _grab,
 					world_axis, node_xform, precision_mult)
 			_raw_translate += frame_result.vec_value
 			var result_val: Vector3 = _raw_translate
@@ -487,6 +499,7 @@ func _compute_frame_result(
 			frame_result = GoBuildDeltaStrategy.rotate_frame(
 					frame_delta, camera, world_centroid,
 					rot_world_axis,
+					_ring_radius(camera, world_centroid, rot_world_axis),
 					precision_mult)
 			_raw_angle += frame_result.float_value
 			var result_val: float = _raw_angle
@@ -498,8 +511,8 @@ func _compute_frame_result(
 
 		GoBuildDragOperation.DeltaMode.SCALE_AXIS:
 			frame_result = GoBuildDeltaStrategy.scale_axis_frame(
-					frame_delta, camera, world_centroid,
-					world_axis, op.initial_world_size, precision_mult)
+					frame_delta, camera, world_centroid + _grab * _raw_scale,
+					world_axis, op.scale_reach, precision_mult)
 			_raw_scale += frame_result.float_value
 			var result_val: float = _raw_scale
 			if snap_enabled:
@@ -512,7 +525,7 @@ func _compute_frame_result(
 			frame_result = GoBuildDeltaStrategy.scale_uniform_frame(
 					frame_delta, camera, world_centroid,
 					-camera.global_transform.basis.z,
-					op.initial_world_size, precision_mult)
+					op.scale_reach, precision_mult)
 			_raw_scale += frame_result.float_value
 			var result_val: float = _raw_scale
 			if snap_enabled:
@@ -533,6 +546,42 @@ func _compute_frame_result(
 			return total_result
 
 	return null
+
+
+## See [member _grab].  It is zero if it does not matter or the mouse is not over the handle.
+static func _grabbed_offset(
+		op: GoBuildDragOperation, camera: Camera3D, centroid: Vector3) -> Vector3:
+	if not op.press_position.is_finite():
+		return Vector3.ZERO
+	match op.delta_mode:
+		GoBuildDragOperation.DeltaMode.AXIS_PROJECT, \
+		GoBuildDragOperation.DeltaMode.SCALE_AXIS:
+			return op.world_axis * _TRANSFORM_HELPERS_SCRIPT.project_to_axis(
+					camera, op.press_position, centroid, op.world_axis)
+		GoBuildDragOperation.DeltaMode.PLANE_PROJECT, \
+		GoBuildDragOperation.DeltaMode.ROTATE:
+			var hit: Vector3 = _TRANSFORM_HELPERS_SCRIPT.project_to_plane(
+					camera, op.press_position, centroid, op.world_axis)
+			if hit.is_finite():
+				return hit - centroid
+	return Vector3.ZERO
+
+
+## From the centroid to the point of the rotation ring that follows the mouse.
+func _ring_radius(camera: Camera3D, centroid: Vector3, axis: Vector3) -> Vector3:
+	var to_camera: Vector3 = camera.global_position - centroid \
+			if camera.projection == Camera3D.PROJECTION_PERSPECTIVE \
+			else camera.global_transform.basis.z
+	var facing: float = absf(to_camera.normalized().dot(axis))
+	# Around a ring seen from the front, the grabbed point can be followed all the way.
+	if facing > 0.5 and not _grab.is_zero_approx():
+		return _grab.rotated(axis, _raw_angle)
+	# Seen from the side it would turn back at the end, so it follows the nearest point.
+	var nearest: Vector3 = (to_camera - axis * to_camera.dot(axis)).normalized()
+	if nearest.is_zero_approx():
+		nearest = camera.global_transform.basis.x
+	return nearest * GoBuildGizmo.ROT_RING_RADIUS \
+			* _PICKING_SCRIPT._compute_gizmo_scale_at(camera, centroid)
 
 
 ## Snap a translate delta, in mesh space, to the grid.  See
@@ -801,34 +850,20 @@ func _clear_deferred_state() -> void:
 	_apply_target_param = 0.0
 
 
-## Compute the world-space extent of the selected vertices along the drag axis.
-## Used as [member GoBuildDragOperation.initial_world_size] for scale strategies.
-func _compute_initial_world_size(op: GoBuildDragOperation) -> void:
-	op.initial_world_size = 1.0
-	if op.node == null or not is_instance_valid(op.node):
+## Set [member GoBuildDragOperation.scale_reach].
+func _compute_scale_reach(op: GoBuildDragOperation) -> void:
+	op.scale_reach = 1.0
+	if not is_instance_valid(op.node):
 		return
-	if op.initial_vertex_positions.is_empty():
-		return
-	var min_p: float = INF
-	var max_p: float = -INF
-	var axis: Vector3
-	match op.delta_mode:
-		GoBuildDragOperation.DeltaMode.SCALE_AXIS:
-			axis = _TRANSFORM_HELPERS_SCRIPT.get_local_axis(op.axis_index)
-		GoBuildDragOperation.DeltaMode.SCALE_UNIFORM:
-			axis = Vector3.ONE.normalized()
-		_:
-			return
-	for idx: int in op.initial_vertex_positions:
-		var proj: float = op.initial_vertex_positions[idx].dot(axis)
-		if proj < min_p:
-			min_p = proj
-		if proj > max_p:
-			max_p = proj
-	var size: float = max_p - min_p
-	if size < 1e-5:
-		size = 1.0
-	op.initial_world_size = size
+	var basis: Basis = op.node.global_transform.basis
+	var reach: float = 0.0
+	for position: Vector3 in op.initial_vertex_positions.values():
+		var from_centroid: Vector3 = basis * (position - op.drag_centroid)
+		reach = maxf(reach, absf(from_centroid.dot(op.world_axis))
+				if op.delta_mode == GoBuildDragOperation.DeltaMode.SCALE_AXIS
+				else from_centroid.length())
+	if reach > 1e-5:
+		op.scale_reach = reach
 
 
 func _capture_viewport_info() -> void:

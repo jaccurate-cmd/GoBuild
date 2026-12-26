@@ -13,10 +13,15 @@ enum Alignment { CENTER, INSIDE, OUTSIDE }
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _AXES_SCRIPT := preload("res://addons/go_build/uv/texture_axes.gd")
+const _SMOOTH_SCRIPT := preload(
+		"res://addons/go_build/mesh/operations/auto_smooth_operation.gd")
 const _GRAPH_SCRIPT := preload("res://addons/go_build/mesh/generators/wall_graph.gd")
 
 ## The furthest a corner may be from its node, in thicknesses.  Only sharp angles get there.
 const _MITRE_LIMIT: float = 3.0
+
+## Walls that turn less than this, in degrees, are shaded as one curve.
+const _SMOOTH_ANGLE: float = 40.0
 
 
 ## [param lines] are [PackedVector3Array]s.  A line is closed if it ends where it began.  The
@@ -62,7 +67,21 @@ static func generate(
 	every.assign(range(mesh.faces.size()))
 	TextureAxes.align_to_face(mesh, every, Transform3D.IDENTITY)
 	mesh.finalize()
+	_smooth_curves(mesh)
 	return mesh
+
+
+## Shade walls that turn a little as a curve, with a texture that runs on along it.
+static func _smooth_curves(mesh: GoBuildMesh) -> void:
+	AutoSmoothOperation.apply(mesh, _SMOOTH_ANGLE)
+	var curves: Dictionary = {}   # smooth group → its faces
+	for fi: int in mesh.faces.size():
+		if mesh.faces[fi].smooth_group != 0:
+			curves.get_or_add(mesh.faces[fi].smooth_group, []).append(fi)
+	for group: Array in curves.values():
+		var face_indices: Array[int] = []
+		face_indices.assign(group)
+		TextureAxes.wrap_faces(mesh, face_indices)
 
 
 ## How far the walls of [param line] reach to the right of it.

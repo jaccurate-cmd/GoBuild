@@ -37,6 +37,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `Enter` builds it all as one mesh. Points can be dragged until then, and `Ctrl+Z` undoes
   one step. Height, thickness, and whether the lines are the
   middle, inside or outside of the walls are set in the drawer
+- **Curved walls** — while drawing walls, drag the orange handle in the middle of one to bend
+  it into a curve; drag it back to make it straight. Curve Segments in the drawer sets how
+  fine it is. Curves are shaded smooth, and textures run on along them
 - **Resize handles** — in Object mode the selected mesh has a handle on each side of its
   bounding box. Drag one to resize the mesh; the opposite side and the node stay put.
   Sides snap to the world grid; hold `Ctrl` to turn that off
@@ -85,6 +88,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   other, and Merge joins them
 - **Dragging over the mesh selects** what the mouse passes over. `Shift` adds and `Ctrl`
   deselects. A drag that starts beside the mesh still draws a box, and with `Alt` any drag does
+- **Transform handles keep up with the mouse.** Moves along axes that point towards the camera
+  were two to three times too slow, scaling two times or more, and rotation depended on the
+  distance. `Shift`+drag to extrude ran at a tenth of the speed for as long as `Shift` was
+  held, and every drag lost its first five pixels
 - **Extruding edges that meet keeps the new faces joined**, instead of leaving a seam between
   them
 - **The edge under the mouse is highlighted** in Edge mode, so you see what a click would

@@ -643,6 +643,9 @@ func _handle_mouse_motion(
 						% _active_handle_id)
 				_gizmo_saved_mouse_mode = Input.mouse_mode
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				# Make up for the way to the threshold.
+				_drag_controller.handle_motion_raw(mm.position - _handle_press_pos,
+						mm.shift_pressed, mm.ctrl_pressed, camera)
 				return 1
 			# begin_drag failed (e.g. nothing selected) — fall back to box-select
 			# so subsequent motion events are consumed and do not leak to Godot's
@@ -809,6 +812,8 @@ func _begin_inset_drag(
 	if op == null:
 		edited_node.restore_and_bake(pre_snap)
 		return false
+	op.press_position = _handle_press_pos
+	op.is_shift_taken = Input.is_key_pressed(KEY_SHIFT)
 	op.snap_to_grid = _gizmo_plugin.grid.is_on
 	_drag_controller.begin(op, false)
 	_seed_drag_controller_viewport()
@@ -1680,6 +1685,8 @@ func _start_normal_gizmo_drag(
 			_gizmo_plugin.transform_space)
 	if op == null:
 		return false
+	op.press_position = _handle_press_pos
+	op.is_shift_taken = Input.is_key_pressed(KEY_SHIFT)
 	op.snap_to_grid = _gizmo_plugin.grid.is_on
 	_drag_controller.begin(op, false)
 	_seed_drag_controller_viewport()
@@ -1720,6 +1727,8 @@ func _start_gizmo_drag_with_verts(
 			_gizmo_plugin.transform_space)
 	if op == null:
 		return false
+	op.press_position = _handle_press_pos
+	op.is_shift_taken = Input.is_key_pressed(KEY_SHIFT)
 	op.snap_to_grid = _gizmo_plugin.grid.is_on
 	_drag_controller.begin(op, false)
 	_seed_drag_controller_viewport()

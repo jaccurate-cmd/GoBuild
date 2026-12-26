@@ -14,7 +14,8 @@
 ## vertex or pressing Enter closes the polygon and advances to HEIGHT.
 ##
 ## For walls it is IDLE → POSITION → PLAN → commit.  Clicks add points to a
-## [GoBuildWallPlan], with the finished walls shown all the while; Enter commits.
+## [GoBuildWallPlan], with the finished walls shown all the while; Enter commits.  Dragging
+## moves a point, or bends a wall by its middle.
 ##
 ## Owned by [GoBuildPlugin]; activated when the user clicks a shape button or
 ## uses the "Add Shape" context menu.
@@ -49,6 +50,8 @@ const _GRID_SCRIPT := preload("res://addons/go_build/core/go_build_grid.gd")
 
 const _POINT_PICK_PIXELS: float = 12.0
 const _DRAG_START_PIXELS: float = 4.0
+const _NO_WALL := Vector2i(-1, -1)
+const _MARKER_GROWTH: float = 0.3   # Per metre from the camera.
 const _RAY_LENGTH: float = 4000.0
 const _MIN_DIM: float = 0.01
 const _CROSSHAIR_SIZE: float = 0.15
@@ -76,6 +79,7 @@ var _ghost_edge_material: StandardMaterial3D = null
 var _crosshair_material: StandardMaterial3D = null
 var _ghost_aabb_material: StandardMaterial3D = null
 var _first_vertex_material: StandardMaterial3D = null
+var _bend_material: StandardMaterial3D = null
 var _vertex_material: StandardMaterial3D = null
 
 var _ghost_dirty: bool = false
@@ -103,8 +107,13 @@ var _polygon_close_threshold: float = 0.3
 var _plan := GoBuildWallPlan.new()
 # The point of the plan that the mouse is held down on.
 var _held_places: Array[Vector2i] = []
+# The wall of the plan whose middle the mouse is held down on.
+var _held_wall: Vector2i = _NO_WALL
 var _held_from: Vector2 = Vector2.ZERO
-var _is_moving_point: bool = false
+# Whether what is held is being dragged.
+var _is_dragging: bool = false
+# The middles of the walls, which have a marker after those of the points.
+var _bend_spots: Array[Vector3] = []
 
 # Where the cursor is on the surface under it.
 var _cursor: Vector3 = Vector3.INF
@@ -246,8 +255,9 @@ func cancel() -> void:
 	_drag_dir_x = 1.0
 	_drag_dir_z = 1.0
 	_polygon_points.clear()
+	_bend_spots.clear()
 	_plan = GoBuildWallPlan.new()
-	_let_go_of_point()
+	_let_go()
 	_anchor_world = Vector3.ZERO
 	_hit_normal = Vector3.UP
 	_hit_parent = null
@@ -287,9 +297,9 @@ func handle_key(key: InputEventKey) -> bool:
 		return false
 	var pressed: Key = key.get_keycode_with_modifiers()
 	if pressed == KEY_ESCAPE:
-		if _is_moving_point:
+		if _is_dragging:
 			_plan.undo()
-			_let_go_of_point()
+			_let_go()
 			_on_plan_changed()
 		else:
 			cancel()
@@ -302,7 +312,7 @@ func handle_key(key: InputEventKey) -> bool:
 
 
 func _handle_plan_key(pressed: Key, is_enter: bool) -> bool:
-	if not _held_places.is_empty():
+	if _is_holding():
 		return true
 	if is_enter:
 		if _plan.has_walls():
@@ -389,8 +399,8 @@ func _handle_mouse_motion(camera: Camera3D, event: InputEventMouseMotion) -> voi
 			_ghost_dirty = true
 		DrawState.PLAN:
 			_ghost_dirty = true
-			if not _held_places.is_empty():
-				_drag_plan_point(camera, event)
+			if _is_holding():
+				_drag_plan(camera, event)
 
 
 func _handle_mouse_button(camera: Camera3D, event: InputEventMouseButton) -> bool:
@@ -402,9 +412,9 @@ func _handle_mouse_button(camera: Camera3D, event: InputEventMouseButton) -> boo
 	if _MAPPING_SCRIPT.needs_plan_step(_shape_name):
 		if event.pressed:
 			_press_plan(camera, event.position)
-		elif not _held_places.is_empty():
-			var was_moved: bool = _is_moving_point
-			_let_go_of_point()
+		elif _is_holding():
+			var was_moved: bool = _is_dragging
+			_let_go()
 			if not was_moved:
 				_add_plan_point(camera, event.position)
 	elif event.pressed:
@@ -452,35 +462,69 @@ func _click(camera: Camera3D, screen_pos: Vector2) -> void:
 				_commit_shape()
 
 
-## Add a point, or take hold of the one that is there.  Whether that is a click or a drag
-## shows later.
+## Add a point, or take hold of the point or the middle of a wall that is there.  Whether
+## that is a click or a drag shows later.
 func _press_plan(camera: Camera3D, screen_pos: Vector2) -> void:
 	# The click does not reach the viewport, so a field of the panel would keep the keys.
 	if _plugin != null and _plugin.is_inside_tree():
 		_plugin.get_viewport().gui_release_focus()
 	if _state == DrawState.PLAN:
 		_held_places = _plan.find_point(_plan_point(camera, screen_pos))
+		if _held_places.is_empty():
+			_held_wall = _wall_at(camera, screen_pos)
 		_held_from = screen_pos
-	if _held_places.is_empty():
+	if not _is_holding():
 		_add_plan_point(camera, screen_pos)
 
 
-func _drag_plan_point(camera: Camera3D, event: InputEventMouseMotion) -> void:
+func _drag_plan(camera: Camera3D, event: InputEventMouseMotion) -> void:
 	if event.button_mask & MOUSE_BUTTON_MASK_LEFT == 0:
-		_let_go_of_point()   # The button was released outside of the viewport.
+		_let_go()   # The button was released outside of the viewport.
 		return
-	if not _is_moving_point:
+	if not _is_dragging:
 		if event.position.distance_to(_held_from) < _DRAG_START_PIXELS:
 			return
-		_is_moving_point = true
+		_is_dragging = true
 		_plan.begin_move()
-	_plan.move_point(_held_places, _plan_point(camera, event.position))
+	if _held_wall == _NO_WALL:
+		_plan.move_point(_held_places, _plan_point(camera, event.position))
+	else:
+		_bend_wall(camera, event.position)
 	_on_plan_changed()
 
 
-func _let_go_of_point() -> void:
+## Bend the held wall to the mouse, or make it straight close to where its middle was.
+func _bend_wall(camera: Camera3D, screen_pos: Vector2) -> void:
+	var middle: Vector3 = _plan.middle(_held_wall)
+	if _is_under(camera, screen_pos, middle):
+		_plan.set_bend(_held_wall, Vector3.ZERO)
+		return
+	var spot: Vector3 = _floor_point(camera, screen_pos)
+	if spot.is_finite():
+		_plan.set_bend(_held_wall, spot - middle)
+
+
+## The wall with its middle at [param screen_pos], or [constant _NO_WALL].
+func _wall_at(camera: Camera3D, screen_pos: Vector2) -> Vector2i:
+	for wall: Vector2i in _plan.walls():
+		if _is_under(camera, screen_pos, _plan.middle(wall) + _plan.bend(wall)):
+			return wall
+	return _NO_WALL
+
+
+static func _is_under(camera: Camera3D, screen_pos: Vector2, point: Vector3) -> bool:
+	return not camera.is_position_behind(point) and camera.unproject_position(point) \
+			.distance_to(screen_pos) < _POINT_PICK_PIXELS
+
+
+func _is_holding() -> bool:
+	return _held_wall != _NO_WALL or not _held_places.is_empty()
+
+
+func _let_go() -> void:
 	_held_places = []
-	_is_moving_point = false
+	_held_wall = _NO_WALL
+	_is_dragging = false
 
 
 func _add_plan_point(camera: Camera3D, screen_pos: Vector2) -> void:
@@ -498,30 +542,36 @@ func _add_plan_point(camera: Camera3D, screen_pos: Vector2) -> void:
 ## The point of the floor plan at [param screen_pos]: one that is there already, or a new one
 ## on the grid, level with the first.  A point that is being moved does not count.
 func _plan_point(camera: Camera3D, screen_pos: Vector2) -> Vector3:
-	for point: Vector3 in _plan.points(_held_places) if _is_moving_point \
+	for point: Vector3 in _plan.points(_held_places) if _is_dragging \
 			else _plan.points():
-		if not camera.is_position_behind(point) and camera.unproject_position(point) \
-				.distance_to(screen_pos) < _POINT_PICK_PIXELS:
+		if _is_under(camera, screen_pos, point):
 			return point
-	var result: Vector3
 	if _state == DrawState.PLAN:
-		var origin: Vector3 = camera.project_ray_origin(screen_pos)
-		var hit: Variant = Plane(Vector3.UP, _anchor_world.y).intersects_ray(
-				origin, camera.project_ray_normal(screen_pos))
-		# Above the horizon there is no floor.
-		if hit == null or origin.distance_to(hit) > _RAY_LENGTH:
-			if _is_moving_point:
-				return _plan.lines[_held_places[0].x][_held_places[0].y]
-			return _plan.last_point()
-		result = hit
-	else:
-		var placement := _SHAPE_PLACEMENT_SCRIPT.find_placement(
-				camera, screen_pos, _edited_node, _ghost)
-		if placement == null:
-			return Vector3.ZERO
-		result = placement.world_pos
+		var spot: Vector3 = _floor_point(camera, screen_pos)
+		if spot.is_finite():
+			return spot
+		if _is_dragging and not _held_places.is_empty():
+			return _plan.lines[_held_places[0].x][_held_places[0].y]
+		return _plan.last_point()
+	var placement := _SHAPE_PLACEMENT_SCRIPT.find_placement(
+			camera, screen_pos, _edited_node, _ghost)
+	if placement == null:
+		return Vector3.ZERO
 	_cursor_normal = Vector3.UP
-	_cursor = _snapped_to_plane(result, _cursor_normal)
+	_cursor = _snapped_to_plane(placement.world_pos, _cursor_normal)
+	return _cursor
+
+
+## The point on the grid at [param screen_pos], level with the first point of the plan, or
+## [constant Vector3.INF] above the horizon, where there is no floor.
+func _floor_point(camera: Camera3D, screen_pos: Vector2) -> Vector3:
+	var origin: Vector3 = camera.project_ray_origin(screen_pos)
+	var hit: Variant = Plane(Vector3.UP, _anchor_world.y).intersects_ray(
+			origin, camera.project_ray_normal(screen_pos))
+	if hit == null or origin.distance_to(hit) > _RAY_LENGTH:
+		return Vector3.INF
+	_cursor_normal = Vector3.UP
+	_cursor = _snapped_to_plane(hit, _cursor_normal)
 	return _cursor
 
 
@@ -752,6 +802,12 @@ func _ensure_ghost_material() -> void:
 	_vertex_material.albedo_color = Color(0.55, 0.92, 1.0, 1.0)
 	_vertex_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_vertex_material.no_depth_test = true
+	# Drawn with the walls, but after them.
+	for material: StandardMaterial3D in [_first_vertex_material, _vertex_material]:
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.render_priority = 1
+	_bend_material = _vertex_material.duplicate()
+	_bend_material.albedo_color = Color(1.0, 0.65, 0.2, 1.0)
 
 
 ## Call from the plugin's _process to flush pending ghost updates.
@@ -1141,7 +1197,8 @@ func _refresh_polygon_ghost() -> void:
 func _update_polygon_vertex_markers() -> void:
 	_ensure_ghost_material()
 	# Remove excess markers
-	while _polygon_vertex_markers.size() > _polygon_points.size():
+	var spots: Array[Vector3] = _polygon_points + _bend_spots
+	while _polygon_vertex_markers.size() > spots.size():
 		var marker: MeshInstance3D = _polygon_vertex_markers.pop_back()
 		if is_instance_valid(marker):
 			marker.get_parent().remove_child(marker)
@@ -1149,8 +1206,10 @@ func _update_polygon_vertex_markers() -> void:
 	# Create or update markers
 	var s: float = 0.04
 	var first_s: float = 0.06
-	for i: int in _polygon_points.size():
+	for i: int in spots.size():
 		var is_first: bool = (i == 0)
+		var material: Material = _first_vertex_material if is_first \
+				else _vertex_material if i < _polygon_points.size() else _bend_material
 		var size: float = first_s if is_first else s
 		if i >= _polygon_vertex_markers.size():
 			var box_mesh := ArrayMesh.new()
@@ -1173,17 +1232,21 @@ func _update_polygon_vertex_markers() -> void:
 			var marker := MeshInstance3D.new()
 			marker.name = "PolygonVertex%d" % i
 			marker.mesh = box_mesh
-			marker.material_override = _first_vertex_material if is_first else _vertex_material
+			marker.material_override = material
 			marker.owner = null
 			_scene_root.add_child(marker, true)
-			marker.global_position = _polygon_points[i]
+			marker.global_position = spots[i]
 			_polygon_vertex_markers.append(marker)
 		else:
 			var marker: MeshInstance3D = _polygon_vertex_markers[i]
 			if is_instance_valid(marker):
-				marker.material_override = _first_vertex_material if is_first else _vertex_material
-				marker.global_position = _polygon_points[i]
+				marker.material_override = material
+				marker.global_position = spots[i]
 				marker.visible = true
+		if _last_camera != null and is_instance_valid(_polygon_vertex_markers[i]):
+			# Far away they would be too small to see.
+			_polygon_vertex_markers[i].scale = Vector3.ONE * maxf(1.0, _MARKER_GROWTH
+					* _last_camera.global_position.distance_to(spots[i]))
 
 
 func _clear_polygon_vertex_markers() -> void:
@@ -1252,7 +1315,7 @@ func _refresh_plan_ghost() -> void:
 	var cursor: Vector3 = _plan.last_point()
 	if _last_camera != null:
 		cursor = _plan_point(_last_camera, _last_screen_pos)
-	var goes_on: bool = _plan.is_drawing() and not _is_moving_point
+	var goes_on: bool = _plan.is_drawing() and not _is_dragging
 	_drawn_width = _plan.last_point().distance_to(cursor) if goes_on else 0.0
 	_ensure_ghost()
 	if _ghost == null or not is_instance_valid(_ghost):
@@ -1264,6 +1327,8 @@ func _refresh_plan_ghost() -> void:
 		_show_ghost_at_anchor(mesh)
 	_polygon_points.assign(_plan.points())
 	_polygon_points.append(cursor)
+	_bend_spots.assign(_plan.walls().map(func(wall: Vector2i) -> Vector3:
+			return _plan.middle(wall) + _plan.bend(wall)))
 	_update_polygon_vertex_markers()
 
 
@@ -1272,7 +1337,9 @@ func _build_plan(lines: Array[PackedVector3Array]) -> GoBuildMesh:
 	var params: Dictionary = _MAPPING_SCRIPT.build_params(
 			_shape_name, 0.0, 0.0, 0.0, _extra_params)
 	var to_anchor := Transform3D(Basis.IDENTITY, -_anchor_world)
-	params["lines"] = lines.map(func(line: PackedVector3Array) -> PackedVector3Array:
+	var curved: Array[PackedVector3Array] = _plan.with_curves(
+			lines, int(params["curve_segments"]))
+	params["lines"] = curved.map(func(line: PackedVector3Array) -> PackedVector3Array:
 			return to_anchor * line)
 	return _CATALOG_SCRIPT.build_mesh(_shape_name, params)
 

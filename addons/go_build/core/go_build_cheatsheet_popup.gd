@@ -152,6 +152,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "H / Shift + H (Face)", desc = "Hide selected / other faces"},
 			{key = "Alt + H (Face)", desc = "Unhide all faces"},
 			{key = "Enter / Space", desc = "Walls: build / begin a new line"},
+			{key = "LMB Drag (Walls)", desc = "Move a point / bend a wall by its middle"},
 			{key = "Y (Edge)", desc = "Bend edges into an arch"},
 			{key = "F", desc = "Bridge / Fill edges"},
 			{key = "V", desc = "Rip vertices / edges"},

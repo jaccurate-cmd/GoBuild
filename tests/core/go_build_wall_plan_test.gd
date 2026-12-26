@@ -94,3 +94,35 @@ func test_undo_takes_back_every_kind_of_step() -> void:
 		_plan.undo()
 	assert_array(_plan.lines).is_empty()
 	assert_bool(_plan.is_drawing()).is_false()
+
+
+func test_a_bent_wall_is_a_curve_through_its_handle() -> void:
+	_add([_A, _B, _C])
+	var by := Vector3(0, 0, -1)
+	_plan.set_bend(Vector2i(0, 0), by)
+	var line: PackedVector3Array = _plan.with_curves(_plan.lines, 4)[0]
+	assert_int(line.size()).is_equal(6)
+	assert_vector(line[0]).is_equal(_A)
+	assert_vector(line[2]).is_equal_approx(Vector3(2, 0, -1), Vector3.ONE * 1e-5)
+	assert_vector(line[4]).is_equal(_B)
+	assert_vector(line[5]).is_equal(_C)
+	# The wall to the cursor is straight.
+	assert_int(_plan.with_curves(_plan.preview(_A), 4)[0].size()).is_equal(7)
+
+
+func test_bends_go_with_their_walls_and_can_be_undone() -> void:
+	_add([_A, _B, _C])
+	var wall := Vector2i(0, 1)
+	_plan.begin_move()
+	_plan.set_bend(wall, Vector3.RIGHT)
+	_plan.remove_point()
+	_add([_C])
+	assert_vector(_plan.bend(wall)).is_equal(Vector3.ZERO)
+	_plan.undo()
+	_plan.undo()
+	assert_vector(_plan.bend(wall)).is_equal(Vector3.RIGHT)
+	_plan.undo()
+	assert_vector(_plan.bend(wall)).is_equal(Vector3.ZERO)
+	for i: int in 5:
+		_plan.remove_point()
+	assert_array(_plan.bends).is_empty()

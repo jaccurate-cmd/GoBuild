@@ -123,3 +123,27 @@ func test_caps_can_be_left_out() -> void:
 	var mesh := WallGenerator.generate([_line([0, 0, 4, 0])], _HEIGHT, _THICKNESS,
 			WallGenerator.Alignment.CENTER, true, false)
 	assert_int(mesh.faces.size()).is_equal(5)
+
+
+func test_a_curve_is_smooth_with_an_unbroken_texture_and_a_corner_is_not() -> void:
+	var numbers: Array = []
+	for i: int in 9:
+		numbers.append_array([sin(i * PI / 16.0) * 3.0, -cos(i * PI / 16.0) * 3.0])
+	numbers.append_array([6, 0])   # Turns a corner.
+	var mesh := _build([_line(numbers)])
+	assert_bool(mesh.is_closed()).is_true()
+	var smooth: int = 0
+	for edge: GoBuildEdge in mesh.edges:
+		if edge.is_boundary() or not is_equal_approx(absf(
+				mesh.vertices[edge.vertex_a].y - mesh.vertices[edge.vertex_b].y), _HEIGHT):
+			continue
+		var a: GoBuildFace = mesh.faces[edge.face_indices[0]]
+		var b: GoBuildFace = mesh.faces[edge.face_indices[1]]
+		if a.smooth_group == 0 or a.smooth_group != b.smooth_group:
+			continue
+		smooth += 1
+		for vi: int in [edge.vertex_a, edge.vertex_b]:
+			assert_vector(a.uvs[a.vertex_indices.find(vi)]).is_equal_approx(
+					b.uvs[b.vertex_indices.find(vi)], Vector2.ONE * 1e-3)
+	# Seven bends in the curve, on both sides.
+	assert_int(smooth).is_equal(14)
