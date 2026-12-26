@@ -109,6 +109,7 @@ needing to click a panel button.
 | `Ctrl+R` | Any | Loop cut — insert edge loop on hovered quad ring | 📋 |
 | `Shift+X` | Any | Clip — slice the mesh along a drawn line. In the tool: `Shift+X` side to keep, `C` cap, `Enter` apply, `Space` apply and continue, `Esc` cancel, `Ctrl` no snap | ✅ |
 | `Shift+M` | Any | Mirror — mirror the mesh across a drawn line. In the tool: `Shift+X` new copy / join front / join back; other keys as in Clip | ✅ |
+| `Enter` / `Esc` / `X` | Object, during a boolean preview | Apply / cancel / swap the two meshes | ✅ |
 | Drag a side handle | Object | Resize the mesh; `Ctrl` no snap, `Esc` / right-click cancel | ✅ |
 | `[` / `]` | Any | Finer / coarser grid | ✅ |
 | `Shift+D` | Any sub-element mode | Duplicate selected elements | 📋 |

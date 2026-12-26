@@ -84,6 +84,23 @@ func refresh_buttons() -> void:
 	_sync_preview_controls()
 
 
+## Apply, cancel or swap the boolean preview.  Returns whether [param key], a key press,
+## was one of its shortcuts.
+func handle_preview_key(key: InputEventKey) -> bool:
+	if not _preview.is_active() or key.get_modifiers_mask() != 0:
+		return false
+	match key.keycode:
+		KEY_ENTER, KEY_KP_ENTER:
+			_on_apply_pressed()
+		KEY_ESCAPE:
+			_on_cancel_pressed()
+		KEY_X:
+			_on_swap_pressed()
+		_:
+			return false
+	return true
+
+
 func _add_boolean_controls(grid: GridContainer) -> void:
 	var tooltips: Array[String] = [
 		"Join two selected solids into one, without the parts inside.",
@@ -105,9 +122,9 @@ func _add_boolean_controls(grid: GridContainer) -> void:
 	_preview_box.add_child(_preview_label)
 	var row := HBoxContainer.new()
 	_preview_box.add_child(row)
-	_swap_btn = _op_button("Swap", "Swap the two meshes.  The first one stays.")
-	_apply_btn = _op_button("Apply", "Replace the two meshes with the result.")
-	_cancel_btn = _op_button("Cancel", "Leave the two meshes as they were.")
+	_swap_btn = _op_button("Swap", "Swap the two meshes (X).  The first one stays.")
+	_apply_btn = _op_button("Apply", "Replace the two meshes with the result (Enter).")
+	_cancel_btn = _op_button("Cancel", "Leave the two meshes as they were (Esc).")
 	_swap_btn.pressed.connect(_on_swap_pressed)
 	_apply_btn.pressed.connect(_on_apply_pressed)
 	_cancel_btn.pressed.connect(_on_cancel_pressed)
@@ -184,7 +201,7 @@ func _on_swap_pressed() -> void:
 
 
 func _on_apply_pressed() -> void:
-	if _plugin == null or not _preview.is_active():
+	if _plugin == null or not _preview.is_active() or _preview.is_empty:
 		return
 	var first: GoBuildMeshInstance = _preview.first
 	var second: GoBuildMeshInstance = _preview.second

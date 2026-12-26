@@ -148,6 +148,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "K", desc = "Cut tool (edge to edge)"},
 			{key = "Shift + X", desc = "Clip tool (slice the mesh)"},
 			{key = "Shift + M", desc = "Mirror tool (mirror across a line)"},
+			{key = "Enter / Esc / X", desc = "Boolean preview: apply / cancel / swap"},
 			{key = "N", desc = "Toggle face normals"},
 			{key = "M", desc = "Merge vertices"},
 			{key = "Delete / X", desc = "Delete elements"},

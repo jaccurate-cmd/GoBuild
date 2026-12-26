@@ -326,6 +326,9 @@ func trigger_clip() -> void:
 func trigger_mirror() -> void:
 	if _general_drawer != null: _general_drawer.trigger_mirror()
 
+func handle_boolean_key(key: InputEventKey) -> bool:
+	return _object_drawer != null and _object_drawer.handle_preview_key(key)
+
 func trigger_hard_edge() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_hard_edge()
 
