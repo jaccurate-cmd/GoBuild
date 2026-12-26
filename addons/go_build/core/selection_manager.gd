@@ -199,6 +199,26 @@ func get_selected_faces() -> Array[int]:
 # Bulk helpers
 # ---------------------------------------------------------------------------
 
+## Whether element [param index] of the active mode is selected.
+func is_selected(index: int) -> bool:
+	match _mode:
+		Mode.VERTEX: return is_vertex_selected(index)
+		Mode.EDGE:   return is_edge_selected(index)
+		Mode.FACE:   return is_face_selected(index)
+	return false
+
+
+## Select or deselect element [param index] of the active mode.
+func set_selected(index: int, selected: bool) -> void:
+	match _mode:
+		Mode.VERTEX when selected: select_vertex(index)
+		Mode.VERTEX:               deselect_vertex(index)
+		Mode.EDGE when selected:   select_edge(index)
+		Mode.EDGE:                 deselect_edge(index)
+		Mode.FACE when selected:   select_face(index)
+		Mode.FACE:                 deselect_face(index)
+
+
 ## Clear all selected elements (without changing mode).
 func clear() -> void:
 	_selected_vertices.clear()

@@ -1,5 +1,5 @@
 ## Handles all viewport mouse input for GoBuild: handle picking, handle drags,
-## box selection, hover highlight, right-click context menu, and the
+## drag and box selection, hover highlight, right-click context menu, and the
 ## Shift+drag → Extrude shortcut.
 ##
 ## Created and owned by [code]plugin.gd[/code].  Receives events forwarded from
@@ -92,6 +92,10 @@ var _box_select_started: bool    = false
 var _box_select_active:  bool    = false
 var _box_select_start:   Vector2 = Vector2.ZERO
 var _box_select_current: Vector2 = Vector2.ZERO
+
+## A drag that began on the mesh selects what the mouse passes over, or deselects it.
+var _drag_select_active: bool = false
+var _drag_deselects: bool = false
 
 # ---------------------------------------------------------------------------
 # Handle-drag state
@@ -229,7 +233,7 @@ func process_input(
 ## drawing via plugin.gd, so the SIC skips its own indicator to avoid double-draw.
 func draw_overlay(overlay: Control, edited_node: GoBuildMeshInstance) -> void:
 	if _gizmo_plugin != null and _gizmo_plugin._hovered_handle_id == -1 and not _context_menu_open:
-		_edge_hover.draw_over(overlay, edited_node, _pick_edge)
+		_edge_hover.draw_over(overlay, edited_node, _pick_element)
 	if _box_select_active:
 		var rect: Rect2 = _get_box_select_rect()
 		overlay.draw_rect(rect, Color(0.25, 0.45, 0.8, 0.15), true)
@@ -591,6 +595,9 @@ func _handle_mouse_release(
 	if not _box_select_started:
 		return 0
 	_box_select_started = false
+	if _drag_select_active:
+		_drag_select_active = false
+		return 1
 	if _box_select_active:
 		_box_select_active = false
 		_editor_plugin.update_overlays()
@@ -649,11 +656,21 @@ func _handle_mouse_motion(
 	if not _box_select_started:
 		_update_hover(edited_node, camera, mm.position)
 		return 0
+	var previous: Vector2 = _box_select_current
 	_box_select_current = mm.position
-	if not _box_select_active:
+	if not _box_select_active and not _drag_select_active:
 		if _box_select_start.distance_squared_to(_box_select_current) \
 				> BOX_SELECT_DRAG_THRESHOLD_SQ:
-			_box_select_active = true
+			# Alt draws a box from anywhere, for when the mesh fills the view.
+			_drag_select_active = not mm.alt_pressed and _begin_drag_select(
+					edited_node, camera, mm.shift_pressed, mm.ctrl_pressed)
+			_box_select_active = not _drag_select_active
+	if _drag_select_active:
+		# Between two events a fast mouse jumps over thin edges and small faces.
+		# ponytail: at most 8 picks, as each looks at the whole mesh; very fast drags skip.
+		var steps: int = clampi(ceili(previous.distance_to(mm.position) / 10.0), 1, 8)
+		for i: int in range(1, steps + 1):
+			_drag_select_at(edited_node, camera, previous.lerp(mm.position, float(i) / steps))
 	if _box_select_active:
 		_editor_plugin.update_overlays()
 	# Always consume motion while a box-select is pending (threshold not crossed).
@@ -1083,61 +1100,6 @@ func _hop_to_mesh(other: GoBuildMeshInstance) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Occlusion helper
-# ---------------------------------------------------------------------------
-
-## Return the [GoBuildMeshInstance] (other than [param edited_node]) whose face
-## is closest to the camera at [param click_pos] and is nearer to the camera
-## than [param face_idx] on [param edited_node].
-##
-## Uses parametric ray distance for accurate depth comparison instead of
-## centroid-to-camera distance, which can be inaccurate for large faces.
-##
-## Returns [code]null[/code] when no closer mesh is found.
-func _find_occluding_mesh(
-		camera: Camera3D,
-		click_pos: Vector2,
-		edited_node: GoBuildMeshInstance,
-		face_idx: int,
-) -> GoBuildMeshInstance:
-	var gbm: GoBuildMesh = edited_node.go_build_mesh
-	if gbm == null or face_idx < 0 or face_idx >= gbm.faces.size():
-		return null
-
-	# Use the parametric ray distance of the hit face on the edited mesh
-	# as the reference depth, then check whether any other GoBuild mesh has
-	# a face intersection that is closer to the camera.
-	var edited_t: float = PickingHelper.nearest_face_distance(
-			camera, click_pos, edited_node, gbm, false)
-
-	var scene_root: Node = EditorInterface.get_edited_scene_root()
-	if scene_root == null:
-		return null
-
-	var best_other: GoBuildMeshInstance = null
-	var best_other_t: float = INF
-
-	for node: Node in scene_root.find_children("*", "Node3D", true, false):
-		if node == edited_node or not (node is GoBuildMeshInstance):
-			continue
-		var mi: GoBuildMeshInstance = node as GoBuildMeshInstance
-		if mi.mesh == null or mi.go_build_mesh == null:
-			continue
-		var inv: Transform3D = mi.global_transform.affine_inverse()
-		var lf: Vector3 = inv * camera.project_ray_origin(click_pos)
-		var ld: Vector3 = inv.basis * camera.project_ray_normal(click_pos)
-		if mi.get_aabb().intersects_ray(lf, ld) == null:
-			continue
-		var other_t: float = PickingHelper.nearest_face_distance(
-				camera, click_pos, mi, mi.go_build_mesh, false)
-		if other_t < edited_t and other_t < best_other_t:
-			best_other_t = other_t
-			best_other = mi
-
-	return best_other
-
-
-# ---------------------------------------------------------------------------
 # Cross-mesh selection helper
 # ---------------------------------------------------------------------------
 
@@ -1225,16 +1187,7 @@ func _handle_pick(
 	if gbm == null:
 		return 1
 
-	var hit_idx: int = -1
-	var no_xray: bool = _gizmo_plugin != null and not _gizmo_plugin.xray_mode
-	match mode:
-		SelectionManager.Mode.VERTEX:
-			hit_idx = PickingHelper.find_nearest_vertex(camera, click_pos, edited_node, gbm, -1.0, no_xray)
-		SelectionManager.Mode.EDGE:
-			hit_idx = _pick_edge(edited_node, camera, click_pos)
-		SelectionManager.Mode.FACE:
-			hit_idx = PickingHelper.find_nearest_face(camera, click_pos, edited_node, gbm, no_xray)
-
+	var hit_idx: int = _pick_element(edited_node, camera, click_pos)
 	if hit_idx == -1:
 		if not additive and not toggle:
 			# Miss — check if a different GoBuildMeshInstance is under the click.
@@ -1254,45 +1207,37 @@ func _handle_pick(
 	# click position, the hit is considered occluded.  Hop to the occluding mesh
 	# (non-additive click only) so the user can edit it directly.
 	if mode == SelectionManager.Mode.FACE:
-		var occluder := _find_occluding_mesh(camera, click_pos, edited_node, hit_idx)
+		var occluder := PickingHelper.find_occluding_mesh(camera, click_pos, edited_node,
+				hit_idx, EditorInterface.get_edited_scene_root())
 		if occluder != null:
 			if not additive and not toggle:
 				call_deferred("_hop_to_mesh", occluder)
 			return 1
 
-	_apply_pick(sel, mode, hit_idx, additive, toggle)
+	var selected: bool = not (toggle and sel.is_selected(hit_idx))
+	if not additive and not toggle:
+		sel.clear()
+	sel.set_selected(hit_idx, selected)
 	return 1
 
 
-## The edge that a click at [param at] selects, or -1.
-func _pick_edge(edited_node: GoBuildMeshInstance, camera: Camera3D, at: Vector2) -> int:
-	return PickingHelper.find_nearest_edge(camera, at, edited_node, edited_node.go_build_mesh,
-			-1.0, _gizmo_plugin != null and not _gizmo_plugin.xray_mode)
+## The element of the active mode that a click at [param at] selects, or -1.
+func _pick_element(edited_node: GoBuildMeshInstance, camera: Camera3D, at: Vector2) -> int:
+	var gbm: GoBuildMesh = edited_node.go_build_mesh
+	match edited_node.selection.get_mode():
+		SelectionManager.Mode.VERTEX:
+			return PickingHelper.find_nearest_vertex(
+					camera, at, edited_node, gbm, -1.0, _is_xray_off())
+		SelectionManager.Mode.EDGE:
+			return PickingHelper.find_nearest_edge(
+					camera, at, edited_node, gbm, -1.0, _is_xray_off())
+		SelectionManager.Mode.FACE:
+			return PickingHelper.find_nearest_face(camera, at, edited_node, gbm, _is_xray_off())
+	return -1
 
 
-func _apply_pick(
-		sel: SelectionManager,
-		mode: SelectionManager.Mode,
-		hit_idx: int,
-		additive: bool,
-		toggle: bool,
-) -> void:
-	if toggle:
-		match mode:
-			SelectionManager.Mode.VERTEX: sel.toggle_vertex(hit_idx)
-			SelectionManager.Mode.EDGE:   sel.toggle_edge(hit_idx)
-			SelectionManager.Mode.FACE:   sel.toggle_face(hit_idx)
-	elif additive:
-		match mode:
-			SelectionManager.Mode.VERTEX: sel.select_vertex(hit_idx)
-			SelectionManager.Mode.EDGE:   sel.select_edge(hit_idx)
-			SelectionManager.Mode.FACE:   sel.select_face(hit_idx)
-	else:
-		sel.clear()
-		match mode:
-			SelectionManager.Mode.VERTEX: sel.select_vertex(hit_idx)
-			SelectionManager.Mode.EDGE:   sel.select_edge(hit_idx)
-			SelectionManager.Mode.FACE:   sel.select_face(hit_idx)
+func _is_xray_off() -> bool:
+	return _gizmo_plugin != null and not _gizmo_plugin.xray_mode
 
 
 # ---------------------------------------------------------------------------
@@ -1348,7 +1293,7 @@ func _handle_edge_loop_ring(
 		pre_edges: Array[int],
 		ring: bool,
 ) -> void:
-	var seed_ei: int = _pick_edge(edited_node, camera, click_pos)
+	var seed_ei: int = _pick_element(edited_node, camera, click_pos)
 	if seed_ei == -1:
 		return
 	if ring:
@@ -1523,20 +1468,51 @@ func _context_face_ring(edited_node: GoBuildMeshInstance) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Drag select
+# ---------------------------------------------------------------------------
+
+## Begin selecting by dragging if the drag started on the mesh, and return whether it did.
+## With [param toggle] it deselects, unless it started on an element that was not selected.
+func _begin_drag_select(
+		edited_node: GoBuildMeshInstance,
+		camera: Camera3D,
+		additive: bool,
+		toggle: bool,
+) -> bool:
+	if edited_node.go_build_mesh == null:
+		return false
+	var sel: SelectionManager = edited_node.selection
+	var first: int = _pick_element(edited_node, camera, _box_select_start)
+	# Edges are thin, so a drag towards them may start anywhere on the surface.
+	if first == -1 and (sel.get_mode() != SelectionManager.Mode.EDGE
+			or PickingHelper.find_nearest_face(camera, _box_select_start, edited_node,
+					edited_node.go_build_mesh, _is_xray_off()) == -1):
+		return false
+	_drag_deselects = toggle and (first == -1 or sel.is_selected(first))
+	if not additive and not toggle:
+		sel.clear()
+	_drag_select_at(edited_node, camera, _box_select_start)
+	return true
+
+
+func _drag_select_at(edited_node: GoBuildMeshInstance, camera: Camera3D, at: Vector2) -> void:
+	var sel: SelectionManager = edited_node.selection
+	var hit: int = _pick_element(edited_node, camera, at)
+	if hit == -1 or sel.is_selected(hit) != _drag_deselects:
+		return
+	if sel.get_mode() == SelectionManager.Mode.FACE \
+			and PickingHelper.find_occluding_mesh(camera, at, edited_node, hit,
+					EditorInterface.get_edited_scene_root()) != null:
+		return
+	sel.set_selected(hit, not _drag_deselects)
+
+
+# ---------------------------------------------------------------------------
 # Box select
 # ---------------------------------------------------------------------------
 
 func _get_box_select_rect() -> Rect2:
-	return Rect2(
-		Vector2(
-			min(_box_select_start.x, _box_select_current.x),
-			min(_box_select_start.y, _box_select_current.y),
-		),
-		Vector2(
-			abs(_box_select_current.x - _box_select_start.x),
-			abs(_box_select_current.y - _box_select_start.y),
-		),
-	)
+	return Rect2(_box_select_start, _box_select_current - _box_select_start).abs()
 
 
 func _finish_box_select(
@@ -1545,40 +1521,29 @@ func _finish_box_select(
 		additive: bool,
 		toggle: bool,
 ) -> void:
-	var sel: SelectionManager       = edited_node.selection
-	var mode: SelectionManager.Mode = sel.get_mode()
-	var gbm = edited_node.go_build_mesh
+	var sel: SelectionManager = edited_node.selection
+	var gbm: GoBuildMesh = edited_node.go_build_mesh
 	if gbm == null:
 		return
 
 	var rect: Rect2 = _get_box_select_rect()
-	var no_xray: bool = _gizmo_plugin != null and not _gizmo_plugin.xray_mode
 	var hit_indices: Array[int] = []
-	match mode:
+	match sel.get_mode():
 		SelectionManager.Mode.VERTEX:
 			hit_indices = PickingHelper.find_vertices_in_rect(
-					camera, rect, edited_node, gbm, no_xray)
+					camera, rect, edited_node, gbm, _is_xray_off())
 		SelectionManager.Mode.EDGE:
 			hit_indices = PickingHelper.find_edges_in_rect(
-					camera, rect, edited_node, gbm, no_xray)
+					camera, rect, edited_node, gbm, _is_xray_off())
 		SelectionManager.Mode.FACE:
 			hit_indices = PickingHelper.find_faces_in_rect(
-					camera, rect, edited_node, gbm, no_xray)
+					camera, rect, edited_node, gbm, _is_xray_off())
 
 	if not additive and not toggle:
 		sel.clear()
 
 	for idx: int in hit_indices:
-		if toggle:
-			match mode:
-				SelectionManager.Mode.VERTEX: sel.toggle_vertex(idx)
-				SelectionManager.Mode.EDGE:   sel.toggle_edge(idx)
-				SelectionManager.Mode.FACE:   sel.toggle_face(idx)
-		else:
-			match mode:
-				SelectionManager.Mode.VERTEX: sel.select_vertex(idx)
-				SelectionManager.Mode.EDGE:   sel.select_edge(idx)
-				SelectionManager.Mode.FACE:   sel.select_face(idx)
+		sel.set_selected(idx, not (toggle and sel.is_selected(idx)))
 
 
 # ---------------------------------------------------------------------------
@@ -1658,6 +1623,7 @@ func _cancel_gizmo_drag() -> void:
 func _cancel_box_select(edited_node: GoBuildMeshInstance) -> void:
 	_box_select_started = false
 	_box_select_active  = false
+	_drag_select_active = false
 	if edited_node != null:
 		edited_node.update_gizmos()
 	_editor_plugin.update_overlays()

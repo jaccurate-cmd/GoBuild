@@ -57,7 +57,8 @@ Switches the active gizmo drawn on the selected mesh. These follow Godot's own e
 | Left-click (on element) | Select single element | ✅ |
 | `Shift` + Left-click | Additive select | ✅ |
 | `Ctrl` + Left-click | Toggle element in/out of selection | ✅ |
-| Left-drag (empty space) | Box / rubber-band select | ✅ |
+| Left-drag (on the mesh) | Select what the cursor passes over; `Shift` adds, `Ctrl` deselects | ✅ |
+| Left-drag (empty space), `Alt` + left-drag (anywhere) | Box / rubber-band select | ✅ |
 | `Ctrl+A` | Select all elements in current mode | 📋 |
 | `Escape` | Deselect all | 📋 |
 | `Alt` + Left-click (edge) | Edge-loop select | 📋 |

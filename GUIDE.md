@@ -102,13 +102,16 @@ Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to 
 | **Add to selection** | Hold **Shift** and left-click. |
 | **Toggle in/out** | Hold **Ctrl** and left-click. |
 | **Clear selection** | Left-click on empty space (no modifier). |
-| **Box select** | Left-click and **drag** to draw a selection rectangle. Release to select everything inside it. |
+| **Drag select** | Left-click on the mesh and **drag** over elements. Everything the cursor passes over is selected. |
+| **Drag select additive** | Hold **Shift** while dragging. |
+| **Drag deselect** | Hold **Ctrl** while dragging. If you start on an element that is not selected, it selects instead. |
+| **Box select** | Left-click **beside the mesh** and drag to draw a selection rectangle. Hold **Alt** to draw it from anywhere. |
 | **Box select additive** | Hold **Shift** while dragging. |
 | **Box select toggle** | Hold **Ctrl** while dragging. |
 
 **Box select in detail:**
 
-1. Hold the left mouse button and drag — a blue rectangle appears.
+1. Hold the left mouse button beside the mesh, or hold **Alt**, and drag — a blue rectangle appears.
 2. Keep dragging until it covers the elements you want.
 3. Release — everything inside the rectangle is selected.
 
@@ -183,7 +186,8 @@ This includes: inserting shapes, moving elements, and rotating elements.
 | **4** | Switch to Face mode |
 | **Shift + click** | Add element to selection |
 | **Ctrl + click** | Toggle element in/out of selection |
-| **Left-drag** | Box select |
+| **Left-drag** on the mesh | Select what the cursor passes over |
+| **Left-drag** beside the mesh, or **Alt + left-drag** | Box select |
 | **Ctrl+Z** | Undo |
 | **Ctrl+Shift+Z** | Redo |
 

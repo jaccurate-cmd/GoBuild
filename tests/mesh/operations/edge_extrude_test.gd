@@ -115,12 +115,11 @@ func test_extrude_single_boundary_edge_adds_one_face() -> void:
 # Vertex counts — multiple edges
 # ---------------------------------------------------------------------------
 
-func test_extrude_two_boundary_edges_adds_four_vertices() -> void:
+func test_extrude_two_boundary_edges_that_meet_adds_three_vertices() -> void:
 	var mesh := _make_plus_y_quad()
-	# Extrude two boundary edges independently → 4 + 4 vertices.
 	var indices: Array[int] = [0, 1]
 	EdgeExtrudeOperation.apply(mesh, indices)
-	assert_int(mesh.vertices.size()).is_equal(8)
+	assert_int(mesh.vertices.size()).is_equal(7)
 
 
 func test_extrude_two_boundary_edges_adds_two_faces() -> void:
@@ -323,3 +322,84 @@ func test_out_of_range_index_is_skipped() -> void:
 	var new_edges: Array[int] = EdgeExtrudeOperation.apply(mesh, indices)
 	assert_int(new_edges.size()).is_equal(0)
 	assert_int(mesh.faces.size()).is_equal(1)
+
+
+# ---------------------------------------------------------------------------
+# Edges that meet
+# ---------------------------------------------------------------------------
+
+func test_edges_that_meet_share_a_vertex_so_the_new_faces_are_joined() -> void:
+	var mesh := _make_two_quads()
+	var picks: Array[int] = [mesh.find_edge(0, 1), mesh.find_edge(1, 4)]
+	var new_edges: Array[int] = EdgeExtrudeOperation.apply(mesh, picks)
+	assert_int(new_edges.size()).is_equal(2)
+	assert_int(mesh.vertices.size()).is_equal(9)
+	assert_bool(mesh.edges.any(func(edge: GoBuildEdge) -> bool:
+		return edge.face_indices.has(2) and edge.face_indices.has(3))).is_true()
+	assert_bool(mesh.is_manifold()).is_true()
+
+
+func test_a_closed_loop_stays_closed() -> void:
+	var mesh := _make_plus_y_quad()
+	assert_int(EdgeExtrudeOperation.apply(mesh, [0, 1, 2, 3]).size()).is_equal(4)
+	assert_int(mesh.vertices.size()).is_equal(8)
+	assert_int(mesh.edges.size()).is_equal(12)
+	assert_bool(mesh.is_manifold()).is_true()
+
+
+func test_edges_that_are_apart_do_not_share_vertices() -> void:
+	var mesh := _make_plus_y_quad()
+	EdgeExtrudeOperation.apply(mesh, [mesh.find_edge(0, 1), mesh.find_edge(2, 3)])
+	assert_int(mesh.vertices.size()).is_equal(8)
+
+
+func test_more_than_two_edges_at_a_vertex_stay_apart() -> void:
+	var mesh := _make_two_quads()
+	EdgeExtrudeOperation.apply(mesh,
+			[mesh.find_edge(0, 1), mesh.find_edge(1, 4), mesh.find_edge(1, 2)], 1.0)
+	assert_int(mesh.vertices.size()).is_equal(12)
+	for vi: int in range(6, 12):
+		assert_float(absf(mesh.vertices[vi].y)).is_equal_approx(1.0, 1e-4)
+
+
+func test_a_shared_vertex_is_the_full_distance_out_for_both_edges() -> void:
+	# A cube without its top: the rim goes out by 0.5 on every side.
+	var mesh := CubeGenerator.generate(2.0, 2.0, 2.0)
+	for fi: int in mesh.faces.size():
+		if mesh.compute_face_normal(mesh.faces[fi]).y > 0.9:
+			mesh.faces.remove_at(fi)
+			break
+	WeldOperation.apply_weld_by_threshold(mesh)
+	var rim: Array[int] = []
+	for ei: int in mesh.edges.size():
+		if mesh.edges[ei].is_boundary():
+			rim.append(ei)
+	var before: int = mesh.vertices.size()
+	EdgeExtrudeOperation.apply(mesh, rim, 0.5)
+	assert_int(mesh.vertices.size()).is_equal(before + 4)
+	for vi: int in range(before, before + 4):
+		assert_vector(mesh.vertices[vi].abs()).is_equal_approx(
+				Vector3(1.5, 1.0, 1.5), Vector3.ONE * 1e-4)
+
+
+func test_a_row_of_edges_between_faces_stays_joined_and_faces_one_way() -> void:
+	# The faces take turns in being first, so the edges start out running both ways.
+	var mesh := GoBuildMesh.new()
+	for x: int in 4:
+		for z: int in 3:
+			mesh.vertices.append(Vector3(x, 0, z))
+	for x: int in 3:
+		for z: int in ([0, 1] if x % 2 == 0 else [1, 0]):
+			var face := GoBuildFace.new()
+			var at: int = x * 3 + z
+			face.vertex_indices = [at, at + 3, at + 4, at + 1]
+			face.uvs = [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]
+			mesh.faces.append(face)
+	mesh.rebuild_edges()
+	EdgeExtrudeOperation.apply(mesh,
+			[mesh.find_edge(1, 4), mesh.find_edge(4, 7), mesh.find_edge(7, 10)], 1.0)
+	assert_int(mesh.vertices.size()).is_equal(16)
+	var normal: Vector3 = mesh.compute_face_normal(mesh.faces[6])
+	for fi: int in [7, 8]:
+		assert_vector(mesh.compute_face_normal(mesh.faces[fi])).is_equal_approx(
+				normal, Vector3.ONE * 1e-4)

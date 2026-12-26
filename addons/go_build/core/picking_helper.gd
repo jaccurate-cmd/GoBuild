@@ -516,6 +516,61 @@ static func nearest_face_world_hit(
 
 
 # ---------------------------------------------------------------------------
+# Occlusion helper
+# ---------------------------------------------------------------------------
+
+## Return the [GoBuildMeshInstance] below [param scene_root], other than
+## [param edited_node], whose face is closest to the camera at [param click_pos] and
+## nearer to it than [param face_idx] on [param edited_node].
+##
+## Uses parametric ray distance for accurate depth comparison instead of
+## centroid-to-camera distance, which can be inaccurate for large faces.
+##
+## Returns [code]null[/code] when no closer mesh is found.
+static func find_occluding_mesh(
+		camera: Camera3D,
+		click_pos: Vector2,
+		edited_node: GoBuildMeshInstance,
+		face_idx: int,
+		scene_root: Node,
+) -> GoBuildMeshInstance:
+	var gbm: GoBuildMesh = edited_node.go_build_mesh
+	if gbm == null or face_idx < 0 or face_idx >= gbm.faces.size():
+		return null
+
+	# Use the parametric ray distance of the hit face on the edited mesh
+	# as the reference depth, then check whether any other GoBuild mesh has
+	# a face intersection that is closer to the camera.
+	var edited_t: float = nearest_face_distance(
+			camera, click_pos, edited_node, gbm, false)
+
+	if scene_root == null:
+		return null
+
+	var best_other: GoBuildMeshInstance = null
+	var best_other_t: float = INF
+
+	for node: Node in scene_root.find_children("*", "Node3D", true, false):
+		if node == edited_node or not (node is GoBuildMeshInstance):
+			continue
+		var mi: GoBuildMeshInstance = node as GoBuildMeshInstance
+		if mi.mesh == null or mi.go_build_mesh == null:
+			continue
+		var inv: Transform3D = mi.global_transform.affine_inverse()
+		var lf: Vector3 = inv * camera.project_ray_origin(click_pos)
+		var ld: Vector3 = inv.basis * camera.project_ray_normal(click_pos)
+		if mi.get_aabb().intersects_ray(lf, ld) == null:
+			continue
+		var other_t: float = nearest_face_distance(
+				camera, click_pos, mi, mi.go_build_mesh, false)
+		if other_t < edited_t and other_t < best_other_t:
+			best_other_t = other_t
+			best_other = mi
+
+	return best_other
+
+
+# ---------------------------------------------------------------------------
 # Box / rect picking  (camera-dependent; scene-runner tests deferred)
 # ---------------------------------------------------------------------------
 

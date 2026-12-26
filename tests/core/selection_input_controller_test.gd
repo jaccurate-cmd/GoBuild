@@ -1,0 +1,71 @@
+## Tests for selecting by dragging in [SelectionInputController].
+##
+## In edge mode only, because faces also look for other meshes in the edited scene.
+@tool
+extends GdUnitTestSuite
+
+const _CENTER := Vector2(100.0, 100.0)
+
+var _camera: Camera3D
+var _node: GoBuildMeshInstance
+var _input: SelectionInputController
+
+
+## A square of two by two faces from above; its middle edges cross at the centre.
+func before_test() -> void:
+	var viewport: SubViewport = auto_free(SubViewport.new())
+	viewport.size = Vector2i(200, 200)
+	add_child(viewport)
+	_camera = Camera3D.new()
+	viewport.add_child(_camera)
+	_camera.look_at_from_position(Vector3(0, 5, 0), Vector3.ZERO, Vector3.FORWARD)
+	_node = GoBuildMeshInstance.new()
+	viewport.add_child(_node)
+	_node.go_build_mesh = PlaneGenerator.generate(4.0, 4.0, 1, 1)
+	_node.selection.set_mode(SelectionManager.Mode.EDGE)
+	_input = SelectionInputController.new()
+
+
+## Drag from [param from] through [param to], in metres on the plane.
+func _drag(from: Vector2, to: Array[Vector2], shift := false, ctrl := false) -> void:
+	_input._box_select_started = true
+	_input._box_select_start = _camera.unproject_position(Vector3(from.x, 0, from.y))
+	_input._box_select_current = _input._box_select_start
+	for spot: Vector2 in to:
+		var motion := InputEventMouseMotion.new()
+		motion.position = _camera.unproject_position(Vector3(spot.x, 0, spot.y))
+		motion.shift_pressed = shift
+		motion.ctrl_pressed = ctrl
+		_input._handle_mouse_motion(_node, _camera, motion)
+	_input._handle_mouse_release(_node, _camera, InputEventMouseButton.new())
+
+
+func _selected() -> int:
+	return _node.selection.get_selected_edges().size()
+
+
+func test_a_drag_over_the_mesh_selects_the_edges_it_passes() -> void:
+	_drag(Vector2(-1, -1), [Vector2(0, -1), Vector2(1, -1), Vector2(1, 0)])
+	assert_int(_selected()).is_equal(2)
+	assert_bool(_input._drag_select_active).is_false()
+
+
+func test_a_fast_drag_does_not_jump_over_an_edge() -> void:
+	_drag(Vector2(-1, -1), [Vector2(1, -1)])
+	assert_int(_selected()).is_equal(1)
+
+
+func test_a_drag_replaces_the_selection_unless_shift_adds_to_it() -> void:
+	_drag(Vector2(-1, -1), [Vector2(0, -1)])
+	_drag(Vector2(1, 1), [Vector2(0, 1)])
+	assert_int(_selected()).is_equal(1)
+	_drag(Vector2(-1, -1), [Vector2(0, -1)], true)
+	assert_int(_selected()).is_equal(2)
+
+
+func test_ctrl_deselects_but_selects_from_an_edge_that_was_not_selected() -> void:
+	_drag(Vector2(-1, -1), [Vector2(0, -1), Vector2(1, 0)])
+	_drag(Vector2(-1, -1), [Vector2(0, -1), Vector2(0, 1)], false, true)
+	assert_int(_selected()).is_equal(1)
+	_drag(Vector2(0, 1), [Vector2(1, 0), Vector2(0, -1)], false, true)
+	assert_int(_selected()).is_equal(3)

@@ -83,6 +83,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Touching open edges can be selected one by one**: click on the side of the face whose edge
   you want, and `Shift`+click on the other side to add that one. They are drawn beside each
   other, and Merge joins them
+- **Dragging over the mesh selects** what the mouse passes over. `Shift` adds and `Ctrl`
+  deselects. A drag that starts beside the mesh still draws a box, and with `Alt` any drag does
+- **Extruding edges that meet keeps the new faces joined**, instead of leaving a seam between
+  them
 - **The edge under the mouse is highlighted** in Edge mode, so you see what a click would
   select. Marks show which face an open edge belongs to
 - **Merge** also joins two edges that share a corner already, which it refused without a word.
