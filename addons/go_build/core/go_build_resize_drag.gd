@@ -31,7 +31,7 @@ var _to: AABB = AABB()
 func _init(node: GoBuildMeshInstance, side: int) -> void:
 	_node = node
 	_side = side
-	_snapshot = node.go_build_mesh.take_snapshot()
+	_snapshot = node.begin_edit()
 	_from = node.go_build_mesh.compute_aabb()
 	_to = _from
 

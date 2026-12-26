@@ -14,7 +14,7 @@ Status legend: ✅ Complete · 🔧 In Progress · 📋 Planned · ❌ Removed /
 | `GoBuildMesh` internal data model | ✅ Complete | Vertex / edge / face lists, normals, UVs, material slots; `translate_vertices`, `compute_centroid`, `take_snapshot`/`restore_snapshot`; `coincident_groups` + `rebuild_coincident_groups` / `get_coincident_vertices` for shared-corner drag correctness |
 | `ArrayMesh` bake pipeline | ✅ Complete | Fan or ear-clip triangulation (concave faces fill correctly), flat/smooth-group normals, tangents from UV0, UV0+UV1 |
 | MeshInstance3D edit-mode integration | ✅ Complete | `GoBuildMeshInstance` — auto-bakes on resource assign |
-| Undo/Redo via `EditorUndoRedoManager` | ✅ Complete | `apply_operation()` + `restore_and_bake()` pattern |
+| Undo/Redo via `EditorUndoRedoManager` | ✅ Complete | `apply_operation()` + `restore_and_bake()` pattern; previews start with `begin_edit()`; both give duplicated nodes their own mesh first (`own_mesh()`) |
 | GdUnit4 test suite (`tests/`) | ✅ Complete | Covers bake, normals, edges, snapshot/restore, translate, centroid, gizmo plugin helpers, GoBuildPanel UX |
 | GitHub Actions CI pipeline | ✅ Complete | `ci.yml` — GdUnit4 headless on push/PR |
 | GitHub Actions release pipeline | ✅ Complete | `release.yml` — plugin zip on `v*` tag |
@@ -94,7 +94,7 @@ Status legend: ✅ Complete · 🔧 In Progress · 📋 Planned · ❌ Removed /
 | Mirror | ✅ Complete | `MirrorOperation`; `GoBuildMirrorController` reuses the clip tool's line drawing and live preview; `Shift+M`; a mirrored copy as a new node (positive scale), or cut at the line and join a reflection of one side; one mesh at a time, children are not copied |
 | Resize handles | ✅ Complete | A handle on each side of the bounding box in Object mode; `GoBuildResizeDrag` + `ResizeOperation.apply(mesh, from, to)`; the opposite side and the node stay put; snaps to the world grid (`Ctrl`: off); one mesh at a time |
 | Merge / Separate meshes | ✅ Complete | Object drawer; `GoBuildObjectTools` handles the nodes and undo, `MergeMeshesOperation.apply(mesh, source, transform)` and `SeparateOperation.find_parts/keep_only` the meshes; works on all selected nodes; stitches open edges that meet; merges material slots, per-vertex data and hard edges; Separate takes the selected faces in Face mode |
-| Center Origin / Origin to Sel. / Bake Scale | ✅ Complete | Object drawer; `GoBuildObjectTools` + `TransformOperation.apply(mesh, transform)`; all selected nodes in one undo step; children and textures stay where they are in the world (`GoBuildMeshInstance.auto_uv_frame`); nodes sharing a mesh get their own copy first |
+| Center Origin / Origin to Sel. / Bake Scale | ✅ Complete | Object drawer; `GoBuildObjectTools` + `TransformOperation.apply(mesh, transform)`; all selected nodes in one undo step; children and textures stay where they are in the world (`GoBuildMeshInstance.auto_uv_frame`) |
 | Delete geometry | ✅ Complete | `DeleteOperation.apply_faces/edges/vertices(mesh, indices)`; orphaned-vertex compaction + index remapping; panel button; `Delete`/`X` keyboard shortcut; right-click context menu (all sub-element modes); full undo/redo via `apply_operation` |
 | Directional extrude | ✅ Complete | New faces created by Extrude Face / Extrude Edge orient their outward normal toward the camera; negative extrude (drag inward) supported |
 | Post-commit auto-select | ✅ Complete | `GoBuildDrawer._make_select_*_fn` factory helpers; auto-select new edges after Extrude Edge commit; extensible to other operations |

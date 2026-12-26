@@ -446,8 +446,8 @@ func _on_tex_file_selected(path: String) -> void:
 	if _plugin == null:
 		return
 
+	var snapshot: Dictionary = _canvas._target.begin_edit()
 	var gbm: GoBuildMesh = _canvas._target.go_build_mesh
-	var snapshot := gbm.take_snapshot()
 
 	var sel_faces: Array[int] = []
 	if _canvas._target.selection.get_mode() == SelectionManager.Mode.FACE:
@@ -524,8 +524,8 @@ func _on_snap_changed(value: float) -> void:
 func _on_pack_pressed() -> void:
 	if _canvas == null or _canvas._target == null or _canvas._target.go_build_mesh == null:
 		return
+	var snapshot: Dictionary = _canvas._target.begin_edit()
 	var gbm: GoBuildMesh = _canvas._target.go_build_mesh
-	var snapshot := gbm.take_snapshot()
 	var count := UvPackIslands.apply(gbm)
 	_canvas._target.bake_in_place()
 	if _plugin != null and count > 0:
@@ -546,7 +546,8 @@ func _on_stitch_pressed() -> void:
 		sel_faces = _canvas._target.selection.get_selected_faces()
 	if sel_faces.is_empty():
 		return
-	var snapshot := gbm.take_snapshot()
+	var snapshot: Dictionary = _canvas._target.begin_edit()
+	gbm = _canvas._target.go_build_mesh
 	var count := UvStitchIslands.apply(gbm, sel_faces)
 	_canvas._target.bake_in_place()
 	if _plugin != null and count > 0:
@@ -561,8 +562,8 @@ func _on_stitch_pressed() -> void:
 func _on_prep_tex_pressed() -> void:
 	if _canvas == null or _canvas._target == null or _canvas._target.go_build_mesh == null:
 		return
+	var snapshot: Dictionary = _canvas._target.begin_edit()
 	var gbm: GoBuildMesh = _canvas._target.go_build_mesh
-	var snapshot := gbm.take_snapshot()
 	var xform: Transform3D = (
 		_canvas._target.global_transform
 		if _canvas._target.is_inside_tree()

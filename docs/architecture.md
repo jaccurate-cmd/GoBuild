@@ -173,6 +173,8 @@ node.apply_operation(
 # add_do_method(_do_operation) / add_undo_method(restore_and_bake) automatically.
 ```
 
+Duplicated nodes share one mesh until one of them is edited. `apply_operation()` gives the node its own mesh first. Code that changes a mesh in any other way, such as a live preview, must start with `begin_edit()` (or `own_mesh()`), and read `go_build_mesh` after that call.
+
 ---
 
 ## Self-preload rule

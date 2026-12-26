@@ -126,7 +126,7 @@ static func update_preview(
 	# Take a snapshot on the first frame we have a material, if not already
 	# taken.  This captures the state before any preview modifications.
 	if snapshot.is_empty():
-		snapshot = node.go_build_mesh.take_snapshot()
+		snapshot = node.begin_edit()
 		result["snapshot"] = snapshot
 
 	# Restore from snapshot so preview changes never accumulate.
@@ -172,6 +172,7 @@ static func apply_drop(
 	# Clear all preview overrides.
 	clear_overrides_no_bake(node)
 
+	node.own_mesh()
 	var gbm: GoBuildMesh = node.go_build_mesh
 
 	# Restore from snapshot to get a clean pre-preview state.

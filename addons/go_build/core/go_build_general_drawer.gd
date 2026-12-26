@@ -439,7 +439,7 @@ func _on_auto_uv_param_changed(_value: float) -> void:
 		return
 	if not _auto_uv_editing:
 		_auto_uv_editing = true
-		_auto_uv_snapshot = _target.go_build_mesh.take_snapshot()
+		_auto_uv_snapshot = _target.begin_edit()
 		_auto_uv_old_scale = _target.auto_uv_scale
 		_auto_uv_old_offset = _target.auto_uv_offset
 		_auto_uv_old_seam_rot = _target.auto_uv_seam_rotation
@@ -524,6 +524,7 @@ func _auto_uv_do_apply(
 ) -> void:
 	if target_ref == null or not is_instance_valid(target_ref):
 		return
+	target_ref.own_mesh()
 	target_ref.go_build_mesh.restore_snapshot(snapshot)
 	if target_ref.auto_uv_mode != GoBuildFace.UvMode.NONE:
 		target_ref._apply_auto_uv()
@@ -541,6 +542,7 @@ func _auto_uv_undo_apply(
 ) -> void:
 	if target_ref == null or not is_instance_valid(target_ref):
 		return
+	target_ref.own_mesh()
 	target_ref.go_build_mesh.restore_snapshot(snapshot)
 	if target_ref.auto_uv_mode != GoBuildFace.UvMode.NONE:
 		target_ref._apply_auto_uv()
@@ -571,9 +573,9 @@ func cancel_auto_uv_params() -> void:
 func _on_weld_pressed() -> void:
 	if _target == null or _plugin == null or _target.go_build_mesh == null:
 		return
-	var mesh: GoBuildMesh = _target.go_build_mesh
+	var node: GoBuildMeshInstance = _target
 	var op := func() -> void:
-		var report: Dictionary = EdgeMergeOperation.weld_topology(mesh)
+		var report: Dictionary = EdgeMergeOperation.weld_topology(node.go_build_mesh)
 		GoBuildDebug.log("[WeldMesh] merged=%d verts, removed=%d faces, manifold=%s" \
 			% [report["vertices_merged"], report["faces_removed"], str(report["is_manifold"])])
 	_run_op("Weld Mesh", op)
@@ -596,7 +598,7 @@ func _commit_clip(
 	if not ClipOperation.can_apply(node.go_build_mesh, plane):
 		return
 	var transform: Transform3D = node.global_transform
-	var snapshot: Dictionary = node.go_build_mesh.take_snapshot()
+	var snapshot: Dictionary = node.begin_edit()
 	var clip := func() -> void:
 		ClipOperation.apply(node.go_build_mesh, plane, cap, transform)
 

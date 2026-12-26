@@ -1328,6 +1328,7 @@ func _begin_island_drag(canvas_pos: Vector2, sel_faces: Array[int]) -> void:
 	var uv := _canvas_to_uv(canvas_pos)
 	var mode: int = _transform_mode
 	if _target and _target.go_build_mesh:
+		_target.own_mesh()
 		_island_drag_state = UvIslandTransform.begin(
 			_target.go_build_mesh, sel_faces, uv, mode)
 
@@ -1414,6 +1415,7 @@ func _begin_vert_drag(canvas_pos: Vector2) -> void:
 	_vert_dragging = true
 	var uv := _canvas_to_uv(canvas_pos)
 	if _target and _target.go_build_mesh:
+		_target.own_mesh()
 		_vert_drag_state = UvVertexTransform.begin(
 			_target.go_build_mesh, uv)
 

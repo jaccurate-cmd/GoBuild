@@ -539,6 +539,7 @@ func _flush_object_uv_bake() -> void:
 		return
 	if node.selection.get_mode() != SelectionManager.Mode.OBJECT:
 		return
+	node.own_mesh()
 	node._apply_auto_uv()
 	node.bake_in_place()
 
@@ -1673,7 +1674,7 @@ func begin_param_preview(preview: GoBuildParamPreview) -> void:
 	if _input_controller == null or _edited_node == null or _gizmo_plugin == null:
 		return
 	preview.node     = _edited_node
-	preview.snapshot = _edited_node.go_build_mesh.take_snapshot()
+	preview.snapshot = _edited_node.begin_edit()
 	if preview.scale_by_gizmo:
 		var s: float = _gizmo_plugin.compute_node_gizmo_scale(_edited_node)
 		preview.units_per_pixel *= s

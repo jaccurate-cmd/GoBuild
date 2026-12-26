@@ -151,7 +151,7 @@ static func merge(nodes: Array[GoBuildMeshInstance], ur: Object) -> GoBuildMeshI
 ## [param target] would texture them another way.
 static func _mesh_for_merge(
 		source: GoBuildMeshInstance, target: GoBuildMeshInstance) -> GoBuildMesh:
-	var mesh: GoBuildMesh = _copy_mesh(source.go_build_mesh)
+	var mesh: GoBuildMesh = source.go_build_mesh.copy()
 	if source.auto_uv_mode == target.auto_uv_mode \
 			and source.auto_uv_scale == target.auto_uv_scale \
 			and source.auto_uv_offset == target.auto_uv_offset \
@@ -216,7 +216,7 @@ static func _split(parts: Dictionary, ur: Object) -> Array[GoBuildMeshInstance]:
 		if lists.size() < 2:
 			continue
 		for i: int in range(1, lists.size()):
-			var part: GoBuildMesh = _copy_mesh(node.go_build_mesh)
+			var part: GoBuildMesh = node.go_build_mesh.copy()
 			SeparateOperation.keep_only(part, lists[i])
 			var center: Vector3 = part.compute_aabb().get_center()
 			TransformOperation.apply(part, _shift(-center))
@@ -235,32 +235,10 @@ static func _split(parts: Dictionary, ur: Object) -> Array[GoBuildMeshInstance]:
 # Helpers
 # ---------------------------------------------------------------------------
 
-## Add [param edit], called with the mesh, to the current action.  Duplicated nodes
-## share one mesh; [param node] gets its own first, so the others are not changed.
+## Add [param edit], called with the mesh, to the current action.
 static func _edit_mesh(ur: Object, node: GoBuildMeshInstance, edit: Callable) -> void:
-	var mesh: GoBuildMesh = node.go_build_mesh
-	var shared: bool = _is_shared(node)
-	if shared:
-		ur.add_do_property(node, "go_build_mesh", _copy_mesh(mesh))
 	ur.add_do_method(node, "_do_operation", func() -> void: edit.call(node.go_build_mesh))
-	ur.add_undo_method(node, "restore_and_bake", mesh.take_snapshot())
-	if shared:
-		ur.add_undo_property(node, "go_build_mesh", mesh)
-
-
-static func _is_shared(node: GoBuildMeshInstance) -> bool:
-	var root: Node = node if node.owner == null else node.owner
-	var others: Array[Node] = root.find_children("*", "MeshInstance3D", true, false)
-	others.append(root)
-	return others.any(func(other: Node) -> bool:
-		return other != node and other is GoBuildMeshInstance \
-				and other.go_build_mesh == node.go_build_mesh)
-
-
-static func _copy_mesh(mesh: GoBuildMesh) -> GoBuildMesh:
-	var copy := GoBuildMesh.new()
-	copy.restore_snapshot(mesh.take_snapshot())
-	return copy
+	ur.add_undo_method(node, "restore_and_bake", node.go_build_mesh.take_snapshot())
 
 
 ## The children of [param node] that are part of the scene.  Those without an owner are

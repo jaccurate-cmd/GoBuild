@@ -125,6 +125,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   staircases keep it until they are recreated or the bottom faces are flipped
 - **UV islands** are found by shared edges. Faces that only covered the same UVs, like the
   sides of a new cube, counted as one island for Select Island, Pack, Stitch and Prep Tex
+- **Duplicated nodes** shared one mesh, so editing one also changed the others, at the
+  latest when they were next edited or the scene was reloaded. A node now gets its own
+  mesh when it is edited. `GoBuildMeshInstance.own_mesh()` does this for scripts that
+  change a mesh directly
+- Duplicating a node could change the textures of the original, if its Auto UV settings
+  were not the default ones and the scene had not been saved yet
 - **Isolate view** no longer leaves the isolated channel behind as the vertex colours of a
   mesh that had none
 - **Collision was missing from exported GLB files** — two separate faults in the same

@@ -207,7 +207,7 @@ func _uv_start_preview(
 	if _uv_preview_active:
 		cancel_preview()
 	# Capture the pre-preview state.
-	_uv_preview_snapshot  = _target.go_build_mesh.take_snapshot()
+	_uv_preview_snapshot  = _target.begin_edit()
 	_uv_preview_faces.assign(sel_faces)
 	_uv_preview_mode      = mode
 	_uv_preview_transform = _target.global_transform

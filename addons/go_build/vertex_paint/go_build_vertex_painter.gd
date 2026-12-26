@@ -474,6 +474,7 @@ func _on_paint_toggled() -> void:
 	if _paint_toggle.button_pressed:
 		# Ensure vertex colour data exists on the mesh.
 		if _target != null and _target.go_build_mesh != null:
+			_target.own_mesh()
 			_VC_OP_SCRIPT_VP._ensure_channel(
 				_target.go_build_mesh, _VC_OP_SCRIPT_VP.TargetChannel.COLOR)
 		if _isolate_active:
@@ -752,6 +753,7 @@ func sync_isolate_vertex_colors() -> void:
 		return
 	if _isolate_original_colors.is_empty():
 		return
+	_target.own_mesh()
 	_VC_OP_SCRIPT_VP.sync_channel_to_vertex_colors(
 		_target.go_build_mesh, target as _VC_OP_SCRIPT_VP.TargetChannel)
 
@@ -803,6 +805,7 @@ func _update_isolate_style() -> void:
 func _apply_isolate_view() -> void:
 	if _target == null or _target.go_build_mesh == null:
 		return
+	_target.own_mesh()
 
 	if not _isolate_active:
 		_isolate_material = null

@@ -49,7 +49,7 @@ var _saved_mouse_mode: int = Input.MOUSE_MODE_VISIBLE
 func begin_stroke(node: GoBuildMeshInstance) -> void:
 	if node == null or node.go_build_mesh == null:
 		return
-	_snapshot = node.go_build_mesh.take_snapshot()
+	_snapshot = node.begin_edit()
 	_painted_vertices.clear()
 	_active = true
 	node.begin_preview()

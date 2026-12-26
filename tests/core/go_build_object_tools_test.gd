@@ -9,6 +9,8 @@ const _FACE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_face
 const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _CUBE_SCRIPT          := preload(
 		"res://addons/go_build/mesh/generators/cube_generator.gd")
+const _TRANSFORM_SCRIPT     := preload(
+		"res://addons/go_build/mesh/operations/transform_operation.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _TOOLS_SCRIPT         := preload("res://addons/go_build/core/go_build_object_tools.gd")
 
@@ -180,10 +182,61 @@ func test_nodes_sharing_a_mesh_are_not_changed_with_it() -> void:
 	_check_same(_world(twin), before)
 	assert_bool(node.go_build_mesh == shared).is_false()
 	_undo.history.undo()
-	assert_bool(node.go_build_mesh == shared).is_true()
+	_check_same(PackedVector3Array(node.go_build_mesh.vertices),
+			PackedVector3Array(shared.vertices))
 	_undo.history.redo()
 	GoBuildObjectTools.bake_scales([twin], _undo)
 	_check_same(_world(twin), before)
+
+
+func test_duplicating_keeps_the_textures_of_both() -> void:
+	for mode: GoBuildFace.UvMode in [GoBuildFace.UvMode.NONE, GoBuildFace.UvMode.PLANAR,
+			GoBuildFace.UvMode.BOX]:
+		var node: GoBuildMeshInstance = _add_textured(mode, false)
+		node.auto_uv_frame = Transform3D(Basis.IDENTITY, Vector3(0.25, 0.25, 0.25))
+		if mode != GoBuildFace.UvMode.NONE:
+			node._do_operation(func() -> void: pass)
+		var before: PackedVector2Array = _uvs(node)
+		var twin: GoBuildMeshInstance = node.duplicate()
+		_root.add_child(twin)
+		_check_uvs(node, before)
+		twin.own_mesh()
+		assert_bool(twin.go_build_mesh == node.go_build_mesh).is_false()
+		_check_uvs(twin, before)
+		_check_uvs(node, before)
+
+
+func test_editing_a_duplicate_leaves_the_other_alone() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
+	var twin: GoBuildMeshInstance = node.duplicate()
+	_root.add_child(twin)
+	var before := PackedVector3Array(node.go_build_mesh.vertices)
+	var edit := func() -> void: TransformOperation.apply(
+			twin.go_build_mesh, Transform3D(Basis.IDENTITY, Vector3.ONE))
+	twin.apply_operation("Move", edit, _undo)
+	var moved := PackedVector3Array(twin.go_build_mesh.vertices)
+	assert_vector(moved[0]).is_equal_approx(before[0] + Vector3.ONE, Vector3.ONE * 1e-4)
+	_undo.history.undo()
+	_check_same(PackedVector3Array(twin.go_build_mesh.vertices), before)
+	_undo.history.redo()
+	_check_same(PackedVector3Array(twin.go_build_mesh.vertices), moved)
+	_check_same(PackedVector3Array(node.go_build_mesh.vertices), before)
+
+
+func test_a_mesh_is_copied_only_while_another_node_uses_it() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
+	var mesh: GoBuildMesh = node.go_build_mesh
+	node.begin_edit()
+	assert_bool(node.go_build_mesh == mesh).is_true()
+	var twin: GoBuildMeshInstance = node.duplicate()
+	twin.begin_edit()
+	node.begin_edit()
+	assert_bool(node.go_build_mesh == mesh).is_true()
+	twin.free()
+	twin = node.duplicate()
+	twin.free()
+	node.begin_edit()
+	assert_bool(node.go_build_mesh == mesh).is_true()
 
 
 func test_merge_keeps_places_and_children_and_undoes() -> void:

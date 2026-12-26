@@ -630,7 +630,8 @@ func _begin_extrude_drag(
 		return false
 
 	# Snapshot BEFORE extrude — this is the undo target.
-	var pre_snap: Dictionary = gbm.take_snapshot()
+	var pre_snap: Dictionary = edited_node.begin_edit()
+	gbm = edited_node.go_build_mesh
 
 	# Extrude with distance 0: creates top-ring verts at the same positions.
 	ExtrudeOperation.apply(gbm, faces, 0.0)
@@ -683,7 +684,8 @@ func _begin_inset_drag(
 	if faces.is_empty():
 		return false
 
-	var pre_snap: Dictionary = gbm.take_snapshot()
+	var pre_snap: Dictionary = edited_node.begin_edit()
+	gbm = edited_node.go_build_mesh
 
 	# Inset at amount=0: creates inner-ring verts at same positions as outer.
 	var centroids_out: Dictionary = {}
@@ -771,7 +773,8 @@ func _begin_edge_extrude_drag(
 		return false
 
 	# Snapshot BEFORE the operation — this is the undo target.
-	var pre_snap: Dictionary = gbm.take_snapshot()
+	var pre_snap: Dictionary = edited_node.begin_edit()
+	gbm = edited_node.go_build_mesh
 
 	# Apply at distance 0: new na/nb verts are coincident with va/vb.
 	var new_edge_indices: Array[int] = EdgeExtrudeOperation.apply(gbm, source_edges)
@@ -1611,7 +1614,7 @@ func _start_normal_gizmo_drag(
 	var initial_verts: Dictionary = {}
 	for idx: int in affected:
 		initial_verts[idx] = gbm.vertices[idx]
-	var snapshot: Dictionary = gbm.take_snapshot()
+	var snapshot: Dictionary = edited_node.begin_edit()
 	var action_name: String = GoBuildDragOperation.action_name_for_handle(handle_id)
 	var snap_default: float = GoBuildTransformHelpers.get_snap_step(
 			_gizmo_plugin.snap_step_override)

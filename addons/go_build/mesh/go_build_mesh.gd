@@ -82,6 +82,10 @@ var topology: GoBuildHalfEdgeGraph = GoBuildHalfEdgeGraph.new()
 ## Rebuilt automatically by [method rebuild_edges].  Empty until that call.
 var coincident_groups: Array[int] = []
 
+## Instance ids of the nodes that use this mesh, as keys.  Duplicated nodes share one
+## mesh until it is edited.  Kept up to date by [GoBuildMeshInstance].
+var users: Dictionary = {}
+
 ## Adjacency caches — rebuilt by [method rebuild_edges] alongside [member edges].
 ##
 ## These provide O(1) lookups for topology queries that would otherwise require
@@ -1124,6 +1128,14 @@ func take_snapshot() -> Dictionary:
 		"custom_channel_2": cc2_copy,
 		"custom_channel_3": cc3_copy,
 	}
+
+
+## A separate mesh with the same contents.  Unlike [method Resource.duplicate], it does
+## not share its arrays and faces with this one.
+func copy() -> GoBuildMesh:
+	var result := GoBuildMesh.new()
+	result.restore_snapshot(take_snapshot())
+	return result
 
 
 ## Restore the mesh from a snapshot produced by [method take_snapshot].

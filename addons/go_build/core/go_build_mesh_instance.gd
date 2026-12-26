@@ -35,12 +35,18 @@ const _FACE_SCRIPT             := preload("res://addons/go_build/mesh/go_build_f
 ## The editable mesh resource. Assigning a new resource immediately bakes it.
 @export var go_build_mesh: GoBuildMesh:
 	set(value):
+		if go_build_mesh != null:
+			go_build_mesh.users.erase(get_instance_id())
 		go_build_mesh = value
-		# A saved mesh already carries its UVs.  While a scene loads this also runs
-		# before auto_uv_mode is restored, so projecting here would overwrite them.
-		if go_build_mesh != null and go_build_mesh.resource_path.is_empty() \
-				and auto_uv_mode != GoBuildFace.UvMode.NONE:
-			_apply_auto_uv()
+		# A mesh that was saved or that a node uses already carries its UVs.  While a
+		# scene loads or a node is duplicated this also runs before auto_uv_mode is
+		# set, so projecting here would overwrite them.
+		if go_build_mesh != null:
+			var is_new: bool = go_build_mesh.resource_path.is_empty() \
+					and go_build_mesh.users.is_empty()
+			go_build_mesh.users[get_instance_id()] = true
+			if is_new and auto_uv_mode != GoBuildFace.UvMode.NONE:
+				_apply_auto_uv()
 		bake()
 
 # ---------------------------------------------------------------------------
@@ -150,6 +156,11 @@ func _exit_tree() -> void:
 	_remove_collision_nodes()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and go_build_mesh != null:
+		go_build_mesh.users.erase(get_instance_id())
+
+
 func _validate_property(property: Dictionary) -> void:
 	if not use_collision:
 		var hidden := ["collision_type", "collision_layer", "collision_mask",
@@ -168,6 +179,25 @@ func _validate_property(property: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
+## Give this node a mesh of its own if other nodes use the same one, as duplicated nodes
+## do.  Call this before changing the mesh; [method apply_operation] does so itself.
+## It looks the same afterwards, so there is nothing to undo.
+func own_mesh() -> void:
+	if go_build_mesh == null or go_build_mesh.users.size() < 2:
+		return
+	var copy: GoBuildMesh = go_build_mesh.copy()
+	copy.users[get_instance_id()] = true  # Not new, so its UVs are kept.
+	go_build_mesh = copy
+
+
+## Call before changing the mesh outside [method apply_operation], such as for a preview.
+## Returns the snapshot to go back to.  Get [member go_build_mesh] after this, because
+## [method own_mesh] can replace it.
+func begin_edit() -> Dictionary:
+	own_mesh()
+	return go_build_mesh.take_snapshot()
+
 
 ## Rebuild the [ArrayMesh] from [member go_build_mesh] and apply it to this node.
 ## Call this after any mutation to the GoBuildMesh data.
@@ -347,7 +377,7 @@ func apply_operation(
 		ur: Object,
 		merge_mode: UndoRedo.MergeMode = UndoRedo.MERGE_DISABLE,
 ) -> void:
-	var snapshot := go_build_mesh.take_snapshot()
+	var snapshot: Dictionary = begin_edit()
 	ur.create_action(action_name, merge_mode)
 	ur.add_do_method(self, "_do_operation", operation)
 	ur.add_undo_method(self, "restore_and_bake", snapshot)
@@ -356,6 +386,7 @@ func apply_operation(
 
 ## Execute [param operation] and rebake. Called by the undo/redo system.
 func _do_operation(operation: Callable) -> void:
+	own_mesh()
 	operation.call()
 	if auto_uv_mode != GoBuildFace.UvMode.NONE:
 		_apply_auto_uv()
@@ -460,6 +491,7 @@ func needs_world_space_uv_refresh() -> bool:
 ## Calls [method Node3D.update_gizmos] so the selection-highlight gizmo overlay
 ## is refreshed to match the restored vertex positions.
 func restore_and_bake(snapshot: Dictionary) -> void:
+	own_mesh()
 	go_build_mesh.restore_snapshot(snapshot)
 	bake()
 	update_gizmos()
