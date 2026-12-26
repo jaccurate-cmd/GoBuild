@@ -402,36 +402,41 @@ func _do_operation(operation: Callable) -> void:
 ##
 ## Called automatically after operations when [member auto_uv_mode] is not NONE.
 func _apply_auto_uv() -> void:
-	if go_build_mesh == null:
-		return
+	if go_build_mesh != null:
+		apply_auto_uv_to(go_build_mesh)
+
+
+## Project the UVs of [param target_mesh] as if it were this node's mesh.
+func apply_auto_uv_to(target_mesh: GoBuildMesh) -> void:
 	var projection_xform: Transform3D = _get_uv_projection_transform()
 	var mode: GoBuildFace.UvMode = auto_uv_mode
 	var scale: float = auto_uv_scale
 	var offset: Vector2 = auto_uv_offset
 	var seam_rot: float = auto_uv_seam_rotation
 	var auto_faces: Array[int] = []
-	for i: int in go_build_mesh.faces.size():
-		var face: GoBuildFace = go_build_mesh.faces[i]
+	for i: int in target_mesh.faces.size():
+		var face: GoBuildFace = target_mesh.faces[i]
 		if face.uv_projection_mode == GoBuildFace.UvMode.NONE:
 			auto_faces.append(i)
 		else:
-			_apply_face_projection(i, face, projection_xform)
+			_apply_face_projection(target_mesh, i, face, projection_xform)
 	if auto_faces.is_empty() or mode == GoBuildFace.UvMode.NONE:
 		return
 	match mode:
 		GoBuildFace.UvMode.PLANAR:
-			PlanarProjection.apply(go_build_mesh, auto_faces, scale, offset, auto_uv_frame)
+			PlanarProjection.apply(target_mesh, auto_faces, scale, offset, auto_uv_frame)
 		GoBuildFace.UvMode.BOX:
-			BoxProjection.apply(go_build_mesh, auto_faces, scale, projection_xform, offset)
+			BoxProjection.apply(target_mesh, auto_faces, scale, projection_xform, offset)
 		GoBuildFace.UvMode.CYLINDRICAL:
-			CylindricalProjection.apply(go_build_mesh, auto_faces, scale, projection_xform, offset, seam_rot)
+			CylindricalProjection.apply(target_mesh, auto_faces, scale, projection_xform, offset, seam_rot)
 		GoBuildFace.UvMode.SPHERICAL:
-			SphericalProjection.apply(go_build_mesh, auto_faces, scale, projection_xform, offset, seam_rot)
+			SphericalProjection.apply(target_mesh, auto_faces, scale, projection_xform, offset, seam_rot)
 
 
 ## Re-project a single face using its stored per-face projection params.
 ## Only call this when [member GoBuildFace.uv_projection_mode] is not NONE.
 func _apply_face_projection(
+		target_mesh: GoBuildMesh,
 		face_idx: int,
 		face: GoBuildFace,
 		projection_xform: Transform3D = Transform3D.IDENTITY,
@@ -440,23 +445,23 @@ func _apply_face_projection(
 	match face.uv_projection_mode:
 		GoBuildFace.UvMode.PLANAR:
 			PlanarProjection.apply(
-				go_build_mesh, indices, face.uv_scale, face.uv_offset, auto_uv_frame)
+				target_mesh, indices, face.uv_scale, face.uv_offset, auto_uv_frame)
 		GoBuildFace.UvMode.BOX:
-			BoxProjection.apply(go_build_mesh, indices, face.uv_scale, projection_xform, face.uv_offset)
+			BoxProjection.apply(target_mesh, indices, face.uv_scale, projection_xform, face.uv_offset)
 		GoBuildFace.UvMode.CYLINDRICAL:
 			CylindricalProjection.apply(
-				go_build_mesh, indices,
+				target_mesh, indices,
 				face.uv_scale, projection_xform,
 				face.uv_offset, face.uv_seam_rotation,
 			)
 		GoBuildFace.UvMode.SPHERICAL:
 			SphericalProjection.apply(
-				go_build_mesh, indices,
+				target_mesh, indices,
 				face.uv_scale, projection_xform,
 				face.uv_offset, face.uv_seam_rotation,
 			)
 		GoBuildFace.UvMode.AXES:
-			TextureAxes.apply(go_build_mesh, indices)
+			TextureAxes.apply(target_mesh, indices)
 
 
 func _get_uv_projection_transform() -> Transform3D:

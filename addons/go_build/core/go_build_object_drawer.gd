@@ -15,6 +15,8 @@ const _HELPERS_SCRIPT_O   := preload(
 const _BOOLEAN_SCRIPT_O   := preload(
 		"res://addons/go_build/mesh/operations/boolean_operation.gd")
 const _TOOLS_SCRIPT_O     := preload("res://addons/go_build/core/go_build_object_tools.gd")
+const _PREVIEW_SCRIPT_O   := preload(
+		"res://addons/go_build/core/go_build_boolean_preview.gd")
 
 # Widgets — exposed for tests.
 var _merge_btn: Button = null
@@ -22,9 +24,15 @@ var _separate_btn: Button = null
 var _center_btn: Button = null
 var _origin_btn: Button = null
 var _bake_scale_btn: Button = null
-var _union_btn: Button = null
-var _subtract_btn: Button = null
-var _intersect_btn: Button = null
+## The buttons that preview a boolean, by [enum BooleanOperation.Mode].
+var _boolean_btns: Array[Button] = []
+var _preview_box: VBoxContainer = null
+var _preview_label: Label = null
+var _swap_btn: Button = null
+var _apply_btn: Button = null
+var _cancel_btn: Button = null
+
+var _preview := GoBuildBooleanPreview.new()
 
 
 func _ready() -> void:
@@ -53,21 +61,78 @@ func _ready() -> void:
 		"Put the scale of the selected nodes into their meshes,\n"
 		+ "so that the nodes have a scale of 1.",
 		_on_bake_scale_pressed, _cond_any_node)
-	_union_btn = _add_button(grid, "Union",
-		"Join two selected solids into one, without the parts inside.\n"
-		+ "Both meshes should be closed.",
-		_on_boolean_pressed.bind(BooleanOperation.Mode.UNION), _cond_two_nodes)
-	_subtract_btn = _add_button(grid, "Subtract",
-		"Cut the second selected solid out of the first one.\n"
-		+ "Both meshes should be closed.",
-		_on_boolean_pressed.bind(BooleanOperation.Mode.SUBTRACT), _cond_two_nodes)
-	_intersect_btn = _add_button(grid, "Intersect",
-		"Keep only what two selected solids have in common.\n"
-		+ "Both meshes should be closed.",
-		_on_boolean_pressed.bind(BooleanOperation.Mode.INTERSECT), _cond_two_nodes)
+	_add_boolean_controls(grid)
 
 	if Engine.is_editor_hint():
 		EditorInterface.get_selection().selection_changed.connect(refresh_buttons)
+
+
+func _exit_tree() -> void:
+	_preview.stop()
+
+
+func _process(_delta: float) -> void:
+	if _preview.update():
+		_sync_preview_controls()
+
+
+## Also ends the preview once its nodes are no longer the ones selected.
+func refresh_buttons() -> void:
+	super.refresh_buttons()
+	if _preview.is_active() and not _preview.is_for(_nodes()):
+		_preview.stop()
+	_sync_preview_controls()
+
+
+func _add_boolean_controls(grid: GridContainer) -> void:
+	var tooltips: Array[String] = [
+		"Join two selected solids into one, without the parts inside.",
+		"Cut the second selected solid out of the first one.",
+		"Keep only what two selected solids have in common."]
+	for mode: BooleanOperation.Mode in BooleanOperation.Mode.values():
+		var button: Button = _add_button(
+				grid, BooleanOperation.Mode.find_key(mode).capitalize(),
+				tooltips[mode] + "\nShows the result first.  Both meshes should be closed.",
+				_on_boolean_pressed.bind(mode), _cond_two_nodes)
+		button.toggle_mode = true
+		_boolean_btns.append(button)
+
+	_preview_box = VBoxContainer.new()
+	_content.add_child(_preview_box)
+	_preview_label = Label.new()
+	_preview_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_preview_label.add_theme_font_size_override("font_size", 11)
+	_preview_box.add_child(_preview_label)
+	var row := HBoxContainer.new()
+	_preview_box.add_child(row)
+	_swap_btn = _op_button("Swap", "Swap the two meshes.  The first one stays.")
+	_apply_btn = _op_button("Apply", "Replace the two meshes with the result.")
+	_cancel_btn = _op_button("Cancel", "Leave the two meshes as they were.")
+	_swap_btn.pressed.connect(_on_swap_pressed)
+	_apply_btn.pressed.connect(_on_apply_pressed)
+	_cancel_btn.pressed.connect(_on_cancel_pressed)
+	for button: Button in [_swap_btn, _apply_btn, _cancel_btn]:
+		button.disabled = false
+		row.add_child(button)
+	_sync_preview_controls()
+
+
+## Make the boolean controls show the state of the preview.
+func _sync_preview_controls() -> void:
+	if _preview_box == null:
+		return
+	var active: bool = _preview.is_active()
+	for mode: int in _boolean_btns.size():
+		_boolean_btns[mode].set_pressed_no_signal(active and mode == _preview.mode)
+	_preview_box.visible = active
+	set_process(active)
+	if not active:
+		return
+	_apply_btn.disabled = _preview.is_empty
+	_preview_label.text = "%s %s %s" % [
+			_preview.first.name, ["+", "−", "∩"][_preview.mode], _preview.second.name]
+	if _preview.is_empty:
+		_preview_label.text += "\nNothing would be left."
 
 
 func _add_button(
@@ -102,13 +167,38 @@ func _cond_two_nodes() -> bool:
 func _on_boolean_pressed(mode: BooleanOperation.Mode) -> void:
 	if _plugin == null or not _cond_two_nodes():
 		return
-	var nodes: Array[GoBuildMeshInstance] = _nodes()
-	var result: GoBuildMeshInstance = GoBuildObjectTools.combine(
-			nodes[0], nodes[1], mode, _plugin.get_undo_redo())
-	if result == null:
-		push_warning("GoBuild: nothing would be left of these meshes, so they were not changed.")
+	if _preview.is_active() and _preview.mode == mode:
+		_preview.stop()
+	elif _preview.is_active():
+		_preview.start(_preview.first, _preview.second, mode)
 	else:
+		var nodes: Array[GoBuildMeshInstance] = _nodes()
+		_preview.start(nodes[0], nodes[1], mode)
+	_sync_preview_controls()
+
+
+func _on_swap_pressed() -> void:
+	if _preview.is_active():
+		_preview.swap()
+	_sync_preview_controls()
+
+
+func _on_apply_pressed() -> void:
+	if _plugin == null or not _preview.is_active():
+		return
+	var first: GoBuildMeshInstance = _preview.first
+	var second: GoBuildMeshInstance = _preview.second
+	var mode: BooleanOperation.Mode = _preview.mode
+	_on_cancel_pressed()
+	var result: GoBuildMeshInstance = GoBuildObjectTools.combine(
+			first, second, mode, _plugin.get_undo_redo())
+	if result != null:
 		_select([result])
+
+
+func _on_cancel_pressed() -> void:
+	_preview.stop()
+	_sync_preview_controls()
 
 
 func _on_merge_pressed() -> void:

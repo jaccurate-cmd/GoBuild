@@ -101,12 +101,12 @@ static func _change_frames(
 ## it if that is being merged too.  The others are removed, and their children move to
 ## the one that stays.
 static func merge(nodes: Array[GoBuildMeshInstance], ur: Object) -> GoBuildMeshInstance:
-	var target: GoBuildMeshInstance = _node_to_keep(nodes)
+	var target: GoBuildMeshInstance = node_to_keep(nodes)
 	if nodes.size() < 2:
 		return target
 	var parts: Array[Array] = []
 	for source: GoBuildMeshInstance in _deepest_first(nodes, target):
-		parts.append([_mesh_for_merge(source, target), _placement(source, target)])
+		parts.append([_mesh_for_merge(source, target), placement(source, target)])
 	_replace("Merge Meshes", nodes, target, ur, func(mesh: GoBuildMesh) -> void:
 		for part: Array in parts:
 			MergeMeshesOperation.apply(mesh, part[0], part[1]))
@@ -120,12 +120,8 @@ static func combine(
 		first: GoBuildMeshInstance, second: GoBuildMeshInstance,
 		mode: BooleanOperation.Mode, ur: Object) -> GoBuildMeshInstance:
 	var nodes: Array[GoBuildMeshInstance] = [first, second]
-	var target: GoBuildMeshInstance = _node_to_keep(nodes)
-	var result: GoBuildMesh = _mesh_for_merge(first, target)
-	if first != target:
-		TransformOperation.apply(result, _placement(first, target))
-	BooleanOperation.apply(
-			result, _mesh_for_merge(second, target), _placement(second, target), mode)
+	var target: GoBuildMeshInstance = node_to_keep(nodes)
+	var result: GoBuildMesh = combined_mesh(first, second, mode)
 	if result.faces.is_empty():
 		return null
 	var action: String = "Boolean " + BooleanOperation.Mode.find_key(mode).capitalize()
@@ -134,8 +130,21 @@ static func combine(
 	return target
 
 
+## The mesh [method combine] makes, in the mesh space of the node that stays.
+static func combined_mesh(
+		first: GoBuildMeshInstance, second: GoBuildMeshInstance,
+		mode: BooleanOperation.Mode) -> GoBuildMesh:
+	var target: GoBuildMeshInstance = node_to_keep([first, second])
+	var result: GoBuildMesh = _mesh_for_merge(first, target)
+	if first != target:
+		TransformOperation.apply(result, placement(first, target))
+	BooleanOperation.apply(
+			result, _mesh_for_merge(second, target), placement(second, target), mode)
+	return result
+
+
 ## The first of [param nodes], or a node above it if that is one of them too.
-static func _node_to_keep(nodes: Array[GoBuildMeshInstance]) -> GoBuildMeshInstance:
+static func node_to_keep(nodes: Array[GoBuildMeshInstance]) -> GoBuildMeshInstance:
 	var target: GoBuildMeshInstance = nodes[0]
 	for node: GoBuildMeshInstance in nodes:
 		if node.is_ancestor_of(target):
@@ -144,7 +153,7 @@ static func _node_to_keep(nodes: Array[GoBuildMeshInstance]) -> GoBuildMeshInsta
 
 
 ## Where [param source]'s mesh is in [param target]'s mesh space.
-static func _placement(
+static func placement(
 		source: GoBuildMeshInstance, target: GoBuildMeshInstance) -> Transform3D:
 	return target.global_transform.affine_inverse() * source.global_transform
 

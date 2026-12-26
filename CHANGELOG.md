@@ -41,7 +41,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
     selected faces
   - **Union**, **Subtract** and **Intersect** combine two selected solids: join them, cut
     the second one out of the first, or keep what they have in common. Pieces keep their
-    textures and materials; only faces that meet the other mesh are divided
+    textures and materials; only faces that meet the other mesh are divided. The result
+    is shown first, with buttons to swap the two meshes, apply or cancel
   - **Center Origin** and **Origin to Sel.** move a node's origin to the middle of its
     mesh or of the selected elements, without moving anything else
   - **Bake Scale** puts the node's scale into the mesh
