@@ -14,7 +14,7 @@ const _TRANSFORM_SCRIPT := preload(
 		"res://addons/go_build/mesh/operations/transform_operation.gd")
 
 ## Open edges this close together are joined.
-const _JOIN_DISTANCE: float = 1e-3
+const JOIN_DISTANCE: float = 1e-3
 
 ## Per-vertex data and what vertices without it count as having.
 const _VERTEX_DATA: Dictionary = {
@@ -55,7 +55,7 @@ static func apply(mesh: GoBuildMesh, source: GoBuildMesh, transform: Transform3D
 	for pair: Vector2i in source.hard_edge_pairs:
 		mesh.hard_edge_pairs.append(pair + Vector2i(first, first))
 	mesh.rebuild_edges()
-	_join_open_edges(mesh, first)
+	join_open_edges(mesh, first)
 
 
 ## Make room for [param source]'s materials.  Returns which slot of [param mesh] each
@@ -80,22 +80,22 @@ static func _merge_slots(mesh: GoBuildMesh, source: GoBuildMesh) -> Dictionary:
 	return slots
 
 
-## Join the open edges of the vertices from [param first] on to those of the earlier
-## ones where they run along each other with the faces continuing.
-static func _join_open_edges(mesh: GoBuildMesh, first: int) -> void:
-	var places: Array[int] = WeldOperation.group_by_distance(mesh.vertices, _JOIN_DISTANCE)
+## Join open edges where they run along each other with the faces continuing.  With
+## [param first] set, only those of the vertices from there on to those of earlier ones.
+static func join_open_edges(mesh: GoBuildMesh, first: int = -1) -> void:
+	var places: Array[int] = WeldOperation.group_by_distance(mesh.vertices, JOIN_DISTANCE)
 	var open: Dictionary = {}
-	for edge: GoBuildEdge in mesh.edges:
-		if edge.is_boundary() and edge.vertex_a < first:
-			open[Vector2i(places[edge.vertex_a], places[edge.vertex_b])] = edge
-
 	var parent: Array[int] = []
 	parent.assign(range(mesh.vertices.size()))
+	# The edges of earlier vertices come first, as their faces do.
 	for edge: GoBuildEdge in mesh.edges:
-		if not edge.is_boundary() or edge.vertex_a < first:
+		if not edge.is_boundary():
 			continue
 		var key := Vector2i(places[edge.vertex_b], places[edge.vertex_a])
-		if not open.has(key):
+		var is_added: bool = edge.vertex_a >= first
+		if not is_added or not open.has(key):
+			if not is_added or first == -1:
+				open[Vector2i(key.y, key.x)] = edge
 			continue
 		var other: GoBuildEdge = open[key]
 		open.erase(key)  # A third face on the same edge would be non-manifold.

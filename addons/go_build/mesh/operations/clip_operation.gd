@@ -68,9 +68,13 @@ static func can_apply(mesh: GoBuildMesh, plane: Plane) -> bool:
 static func vertex_sides(mesh: GoBuildMesh, plane: Plane) -> Array[int]:
 	var sides: Array[int] = []
 	for vertex: Vector3 in mesh.vertices:
-		var distance: float = plane.distance_to(vertex)
-		sides.append(0 if absf(distance) < _ON_PLANE else int(signf(distance)))
+		sides.append(side_of(vertex, plane))
 	return sides
+
+
+static func side_of(point: Vector3, plane: Plane) -> int:
+	var distance: float = plane.distance_to(point)
+	return 0 if absf(distance) < _ON_PLANE else int(signf(distance))
 
 
 ## Put a vertex wherever an edge crosses the plane, adding it to [param sides].
@@ -92,18 +96,25 @@ static func _split_edges(mesh: GoBuildMesh, plane: Plane, sides: Array[int]) -> 
 static func _split_faces(mesh: GoBuildMesh, plane: Plane, sides: Array[int]) -> void:
 	var fi: int = 0
 	while fi < mesh.faces.size():
-		if not _split_face_once(mesh, fi, plane, sides):
+		var corner_sides: Array[int] = []
+		for vi: int in mesh.faces[fi].vertex_indices:
+			corner_sides.append(sides[vi])
+		if not split_face(mesh, fi, plane, corner_sides):
 			fi += 1
 
 
-static func _split_face_once(
+## Divide a face in two along [param plane], once; a concave face can need more.  The
+## face must have a vertex wherever its outline crosses the plane.  [param sides] holds
+## the side each corner is on, as in [method vertex_sides].  The second half is added at
+## the end.  Returns [code]false[/code] if there is nothing to divide.
+static func split_face(
 		mesh: GoBuildMesh, fi: int, plane: Plane, sides: Array[int]) -> bool:
 	var ring: Array[int] = mesh.faces[fi].vertex_indices
 	var on_plane: Array[int] = []
 	var seen: Dictionary = {}
 	for corner: int in ring.size():
-		seen[sides[ring[corner]]] = true
-		if sides[ring[corner]] == 0:
+		seen[sides[corner]] = true
+		if sides[corner] == 0:
 			on_plane.append(corner)
 	if not (seen.has(1) and seen.has(-1)):
 		return false
@@ -150,7 +161,7 @@ static func _add_caps(
 		behind: Array[int], transform: Transform3D) -> void:
 	var rim: Dictionary = _rim_links(mesh, sides, behind)
 	var caps: Array[int] = []
-	var loops: Array[Array] = _walk_loops(rim.duplicate(true))
+	var loops: Array[Array] = walk_loops(rim.duplicate(true))
 	for loop: Array[int] in _without_rings(mesh, loops, plane.normal):
 		var face := GoBuildFace.new()
 		face.vertex_indices = loop
@@ -200,9 +211,10 @@ static func _rim_links(
 	return links
 
 
-## Join the rim edges into closed loops, using [param links] up.  Where the rim
-## touches itself the loops are separated.  Chains that do not close are dropped.
-static func _walk_loops(links: Dictionary) -> Array[Array]:
+## Join edges, given as in [method _rim_links], into closed loops, using [param links]
+## up.  Where they touch each other the loops are separated.  Chains that do not close
+## are dropped.
+static func walk_loops(links: Dictionary) -> Array[Array]:
 	var loops: Array[Array] = []
 	while not links.is_empty():
 		var path: Array[int] = [links.keys()[0]]

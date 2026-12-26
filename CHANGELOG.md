@@ -39,6 +39,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
     that meet. Children of the merged nodes move to it
   - **Separate** splits loose parts into nodes of their own, or, in Face mode, the
     selected faces
+  - **Union**, **Subtract** and **Intersect** combine two selected solids: join them, cut
+    the second one out of the first, or keep what they have in common. Pieces keep their
+    textures and materials; only faces that meet the other mesh are divided
   - **Center Origin** and **Origin to Sel.** move a node's origin to the middle of its
     mesh or of the selected elements, without moving anything else
   - **Bake Scale** puts the node's scale into the mesh

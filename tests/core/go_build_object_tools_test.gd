@@ -11,6 +11,8 @@ const _CUBE_SCRIPT          := preload(
 		"res://addons/go_build/mesh/generators/cube_generator.gd")
 const _TRANSFORM_SCRIPT     := preload(
 		"res://addons/go_build/mesh/operations/transform_operation.gd")
+const _BOOLEAN_SCRIPT       := preload(
+		"res://addons/go_build/mesh/operations/boolean_operation.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _TOOLS_SCRIPT         := preload("res://addons/go_build/core/go_build_object_tools.gd")
 
@@ -403,3 +405,56 @@ func test_texture_frame_is_saved_but_hidden() -> void:
 			assert_int(property.usage & PROPERTY_USAGE_EDITOR).is_equal(0)
 			return
 	assert_bool(false).is_true()  # Not a property at all.
+
+
+func test_subtract_cuts_the_second_node_out_of_the_first() -> void:
+	var a: GoBuildMeshInstance = _add("A", _root, _tilted(Vector3(3, 1, 0)))
+	var b: GoBuildMeshInstance = _add("B", _root, a.transform * _shifted(1.0))
+	var child: Node3D = _add_plain("Child", b, Vector3(1, 2, 3))
+	var child_before: Vector3 = child.global_position
+	var before: PackedVector3Array = _world(a)
+	var tree: String = _describe()
+	assert_object(GoBuildObjectTools.combine(
+			a, b, BooleanOperation.Mode.SUBTRACT, _undo)).is_same(a)
+	assert_object(b.get_parent()).is_null()
+	assert_object(child.get_parent()).is_same(a)
+	assert_vector(child.global_position).is_equal_approx(child_before, Vector3.ONE * 1e-3)
+	_check_box(a, Vector3(-1, -1, -1), Vector3(1, 2, 2))
+	_undo.history.undo()
+	_check_same(_world(a), before)
+	assert_str(_describe()).is_equal(tree)
+	_undo.history.redo()
+	_check_box(a, Vector3(-1, -1, -1), Vector3(1, 2, 2))
+
+
+## The parent stays, as removing it would take the first node along.
+func test_subtract_a_parent_from_its_child_leaves_the_result_in_the_parent() -> void:
+	var parent: GoBuildMeshInstance = _add("Parent", _root, _tilted(Vector3(3, 1, 0)))
+	var child: GoBuildMeshInstance = _add("Child", parent, _shifted(1.0))
+	var tree: String = _describe()
+	assert_object(GoBuildObjectTools.combine(
+			child, parent, BooleanOperation.Mode.SUBTRACT, _undo)).is_same(parent)
+	_check_box(parent, Vector3(1, -1, -1), Vector3(1, 2, 2))
+	_undo.history.undo()
+	_check_box(parent, Vector3(-1, -1, -1), Vector3(2, 2, 2))
+	assert_str(_describe()).is_equal(tree)
+
+
+func test_a_boolean_that_leaves_nothing_changes_nothing() -> void:
+	var a: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
+	var b: GoBuildMeshInstance = _add("B", _root, _shifted(5.0))
+	var tree: String = _describe()
+	assert_object(GoBuildObjectTools.combine(
+			a, b, BooleanOperation.Mode.INTERSECT, _undo)).is_null()
+	assert_str(_describe()).is_equal(tree)
+	assert_bool(_undo.history.has_undo()).is_false()
+
+
+func _shifted(x: float) -> Transform3D:
+	return Transform3D(Basis.IDENTITY, Vector3(x, 0, 0))
+
+
+func _check_box(node: GoBuildMeshInstance, position: Vector3, size: Vector3) -> void:
+	var box: AABB = node.go_build_mesh.compute_aabb()
+	assert_vector(box.position).is_equal_approx(position, Vector3.ONE * 1e-3)
+	assert_vector(box.size).is_equal_approx(size, Vector3.ONE * 1e-3)

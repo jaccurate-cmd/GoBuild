@@ -1,5 +1,5 @@
-## Undoable edits to whole [GoBuildMeshInstance] nodes: merge, separate, move the
-## origin and bake the scale.
+## Undoable edits to whole [GoBuildMeshInstance] nodes: merge, combine, separate, move
+## the origin and bake the scale.
 ##
 ## Modelled on the Object mode operations in s&box's Hammer.  Every function adds one
 ## action to [param ur], an [EditorUndoRedoManager], or none when there is nothing to
@@ -16,6 +16,8 @@ const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh
 const _FACE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _MERGE_SCRIPT         := preload(
 		"res://addons/go_build/mesh/operations/merge_meshes_operation.gd")
+const _BOOLEAN_SCRIPT       := preload(
+		"res://addons/go_build/mesh/operations/boolean_operation.gd")
 const _SEPARATE_SCRIPT      := preload(
 		"res://addons/go_build/mesh/operations/separate_operation.gd")
 const _TRANSFORM_SCRIPT     := preload(
@@ -92,36 +94,75 @@ static func _change_frames(
 
 
 # ---------------------------------------------------------------------------
-# Merge
+# Merge and boolean
 # ---------------------------------------------------------------------------
 
 ## Merge [param nodes] into one of them, which is returned: the first, or a node above
 ## it if that is being merged too.  The others are removed, and their children move to
 ## the one that stays.
 static func merge(nodes: Array[GoBuildMeshInstance], ur: Object) -> GoBuildMeshInstance:
+	var target: GoBuildMeshInstance = _node_to_keep(nodes)
+	if nodes.size() < 2:
+		return target
+	var parts: Array[Array] = []
+	for source: GoBuildMeshInstance in _deepest_first(nodes, target):
+		parts.append([_mesh_for_merge(source, target), _placement(source, target)])
+	_replace("Merge Meshes", nodes, target, ur, func(mesh: GoBuildMesh) -> void:
+		for part: Array in parts:
+			MergeMeshesOperation.apply(mesh, part[0], part[1]))
+	return target
+
+
+## Combine two solids with [BooleanOperation]; with SUBTRACT, [param second] is cut out
+## of [param first].  The result goes where [method merge] would put it, and that node is
+## returned.  Returns [code]null[/code], changing nothing, if nothing would be left.
+static func combine(
+		first: GoBuildMeshInstance, second: GoBuildMeshInstance,
+		mode: BooleanOperation.Mode, ur: Object) -> GoBuildMeshInstance:
+	var nodes: Array[GoBuildMeshInstance] = [first, second]
+	var target: GoBuildMeshInstance = _node_to_keep(nodes)
+	var result: GoBuildMesh = _mesh_for_merge(first, target)
+	if first != target:
+		TransformOperation.apply(result, _placement(first, target))
+	BooleanOperation.apply(
+			result, _mesh_for_merge(second, target), _placement(second, target), mode)
+	if result.faces.is_empty():
+		return null
+	var action: String = "Boolean " + BooleanOperation.Mode.find_key(mode).capitalize()
+	_replace(action, nodes, target, ur, func(mesh: GoBuildMesh) -> void:
+		mesh.restore_snapshot(result.take_snapshot()))
+	return target
+
+
+## The first of [param nodes], or a node above it if that is one of them too.
+static func _node_to_keep(nodes: Array[GoBuildMeshInstance]) -> GoBuildMeshInstance:
 	var target: GoBuildMeshInstance = nodes[0]
 	for node: GoBuildMeshInstance in nodes:
 		if node.is_ancestor_of(target):
 			target = node
-	if nodes.size() < 2:
-		return target
-	# Deepest first, so that nothing is removed along with its parent.
-	var sources: Array[GoBuildMeshInstance] = _parents_first(nodes)
-	sources.erase(target)
-	sources.reverse()
+	return target
 
-	ur.create_action("Merge Meshes")
-	var parts: Array[Array] = []
+
+## Where [param source]'s mesh is in [param target]'s mesh space.
+static func _placement(
+		source: GoBuildMeshInstance, target: GoBuildMeshInstance) -> Transform3D:
+	return target.global_transform.affine_inverse() * source.global_transform
+
+
+## Edit [param target]'s mesh and remove the rest of [param nodes], in one action.
+static func _replace(
+		action: String, nodes: Array[GoBuildMeshInstance], target: GoBuildMeshInstance,
+		ur: Object, edit: Callable) -> void:
+	# So that nothing is removed along with its parent.
+	var sources: Array[GoBuildMeshInstance] = _deepest_first(nodes, target)
+
+	ur.create_action(action)
 	for source: GoBuildMeshInstance in sources:
-		parts.append([_mesh_for_merge(source, target),
-				target.global_transform.affine_inverse() * source.global_transform])
 		for child: Node in _children_to_keep(source, sources):
 			ur.add_do_method(child, "reparent", target)
 		ur.add_do_method(source.get_parent(), "remove_child", source)
 		ur.add_undo_reference(source)
-	_edit_mesh(ur, target, func(mesh: GoBuildMesh) -> void:
-		for part: Array in parts:
-			MergeMeshesOperation.apply(mesh, part[0], part[1]))
+	_edit_mesh(ur, target, edit)
 
 	sources.reverse()
 	for source: GoBuildMeshInstance in sources:
@@ -144,7 +185,16 @@ static func merge(nodes: Array[GoBuildMeshInstance], ur: Object) -> GoBuildMeshI
 			ur.add_undo_method(parent, "move_child", children[i], i)
 	ur.commit_action()
 	target.selection.clear()
-	return target
+
+
+## [param nodes] without [param target].
+static func _deepest_first(
+		nodes: Array[GoBuildMeshInstance],
+		target: GoBuildMeshInstance) -> Array[GoBuildMeshInstance]:
+	var sources: Array[GoBuildMeshInstance] = _parents_first(nodes)
+	sources.erase(target)
+	sources.reverse()
+	return sources
 
 
 ## A copy of [param source]'s mesh whose faces remember how it was textured, if

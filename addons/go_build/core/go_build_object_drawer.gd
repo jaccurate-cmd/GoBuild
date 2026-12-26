@@ -12,6 +12,8 @@ const _MESH_INST_SCRIPT_O := preload("res://addons/go_build/core/go_build_mesh_i
 const _DRAWER_SCRIPT_O    := preload("res://addons/go_build/core/go_build_drawer.gd")
 const _HELPERS_SCRIPT_O   := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
+const _BOOLEAN_SCRIPT_O   := preload(
+		"res://addons/go_build/mesh/operations/boolean_operation.gd")
 const _TOOLS_SCRIPT_O     := preload("res://addons/go_build/core/go_build_object_tools.gd")
 
 # Widgets — exposed for tests.
@@ -20,6 +22,9 @@ var _separate_btn: Button = null
 var _center_btn: Button = null
 var _origin_btn: Button = null
 var _bake_scale_btn: Button = null
+var _union_btn: Button = null
+var _subtract_btn: Button = null
+var _intersect_btn: Button = null
 
 
 func _ready() -> void:
@@ -48,6 +53,18 @@ func _ready() -> void:
 		"Put the scale of the selected nodes into their meshes,\n"
 		+ "so that the nodes have a scale of 1.",
 		_on_bake_scale_pressed, _cond_any_node)
+	_union_btn = _add_button(grid, "Union",
+		"Join two selected solids into one, without the parts inside.\n"
+		+ "Both meshes should be closed.",
+		_on_boolean_pressed.bind(BooleanOperation.Mode.UNION), _cond_two_nodes)
+	_subtract_btn = _add_button(grid, "Subtract",
+		"Cut the second selected solid out of the first one.\n"
+		+ "Both meshes should be closed.",
+		_on_boolean_pressed.bind(BooleanOperation.Mode.SUBTRACT), _cond_two_nodes)
+	_intersect_btn = _add_button(grid, "Intersect",
+		"Keep only what two selected solids have in common.\n"
+		+ "Both meshes should be closed.",
+		_on_boolean_pressed.bind(BooleanOperation.Mode.INTERSECT), _cond_two_nodes)
 
 	if Engine.is_editor_hint():
 		EditorInterface.get_selection().selection_changed.connect(refresh_buttons)
@@ -76,6 +93,22 @@ func _nodes() -> Array[GoBuildMeshInstance]:
 
 func _cond_any_node() -> bool:
 	return not _nodes().is_empty()
+
+
+func _cond_two_nodes() -> bool:
+	return _nodes().size() == 2
+
+
+func _on_boolean_pressed(mode: BooleanOperation.Mode) -> void:
+	if _plugin == null or not _cond_two_nodes():
+		return
+	var nodes: Array[GoBuildMeshInstance] = _nodes()
+	var result: GoBuildMeshInstance = GoBuildObjectTools.combine(
+			nodes[0], nodes[1], mode, _plugin.get_undo_redo())
+	if result == null:
+		push_warning("GoBuild: nothing would be left of these meshes, so they were not changed.")
+	else:
+		_select([result])
 
 
 func _on_merge_pressed() -> void:

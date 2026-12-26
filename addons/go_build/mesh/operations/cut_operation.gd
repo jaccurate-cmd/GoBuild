@@ -204,15 +204,24 @@ static func split_edge(mesh: GoBuildMesh, ei: int, t: float) -> int:
 	var edge: GoBuildEdge = mesh.edges[ei]
 	var va: int = edge.vertex_a
 	var vb: int = edge.vertex_b
-	var pos: Vector3 = mesh.vertices[va].lerp(mesh.vertices[vb], t)
-	var mid: int = mesh.append_vertex_lerp(va, vb, pos, t)
-	for fi: int in edge.face_indices:
-		_insert_into_face(mesh.faces[fi], va, vb, mid, t)
+	var mid: int = insert_vertex(mesh, va, vb, edge.face_indices, t)
 	if edge.is_hard:
 		mesh.hard_edge_pairs.erase(Vector2i(mini(va, vb), maxi(va, vb)))
 		# The new vertex always has the highest index.
 		mesh.hard_edge_pairs.append(Vector2i(va, mid))
 		mesh.hard_edge_pairs.append(Vector2i(vb, mid))
+	return mid
+
+
+## Put a vertex at [param t] on the way from [param va] to [param vb], in the outline of
+## each of [param face_indices] that has an edge between the two.  Unlike
+## [method split_edge] this does not need the mesh's edges to be up to date.
+static func insert_vertex(
+		mesh: GoBuildMesh, va: int, vb: int, face_indices: Array[int], t: float) -> int:
+	var pos: Vector3 = mesh.vertices[va].lerp(mesh.vertices[vb], t)
+	var mid: int = mesh.append_vertex_lerp(va, vb, pos, t)
+	for fi: int in face_indices:
+		_insert_into_face(mesh.faces[fi], va, vb, mid, t)
 	return mid
 
 
