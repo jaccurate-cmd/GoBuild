@@ -36,7 +36,7 @@ static func state_label(
 		DrawState.POLYGON:
 			return "Create %s — Click vertices, close loop or Enter to finish" % shape_name
 		DrawState.PLAN:
-			return ("Create %s — Click points | Enter: Build | Space: New Line"
+			return ("Create %s — Click points | Drag: Move Point | Enter: Build | Space: New Line"
 					+ " | Backspace: Undo Point | Ctrl: No Snap | Esc: Cancel") % shape_name
 	return ""
 

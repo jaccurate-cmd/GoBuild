@@ -60,3 +60,37 @@ func test_preview_does_not_change_the_plan() -> void:
 	assert_bool(_plan.has_walls()).is_true()
 	_plan.end_line()
 	assert_array(Array(_plan.preview(_C)[0])).is_equal([_A, _B])
+
+
+func test_moving_a_point_keeps_rooms_and_junctions_joined() -> void:
+	var to := Vector3(-1, 0, -1)
+	_add([_A, _B, _C, _A, _A, Vector3(2, 0, 2)])
+	var places: Array[Vector2i] = _plan.find_point(_A)
+	assert_int(places.size()).is_equal(3)
+	assert_int(_plan.points(places).size()).is_equal(3)
+	_plan.begin_move()
+	# On its way it passes another point, which must not come along.
+	_plan.move_point(places, _B)
+	_plan.move_point(places, to)
+	assert_array(Array(_plan.lines[0])).is_equal([to, _B, _C, to])
+	assert_array(Array(_plan.lines[1])).is_equal([to, Vector3(2, 0, 2)])
+	_plan.undo()
+	assert_array(Array(_plan.lines[0])).is_equal([_A, _B, _C, _A])
+	assert_array(Array(_plan.lines[1])).is_equal([_A, Vector3(2, 0, 2)])
+
+
+func test_undo_takes_back_every_kind_of_step() -> void:
+	_add([_A, _B, _C])
+	_plan.remove_point()
+	_plan.undo()
+	assert_int(_plan.lines[0].size()).is_equal(3)
+	_plan.end_line()
+	_plan.undo()
+	assert_bool(_plan.is_drawing()).is_true()
+	_add([_A])
+	_plan.undo()
+	assert_bool(_plan.is_drawing()).is_true()
+	for i: int in 5:
+		_plan.undo()
+	assert_array(_plan.lines).is_empty()
+	assert_bool(_plan.is_drawing()).is_false()

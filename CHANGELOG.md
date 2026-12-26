@@ -34,7 +34,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Wall tool** — Wall in the Create Shape drawer draws a floor plan as walls. Click points
   on the grid; corners are mitred, and walls that meet or cross are joined. Click the first
   point to close a room, `Space` begins another line, `Backspace` takes back a point, and
-  `Enter` builds it all as one mesh. Height, thickness, and whether the lines are the
+  `Enter` builds it all as one mesh. Points can be dragged until then, and `Ctrl+Z` undoes
+  one step. Height, thickness, and whether the lines are the
   middle, inside or outside of the walls are set in the drawer
 - **Resize handles** — in Object mode the selected mesh has a handle on each side of its
   bounding box. Drag one to resize the mesh; the opposite side and the node stay put.

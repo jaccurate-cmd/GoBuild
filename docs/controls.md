@@ -113,7 +113,7 @@ needing to click a panel button.
 | Drag a side handle | Object | Resize the mesh; `Ctrl` no snap, `Esc` / right-click cancel | ✅ |
 | `[` / `]` | Any | Finer / coarser grid | ✅ |
 | `D` / `Shift+D` | Face mode | Detach selected faces from the mesh / duplicate them in place | ✅ |
-| Click, `Space`, `Backspace`, `Enter` | While drawing walls | Add a point, begin a new line, take back a point, build. `Ctrl` no snap, `Esc` cancel | ✅ |
+| Click, `Space`, `Backspace`, `Enter` | While drawing walls | Add a point, begin a new line, take back a point, build. Drag a point to move it, `Ctrl+Z` undoes a step, `Ctrl` no snap, `Esc` cancel | ✅ |
 | `Y` | Edge mode | Bend selected edges into an arch. Drag height, wheel steps, `Alt`+wheel offset | ✅ |
 | `Alt+X` | Face mode | Extrude the selected faces along a `Path3D` | ✅ |
 | `Enter` / `Esc` | During a path extrude preview | Apply / cancel | ✅ |

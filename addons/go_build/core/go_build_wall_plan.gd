@@ -8,6 +8,9 @@ var lines: Array[PackedVector3Array] = []
 
 var _is_drawing: bool = false
 
+## Earlier states, each as [code][lines, is_drawing][/code].
+var _history: Array[Array] = []
+
 
 ## Whether the next point goes on with the last line.
 func is_drawing() -> bool:
@@ -17,6 +20,7 @@ func is_drawing() -> bool:
 ## Go on with the line, or begin a new one.  A line ends at a point that was there before, so
 ## going back to the first one closes a room, and a double click ends the line.
 func add_point(point: Vector3) -> void:
+	_remember()
 	if not _is_drawing:
 		lines.append(PackedVector3Array([point]))
 		_is_drawing = true
@@ -27,10 +31,15 @@ func add_point(point: Vector3) -> void:
 		line.append(point)
 		lines[-1] = line
 	if is_known:
-		end_line()
+		_end_line()
 
 
 func end_line() -> void:
+	_remember()
+	_end_line()
+
+
+func _end_line() -> void:
 	if _is_drawing and lines[-1].size() < 2:
 		lines.pop_back()
 	_is_drawing = false
@@ -40,6 +49,7 @@ func end_line() -> void:
 func remove_point() -> void:
 	if lines.is_empty():
 		return
+	_remember()
 	var line: PackedVector3Array = lines.pop_back()
 	line.resize(line.size() - 1)
 	if not line.is_empty():
@@ -47,14 +57,53 @@ func remove_point() -> void:
 	_is_drawing = not lines.is_empty()
 
 
+## Take back the last change, whatever it was.
+func undo() -> void:
+	if not _history.is_empty():
+		var state: Array = _history.pop_back()
+		lines = state[0]
+		_is_drawing = state[1]
+
+
+func _remember() -> void:
+	_history.append([lines.duplicate(true), _is_drawing])   # Lines are shared otherwise.
+
+
+## Everywhere [param point] is in the plan, as line and index.  It is there twice if it closes
+## a room, for example.
+func find_point(point: Vector3) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for i: int in lines.size():
+		for k: int in lines[i].size():
+			if lines[i][k] == point:
+				result.append(Vector2i(i, k))
+	return result
+
+
+## Begin moving points, so that [method undo] takes back the whole move at once.
+func begin_move() -> void:
+	_remember()
+
+
+## Move all of [param places], from [method find_point], to [param to].
+func move_point(places: Array[Vector2i], to: Vector3) -> void:
+	for place: Vector2i in places:
+		var line: PackedVector3Array = lines[place.x]
+		line[place.y] = to
+		lines[place.x] = line
+
+
 func last_point() -> Vector3:
 	return lines[-1][-1]
 
 
-func points() -> PackedVector3Array:
+## All points, except those at [param without].
+func points(without: Array[Vector2i] = []) -> PackedVector3Array:
 	var result := PackedVector3Array()
-	for line: PackedVector3Array in lines:
-		result.append_array(line)
+	for i: int in lines.size():
+		for k: int in lines[i].size():
+			if not without.has(Vector2i(i, k)):
+				result.append(lines[i][k])
 	return result
 
 

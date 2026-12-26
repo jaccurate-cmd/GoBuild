@@ -43,6 +43,7 @@ const _PLAN_SCRIPT := \
 		preload("res://addons/go_build/core/go_build_wall_plan.gd")
 
 const _POINT_PICK_PIXELS: float = 12.0
+const _DRAG_START_PIXELS: float = 4.0
 const _RAY_LENGTH: float = 4000.0
 const _MIN_DIM: float = 0.01
 const _CROSSHAIR_SIZE: float = 0.15
@@ -90,6 +91,10 @@ var _drag_dir_z: float = 1.0
 var _polygon_points: Array[Vector3] = []
 var _polygon_close_threshold: float = 0.3
 var _plan := GoBuildWallPlan.new()
+# The point of the plan that the mouse is held down on.
+var _held_places: Array[Vector2i] = []
+var _held_from: Vector2 = Vector2.ZERO
+var _is_moving_point: bool = false
 
 var _snap_step: float = -1.0
 var _last_camera: Camera3D = null
@@ -243,6 +248,7 @@ func cancel() -> void:
 	_drag_dir_z = 1.0
 	_polygon_points.clear()
 	_plan = GoBuildWallPlan.new()
+	_let_go_of_point()
 	_anchor_world = Vector3.ZERO
 	_hit_normal = Vector3.UP
 	_hit_parent = null
@@ -281,7 +287,12 @@ func handle_key(key: InputEventKey) -> bool:
 		return false
 	var pressed: Key = key.get_keycode_with_modifiers()
 	if pressed == KEY_ESCAPE:
-		cancel()
+		if _is_moving_point:
+			_plan.undo()
+			_let_go_of_point()
+			_on_plan_changed()
+		else:
+			cancel()
 		return true
 	var is_enter: bool = pressed == KEY_ENTER or pressed == KEY_KP_ENTER
 	if _state == DrawState.POLYGON and is_enter and _polygon_points.size() >= 3:
@@ -291,6 +302,8 @@ func handle_key(key: InputEventKey) -> bool:
 
 
 func _handle_plan_key(pressed: Key, is_enter: bool) -> bool:
+	if not _held_places.is_empty():
+		return true
 	if is_enter:
 		if _plan.has_walls():
 			_commit_shape()
@@ -298,15 +311,23 @@ func _handle_plan_key(pressed: Key, is_enter: bool) -> bool:
 	match pressed:
 		KEY_SPACE:
 			_plan.end_line()
-		KEY_BACKSPACE, KEY_DELETE, KEY_MASK_CTRL | KEY_Z, KEY_MASK_META | KEY_Z:
+		KEY_BACKSPACE, KEY_DELETE:
 			_plan.remove_point()
+		KEY_MASK_CTRL | KEY_Z, KEY_MASK_META | KEY_Z:
+			_plan.undo()
 		_:
 			return false
+	_on_plan_changed()
+	return true
+
+
+func _on_plan_changed() -> void:
+	_ghost_dirty = true
 	if _plan.lines.is_empty():
 		_state = DrawState.POSITION
 		_hide_ghost()
-	_ghost_dirty = true
-	return true
+	else:
+		_anchor_world = _plan.lines[0][0]
 
 
 ## A floor plan can be larger than the view, so looking around has to work meanwhile.
@@ -357,8 +378,12 @@ func _handle_mouse_motion(camera: Camera3D, event: InputEventMouseMotion) -> voi
 			_update_height(camera, screen_pos, Input.is_key_pressed(KEY_SHIFT),
 					Input.is_key_pressed(KEY_CTRL))
 			_ghost_dirty = true
-		DrawState.POLYGON, DrawState.PLAN:
+		DrawState.POLYGON:
 			_ghost_dirty = true
+		DrawState.PLAN:
+			_ghost_dirty = true
+			if not _held_places.is_empty():
+				_drag_plan_point(camera, event)
 
 
 func _handle_mouse_button(camera: Camera3D, event: InputEventMouseButton) -> bool:
@@ -369,7 +394,12 @@ func _handle_mouse_button(camera: Camera3D, event: InputEventMouseButton) -> boo
 		return false
 	if _MAPPING_SCRIPT.needs_plan_step(_shape_name):
 		if event.pressed:
-			_add_plan_point(camera, event.position)
+			_press_plan(camera, event.position)
+		elif not _held_places.is_empty():
+			var was_moved: bool = _is_moving_point
+			_let_go_of_point()
+			if not was_moved:
+				_add_plan_point(camera, event.position)
 		return true
 	match _state:
 		DrawState.POSITION:
@@ -423,6 +453,37 @@ func _handle_mouse_button(camera: Camera3D, event: InputEventMouseButton) -> boo
 	return false
 
 
+## Add a point, or take hold of the one that is there.  Whether that is a click or a drag
+## shows later.
+func _press_plan(camera: Camera3D, screen_pos: Vector2) -> void:
+	# The click does not reach the viewport, so a field of the panel would keep the keys.
+	if _plugin != null and _plugin.is_inside_tree():
+		_plugin.get_viewport().gui_release_focus()
+	if _state == DrawState.PLAN:
+		_held_places = _plan.find_point(_plan_point(camera, screen_pos))
+		_held_from = screen_pos
+	if _held_places.is_empty():
+		_add_plan_point(camera, screen_pos)
+
+
+func _drag_plan_point(camera: Camera3D, event: InputEventMouseMotion) -> void:
+	if event.button_mask & MOUSE_BUTTON_MASK_LEFT == 0:
+		_let_go_of_point()   # The button was released outside of the viewport.
+		return
+	if not _is_moving_point:
+		if event.position.distance_to(_held_from) < _DRAG_START_PIXELS:
+			return
+		_is_moving_point = true
+		_plan.begin_move()
+	_plan.move_point(_held_places, _plan_point(camera, event.position))
+	_on_plan_changed()
+
+
+func _let_go_of_point() -> void:
+	_held_places = []
+	_is_moving_point = false
+
+
 func _add_plan_point(camera: Camera3D, screen_pos: Vector2) -> void:
 	var point: Vector3 = _plan_point(camera, screen_pos)
 	if _state == DrawState.POSITION:
@@ -432,16 +493,14 @@ func _add_plan_point(camera: Camera3D, screen_pos: Vector2) -> void:
 		_hide_ghost()
 		_state = DrawState.PLAN
 	_plan.add_point(point)
-	_ghost_dirty = true
-	# The click does not reach the viewport, so a field of the panel would keep the keys.
-	if _plugin != null and _plugin.is_inside_tree():
-		_plugin.get_viewport().gui_release_focus()
+	_on_plan_changed()
 
 
 ## The point of the floor plan at [param screen_pos]: one that is there already, or a new one
-## on the grid, level with the first.
+## on the grid, level with the first.  A point that is being moved does not count.
 func _plan_point(camera: Camera3D, screen_pos: Vector2) -> Vector3:
-	for point: Vector3 in _plan.points():
+	for point: Vector3 in _plan.points(_held_places) if _is_moving_point \
+			else _plan.points():
 		if not camera.is_position_behind(point) and camera.unproject_position(point) \
 				.distance_to(screen_pos) < _POINT_PICK_PIXELS:
 			return point
@@ -452,6 +511,8 @@ func _plan_point(camera: Camera3D, screen_pos: Vector2) -> Vector3:
 				origin, camera.project_ray_normal(screen_pos))
 		# Above the horizon there is no floor.
 		if hit == null or origin.distance_to(hit) > _RAY_LENGTH:
+			if _is_moving_point:
+				return _plan.lines[_held_places[0].x][_held_places[0].y]
 			return _plan.last_point()
 		result = hit
 	else:
@@ -1215,11 +1276,12 @@ func _refresh_plan_ghost() -> void:
 	var cursor: Vector3 = _plan.last_point()
 	if _last_camera != null:
 		cursor = _plan_point(_last_camera, _last_screen_pos)
-	_drawn_width = _plan.last_point().distance_to(cursor) if _plan.is_drawing() else 0.0
+	var goes_on: bool = _plan.is_drawing() and not _is_moving_point
+	_drawn_width = _plan.last_point().distance_to(cursor) if goes_on else 0.0
 	_ensure_ghost()
 	if _ghost == null or not is_instance_valid(_ghost):
 		return
-	var mesh: GoBuildMesh = _build_plan(_plan.preview(cursor))
+	var mesh: GoBuildMesh = _build_plan(_plan.preview(cursor) if goes_on else _plan.lines)
 	if mesh.faces.is_empty():
 		_hide_ghost()
 	else:
