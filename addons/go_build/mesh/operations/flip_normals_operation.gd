@@ -40,7 +40,7 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 		var face: GoBuildFace = mesh.faces[fi]
 		if face.vertex_indices.size() < 3:
 			continue
-		_flip_single_face(face)
+		flip_face(face)
 		flipped = true
 
 	if flipped:
@@ -52,7 +52,7 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 ## Reverses [member GoBuildFace.vertex_indices], [member GoBuildFace.uvs], and
 ## [member GoBuildFace.uv2s] (if present and the same length) so that each
 ## vertex keeps its original UV assignment after the winding is reversed.
-static func _flip_single_face(face: GoBuildFace) -> void:
+static func flip_face(face: GoBuildFace) -> void:
 	face.vertex_indices.reverse()
 	face.uvs.reverse()
 	# uv2s is optional; only reverse if it is fully populated for this face.

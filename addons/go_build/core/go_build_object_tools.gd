@@ -116,12 +116,15 @@ static func merge(nodes: Array[GoBuildMeshInstance], ur: Object) -> GoBuildMeshI
 ## Combine two solids with [BooleanOperation]; with SUBTRACT, [param second] is cut out
 ## of [param first].  The result goes where [method merge] would put it, and that node is
 ## returned.  Returns [code]null[/code], changing nothing, if nothing would be left.
+## Pass what [method combined_mesh] returned as [param result] to save doing it again.
 static func combine(
 		first: GoBuildMeshInstance, second: GoBuildMeshInstance,
-		mode: BooleanOperation.Mode, ur: Object) -> GoBuildMeshInstance:
+		mode: BooleanOperation.Mode, ur: Object,
+		result: GoBuildMesh = null) -> GoBuildMeshInstance:
 	var nodes: Array[GoBuildMeshInstance] = [first, second]
 	var target: GoBuildMeshInstance = node_to_keep(nodes)
-	var result: GoBuildMesh = combined_mesh(first, second, mode)
+	if result == null:
+		result = combined_mesh(first, second, mode)
 	if result.faces.is_empty():
 		return null
 	var action: String = "Boolean " + BooleanOperation.Mode.find_key(mode).capitalize()
@@ -138,8 +141,9 @@ static func combined_mesh(
 	var result: GoBuildMesh = _mesh_for_merge(first, target)
 	if first != target:
 		TransformOperation.apply(result, placement(first, target))
-	BooleanOperation.apply(
-			result, _mesh_for_merge(second, target), placement(second, target), mode)
+	var cutter: GoBuildMesh = second.go_build_mesh if _is_textured_alike(second, target) \
+			else _mesh_for_merge(second, target)
+	BooleanOperation.apply(result, cutter, placement(second, target), mode)
 	return result
 
 
@@ -211,10 +215,7 @@ static func _deepest_first(
 static func _mesh_for_merge(
 		source: GoBuildMeshInstance, target: GoBuildMeshInstance) -> GoBuildMesh:
 	var mesh: GoBuildMesh = source.go_build_mesh.copy()
-	if source.auto_uv_mode == target.auto_uv_mode \
-			and source.auto_uv_scale == target.auto_uv_scale \
-			and source.auto_uv_offset == target.auto_uv_offset \
-			and source.auto_uv_seam_rotation == target.auto_uv_seam_rotation:
+	if _is_textured_alike(source, target):
 		return mesh
 	for face: GoBuildFace in mesh.faces:
 		if face.uv_projection_mode != GoBuildFace.UvMode.NONE:
@@ -226,6 +227,13 @@ static func _mesh_for_merge(
 		face.uv_offset = source.auto_uv_offset
 		face.uv_seam_rotation = source.auto_uv_seam_rotation
 	return mesh
+
+
+static func _is_textured_alike(a: GoBuildMeshInstance, b: GoBuildMeshInstance) -> bool:
+	return a.auto_uv_mode == b.auto_uv_mode \
+			and a.auto_uv_scale == b.auto_uv_scale \
+			and a.auto_uv_offset == b.auto_uv_offset \
+			and a.auto_uv_seam_rotation == b.auto_uv_seam_rotation
 
 
 ## The children of [param source] that outlive it.  Those that belong to it as an

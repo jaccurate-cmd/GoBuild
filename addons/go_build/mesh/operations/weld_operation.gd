@@ -150,6 +150,14 @@ static func apply_weld_by_threshold(mesh: GoBuildMesh, threshold: float = 0.0001
 ## Public because every operation that collapses vertices together needs the
 ## identical clean-up; see [EdgeMergeOperation].
 static func apply_remap_and_clean(mesh: GoBuildMesh, remap: Dictionary) -> void:
+	apply_remap(mesh, remap)
+	mesh.compact_vertices()
+	mesh.rebuild_edges()
+
+
+## Like [method apply_remap_and_clean], but keeps the vertices that are no longer used
+## and leaves the mesh's edges out of date.
+static func apply_remap(mesh: GoBuildMesh, remap: Dictionary) -> void:
 	# Rewrite face indices through the remap.
 	for face: GoBuildFace in mesh.faces:
 		for k: int in face.vertex_indices.size():
@@ -166,9 +174,6 @@ static func apply_remap_and_clean(mesh: GoBuildMesh, remap: Dictionary) -> void:
 		if _has_enough_distinct_verts(face):
 			new_faces.append(face)
 	mesh.faces = new_faces
-
-	mesh.compact_vertices()
-	mesh.rebuild_edges()
 
 
 ## Returns true when [param face] has at least 3 distinct vertex indices.

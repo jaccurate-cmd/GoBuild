@@ -30,6 +30,20 @@ const _VERTEX_DATA: Dictionary = {
 ## of the two meet, they are joined.  [param source] is left alone.
 static func apply(mesh: GoBuildMesh, source: GoBuildMesh, transform: Transform3D) -> void:
 	var first: int = mesh.vertices.size()
+	append(mesh, source, transform)
+	mesh.rebuild_edges()
+	var open: Array[Vector2i] = []
+	for edge: GoBuildEdge in mesh.edges:
+		if edge.is_boundary():
+			open.append(Vector2i(edge.vertex_a, edge.vertex_b))
+	if join_edges(mesh, open, first):
+		mesh.compact_vertices()
+		mesh.rebuild_edges()
+
+
+## Like [method apply], but joins nothing and leaves the mesh's edges out of date.
+static func append(mesh: GoBuildMesh, source: GoBuildMesh, transform: Transform3D) -> void:
+	var first: int = mesh.vertices.size()
 	for vertex: Vector3 in source.vertices:
 		mesh.vertices.append(transform * vertex)
 	for data: String in _VERTEX_DATA:
@@ -54,8 +68,6 @@ static func apply(mesh: GoBuildMesh, source: GoBuildMesh, transform: Transform3D
 		mesh.faces.append(face)
 	for pair: Vector2i in source.hard_edge_pairs:
 		mesh.hard_edge_pairs.append(pair + Vector2i(first, first))
-	mesh.rebuild_edges()
-	join_open_edges(mesh, first)
 
 
 ## Make room for [param source]'s materials.  Returns which slot of [param mesh] each
@@ -80,27 +92,27 @@ static func _merge_slots(mesh: GoBuildMesh, source: GoBuildMesh) -> Dictionary:
 	return slots
 
 
-## Join open edges where they run along each other with the faces continuing.  With
-## [param first] set, only those of the vertices from there on to those of earlier ones.
-static func join_open_edges(mesh: GoBuildMesh, first: int = -1) -> void:
+## Join the edges in [param open], which hold their vertices in the order that their only
+## face has them, where they run along each other with the faces continuing.  With
+## [param first] set, only join those of the vertices from there on to those of earlier
+## ones, which must come first.  Returns whether any were joined; if so, the mesh is
+## left with unused vertices and its edges out of date.
+static func join_edges(mesh: GoBuildMesh, open: Array[Vector2i], first: int = -1) -> bool:
 	var places: Array[int] = WeldOperation.group_by_distance(mesh.vertices, JOIN_DISTANCE)
-	var open: Dictionary = {}
+	var unmatched: Dictionary = {}
 	var parent: Array[int] = []
 	parent.assign(range(mesh.vertices.size()))
-	# The edges of earlier vertices come first, as their faces do.
-	for edge: GoBuildEdge in mesh.edges:
-		if not edge.is_boundary():
-			continue
-		var key := Vector2i(places[edge.vertex_b], places[edge.vertex_a])
-		var is_added: bool = edge.vertex_a >= first
-		if not is_added or not open.has(key):
+	for edge: Vector2i in open:
+		var key := Vector2i(places[edge.y], places[edge.x])
+		var is_added: bool = edge.x >= first
+		if not is_added or not unmatched.has(key):
 			if not is_added or first == -1:
-				open[Vector2i(key.y, key.x)] = edge
+				unmatched[Vector2i(key.y, key.x)] = edge
 			continue
-		var other: GoBuildEdge = open[key]
-		open.erase(key)  # A third face on the same edge would be non-manifold.
-		WeldOperation.union_roots(parent, edge.vertex_a, other.vertex_b)
-		WeldOperation.union_roots(parent, edge.vertex_b, other.vertex_a)
+		var other: Vector2i = unmatched[key]
+		unmatched.erase(key)  # A third face on the same edge would be non-manifold.
+		WeldOperation.union_roots(parent, edge.x, other.y)
+		WeldOperation.union_roots(parent, edge.y, other.x)
 
 	var remap: Dictionary = {}
 	for vi: int in parent.size():
@@ -108,4 +120,5 @@ static func join_open_edges(mesh: GoBuildMesh, first: int = -1) -> void:
 		if root != vi:
 			remap[vi] = root
 	if not remap.is_empty():
-		WeldOperation.apply_remap_and_clean(mesh, remap)
+		WeldOperation.apply_remap(mesh, remap)
+	return not remap.is_empty()

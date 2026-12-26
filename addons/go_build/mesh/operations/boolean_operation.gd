@@ -22,6 +22,7 @@ enum Place { OUTSIDE, INSIDE, SAME, OPPOSITE }
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
+const _TREE_SCRIPT := preload("res://addons/go_build/mesh/face_tree.gd")
 const _WELD_SCRIPT := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
 const _CUT_SCRIPT := preload("res://addons/go_build/mesh/operations/cut_operation.gd")
 const _CLIP_SCRIPT := preload("res://addons/go_build/mesh/operations/clip_operation.gd")
@@ -29,8 +30,6 @@ const _FLIP_SCRIPT := preload(
 		"res://addons/go_build/mesh/operations/flip_normals_operation.gd")
 const _TRIANGULATE_SCRIPT := preload(
 		"res://addons/go_build/mesh/operations/triangulate_operation.gd")
-const _TRANSFORM_SCRIPT := preload(
-		"res://addons/go_build/mesh/operations/transform_operation.gd")
 const _MERGE_SCRIPT := preload(
 		"res://addons/go_build/mesh/operations/merge_meshes_operation.gd")
 
@@ -49,28 +48,32 @@ class _Solid:
 	var planes: Array[Plane] = []
 	var boxes: Array[AABB] = []
 	var rings: Array[PackedVector3Array] = []
-	var triangles := PackedVector3Array()
+	var tree: FaceTree
 
 	func _init(mesh: GoBuildMesh) -> void:
 		box = mesh.compute_aabb().grow(_TOUCH)
+		var triangles: Array[PackedVector3Array] = []
 		for fi: int in mesh.faces.size():
 			var face: GoBuildFace = mesh.faces[fi]
 			var ring: PackedVector3Array = BooleanOperation._points(mesh, face)
+			var corners := PackedVector3Array()
 			for tri: Array in mesh.face_triangles(fi):
 				for corner: int in tri:
-					triangles.append(ring[corner])
+					corners.append(ring[corner])
+			triangles.append(corners)
 			planes.append(BooleanOperation._plane(mesh, face))
 			boxes.append(BooleanOperation._box(ring))
 			rings.append(ring)
+		tree = FaceTree.new(boxes, triangles)
 
 	func place_of(point: Vector3, normal: Vector3) -> Place:
 		if not box.has_point(point):
 			return Place.OUTSIDE
-		for i: int in planes.size():
-			if boxes[i].has_point(point) and absf(planes[i].distance_to(point)) < _TOUCH \
+		for i: int in tree.faces_near(AABB(point, Vector3.ZERO)):
+			if absf(planes[i].distance_to(point)) < _TOUCH \
 					and absf(planes[i].normal.dot(normal)) > 0.999 and _covers(i, point):
 				return Place.SAME if planes[i].normal.dot(normal) > 0.0 else Place.OPPOSITE
-		return Place.INSIDE if absf(_winding(point)) > 0.5 else Place.OUTSIDE
+		return Place.INSIDE if tree.encloses(point) else Place.OUTSIDE
 
 	## Whether [param point], which is on the plane of face [param i], is on the face.
 	func _covers(i: int, point: Vector3) -> bool:
@@ -83,20 +86,6 @@ class _Solid:
 			outline.append(Vector2(corner[x], corner[y]))
 		return Geometry2D.is_point_in_polygon(Vector2(point[x], point[y]), outline)
 
-	## How often the surface goes around [param point]: 1 inside, 0 outside.
-	func _winding(point: Vector3) -> float:
-		var angle: float = 0.0
-		for i: int in range(0, triangles.size(), 3):
-			var a: Vector3 = triangles[i] - point
-			var b: Vector3 = triangles[i + 1] - point
-			var c: Vector3 = triangles[i + 2] - point
-			var la: float = a.length()
-			var lb: float = b.length()
-			var lc: float = c.length()
-			angle += atan2(a.dot(b.cross(c)),
-					la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb)
-		return angle / TAU
-
 
 ## Combine [param mesh] with [param other], placed by [param transform], and put the
 ## result in [param mesh].  [param other] is left alone.
@@ -104,9 +93,11 @@ class _Solid:
 ## The result can be empty, for example when the two have nothing in common.
 static func apply(
 		mesh: GoBuildMesh, other: GoBuildMesh, transform: Transform3D, mode: Mode) -> void:
-	var second: GoBuildMesh = other.copy()
-	TransformOperation.apply(second, transform)
-	mesh.rebuild_edges()
+	if mesh.edges.is_empty():
+		mesh.rebuild_edges()
+	var second := GoBuildMesh.new()
+	MergeMeshesOperation.append(second, other, transform)
+	second.rebuild_edges()
 	var closed: bool = mesh.is_closed() and second.is_closed()
 	_flatten_faces(mesh, second.compute_aabb())
 	_flatten_faces(second, mesh.compute_aabb())
@@ -114,12 +105,14 @@ static func apply(
 	_trim(mesh, _Solid.new(second), mode, false)
 	_trim(second, first_solid, mode, true)
 	if mode == Mode.SUBTRACT:
-		var all: Array[int] = []
-		all.assign(range(second.faces.size()))
-		FlipNormalsOperation.apply(second, all)
-	MergeMeshesOperation.apply(mesh, second, Transform3D.IDENTITY)
+		for face: GoBuildFace in second.faces:
+			FlipNormalsOperation.flip_face(face)
+	MergeMeshesOperation.append(mesh, second, Transform3D.IDENTITY)
+	mesh.rebuild_edges()
 	_stitch(mesh)
 	_remove_slivers(mesh)
+	mesh.compact_vertices()
+	mesh.rebuild_edges()
 	if closed:
 		_fill_gaps(mesh)
 
@@ -158,6 +151,7 @@ static func _flatten_faces(mesh: GoBuildMesh, box: AABB) -> void:
 
 
 ## Cut [param mesh] where it meets [param solid] and drop what is not part of the result.
+## Leaves the mesh's edges out of date.
 static func _trim(mesh: GoBuildMesh, solid: _Solid, mode: Mode, is_second: bool) -> void:
 	var faces: Array[GoBuildFace] = []
 	var away: Dictionary = {}  # The faces that do not meet the solid.
@@ -190,7 +184,6 @@ static func _trim(mesh: GoBuildMesh, solid: _Solid, mode: Mode, is_second: bool)
 				faces.append(mesh.faces[fi])
 	mesh.faces = faces
 	mesh.compact_vertices()
-	mesh.rebuild_edges()
 
 
 ## Divide the face in [param pieces] until no piece passes through the solid's surface,
@@ -202,9 +195,7 @@ static func _cut_face(mesh: GoBuildMesh, pieces: Array[int], solid: _Solid) -> b
 		return false
 	var meets: bool = false
 	var plane: Plane = _plane(mesh, mesh.faces[pieces[0]])
-	for i: int in solid.planes.size():
-		if not solid.boxes[i].intersects(box):
-			continue
+	for i: int in solid.tree.faces_near(box):
 		var cutter: Plane = solid.planes[i]
 		var along: Vector3 = plane.normal.cross(cutter.normal)
 		if along.length_squared() < 1e-10:
@@ -379,7 +370,8 @@ static func _remove_corner(face: GoBuildFace, corner: int) -> void:
 
 
 ## Close the seams between the two meshes: give edges a vertex wherever one of the other
-## side's touches them, and join the edges that then match.
+## side's touches them, and join the edges that then match.  Leaves the mesh's edges out of
+## date.
 static func _stitch(mesh: GoBuildMesh) -> void:
 	var reach: float = MergeMeshesOperation.JOIN_DISTANCE
 	var places: Array[int] = WeldOperation.group_by_distance(mesh.vertices, reach)
@@ -392,10 +384,15 @@ static func _stitch(mesh: GoBuildMesh) -> void:
 		if not open.has(Vector2i(key.y, key.x)):
 			ends[key.x] = true
 			ends[key.y] = true
-	for key: Vector2i in open:
-		if open.has(Vector2i(key.y, key.x)):
+	var divided: Array[Vector2i] = []
+	for edge: GoBuildEdge in mesh.edges:
+		if not edge.is_boundary():
 			continue
-		var edge: GoBuildEdge = open[key]
+		var key := Vector2i(places[edge.vertex_a], places[edge.vertex_b])
+		# Of several edges in the same place, only divide one.
+		if open.has(Vector2i(key.y, key.x)) or open[key] != edge:
+			divided.append(Vector2i(edge.vertex_a, edge.vertex_b))
+			continue
 		var from: Vector3 = mesh.vertices[edge.vertex_a]
 		var to: Vector3 = mesh.vertices[edge.vertex_b]
 		var stops: Array[Vector2] = []  # How far along, and the vertex.
@@ -414,17 +411,17 @@ static func _stitch(mesh: GoBuildMesh) -> void:
 			var vertex: int = _insert_vertex(
 					mesh, edge.vertex_a, last, edge.face_indices, stop.x / last_t)
 			mesh.vertices[vertex] = mesh.vertices[int(stop.y)]
+			divided.append(Vector2i(vertex, last))
 			last = vertex
 			last_t = stop.x
-	mesh.rebuild_edges()
-	MergeMeshesOperation.join_open_edges(mesh)
+		divided.append(Vector2i(edge.vertex_a, last))
+	MergeMeshesOperation.join_edges(mesh, divided)
 
 
 ## Joining vertices can leave a face with the same corner twice in a row, or with an
 ## outline that goes somewhere and straight back.
 static func _remove_slivers(mesh: GoBuildMesh) -> void:
 	var faces: Array[GoBuildFace] = []
-	var changed: bool = false
 	for face: GoBuildFace in mesh.faces:
 		var ring: Array[int] = face.vertex_indices
 		var corner: int = 0
@@ -432,16 +429,12 @@ static func _remove_slivers(mesh: GoBuildMesh) -> void:
 			if ring[corner] == ring[corner - 1] or ring[corner - 1] == ring[corner - 2] \
 					or ring[corner] == ring[corner - 2]:
 				_remove_corner(face, posmod(corner - 1, ring.size()))
-				changed = true
 				corner = 0
 			else:
 				corner += 1
 		if ring.size() > 2:
 			faces.append(face)
-	if changed:
-		mesh.faces = faces
-		mesh.compact_vertices()
-		mesh.rebuild_edges()
+	mesh.faces = faces
 
 
 ## Fill what is still open.  Details smaller than the distance at which vertices are

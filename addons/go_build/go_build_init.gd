@@ -28,6 +28,7 @@ const _TRIANGULATE    := preload("res://addons/go_build/mesh/triangulate.gd")
 
 const _MESH           := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _MESH_IMPORT    := preload("res://addons/go_build/mesh/mesh_import.gd")
+const _FACE_TREE      := preload("res://addons/go_build/mesh/face_tree.gd")
 
 # Generators (depend on GoBuildMesh, GoBuildFace)
 const _GEN_UTILS      := preload("res://addons/go_build/mesh/generators/mesh_generator_utils.gd")

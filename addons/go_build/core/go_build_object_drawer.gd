@@ -203,14 +203,16 @@ func _on_swap_pressed() -> void:
 func _on_apply_pressed() -> void:
 	if _plugin == null or not _preview.is_active() or _preview.is_empty:
 		return
+	_preview.update()
 	var first: GoBuildMeshInstance = _preview.first
 	var second: GoBuildMeshInstance = _preview.second
 	var mode: BooleanOperation.Mode = _preview.mode
+	var result: GoBuildMesh = _preview.result
 	_on_cancel_pressed()
-	var result: GoBuildMeshInstance = GoBuildObjectTools.combine(
-			first, second, mode, _plugin.get_undo_redo())
-	if result != null:
-		_select([result])
+	var node: GoBuildMeshInstance = GoBuildObjectTools.combine(
+			first, second, mode, _plugin.get_undo_redo(), result)
+	if node != null:
+		_select([node])
 
 
 func _on_cancel_pressed() -> void:

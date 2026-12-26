@@ -19,6 +19,9 @@ var first: GoBuildMeshInstance = null
 var second: GoBuildMeshInstance = null
 var mode := BooleanOperation.Mode.UNION
 
+## What is shown, in the mesh space of the node that would stay.
+var result: GoBuildMesh = null
+
 ## [code]true[/code] when nothing would be left, so there is nothing to apply.
 var is_empty: bool = false
 
@@ -50,6 +53,7 @@ func stop() -> void:
 		node.bake_silently()
 	first = null
 	second = null
+	result = null
 	is_empty = false
 	_is_outdated = false
 
@@ -83,7 +87,7 @@ func _show() -> void:
 	_is_outdated = false
 	_placement = GoBuildObjectTools.placement(second, first)
 	var kept: GoBuildMeshInstance = GoBuildObjectTools.node_to_keep([first, second])
-	var result: GoBuildMesh = GoBuildObjectTools.combined_mesh(first, second, mode)
+	result = GoBuildObjectTools.combined_mesh(first, second, mode)
 	is_empty = result.faces.is_empty()
 	if kept.auto_uv_mode != GoBuildFace.UvMode.NONE:
 		kept.apply_auto_uv_to(result)
