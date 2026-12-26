@@ -38,6 +38,7 @@ static func state_label(
 			return "Create %s — Click vertices, close loop or Enter to finish" % shape_name
 		DrawState.PLAN:
 			return ("Create %s — Click points | Drag: Move Point, Bend Wall | Enter: Build | Space: New Line"
+					+ " | Shift+Wheel: Raise"
 					+ " | Backspace: Undo Point | Esc: Cancel") % shape_name
 	return ""
 
@@ -52,7 +53,12 @@ static func dims_label(
 	if state == DrawState.IDLE or state == DrawState.POSITION:
 		return ""
 	if state == DrawState.PLAN:
-		return "Length: %sm" % _fmt(drawn_width) if drawn_width > 0.0 else ""
+		var labels: Array[String] = []
+		if drawn_width > 0.0:
+			labels.append("Length: %sm" % _fmt(drawn_width))
+		if drawn_height != 0.0:   # Above the floor.
+			labels.append("Ground Offset: %sm" % _fmt(drawn_height))
+		return "  ".join(labels)
 	if state == DrawState.POLYGON:
 		if drawn_height < 0.001:
 			return ""

@@ -15,13 +15,16 @@
 ##
 ## For walls it is IDLE → POSITION → PLAN → commit.  Clicks add points to a
 ## [GoBuildWallPlan], with the finished walls shown all the while; Enter commits.  Dragging
-## moves a point, or bends a wall by its middle.
+## moves a point, or bends a wall by its middle.  Points can be above or below the first one.
 ##
 ## Owned by [GoBuildPlugin]; activated when the user clicks a shape button or
 ## uses the "Add Shape" context menu.
 @tool
 class_name GoBuildShapeDrawController
 extends RefCounted
+
+## A parameter was changed in the viewport, and not in the panel.
+signal number_changed(key: String, value: float)
 
 enum DrawState { IDLE, POSITION, BASE, HEIGHT, POLYGON, PLAN }
 
@@ -105,6 +108,8 @@ var _drag_dir_z: float = 1.0
 var _polygon_points: Array[Vector3] = []
 var _polygon_close_threshold: float = 0.3
 var _plan := GoBuildWallPlan.new()
+# The height of the floor that the plan was begun on.
+var _floor_y: float = 0.0
 # The point of the plan that the mouse is held down on.
 var _held_places: Array[Vector2i] = []
 # The wall of the plan whose middle the mouse is held down on.
@@ -277,8 +282,12 @@ func handle_input(camera: Camera3D, event: InputEvent) -> int:
 		return 0
 	if event is InputEventKey:
 		return 1 if handle_key(event as InputEventKey) else 0
-	if _MAPPING_SCRIPT.needs_plan_step(_shape_name) and _moves_camera(event):
-		return 0
+	if _MAPPING_SCRIPT.needs_plan_step(_shape_name):
+		if _raises_points(event):
+			_raise_points(event as InputEventMouseButton)
+			return 1
+		if _moves_camera(event):
+			return 0
 	_last_camera = camera
 	if event is InputEventMouseMotion:
 		_handle_mouse_motion(camera, event as InputEventMouseMotion)
@@ -346,6 +355,27 @@ static func _moves_camera(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		return (event as InputEventMouseButton).button_index != MOUSE_BUTTON_LEFT
 	return event is InputEventMouse and (event as InputEventMouse).button_mask & BUTTONS != 0
+
+
+## Shift with the middle button, as in s&box, moves the view in Godot.
+static func _raises_points(event: InputEvent) -> bool:
+	return event is InputEventMouseButton and event.shift_pressed \
+			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]
+
+
+## Raise or lower the points that follow by one step of the grid.
+func _raise_points(event: InputEventMouseButton) -> void:
+	if not event.pressed:
+		return
+	var step: float = grid.size()
+	var steps: int = 1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1
+	var offset: float = snappedf(_ground_offset() + steps * step, step)
+	set_extra_param("ground_offset", offset)
+	number_changed.emit("ground_offset", offset)
+
+
+func _ground_offset() -> float:
+	return float(_extra_params.get("ground_offset", 0.0))
 
 
 ## Where to show the grid, as a point and the normal of the plane, or empty.
@@ -499,7 +529,7 @@ func _bend_wall(camera: Camera3D, screen_pos: Vector2) -> void:
 	if _is_under(camera, screen_pos, middle):
 		_plan.set_bend(_held_wall, Vector3.ZERO)
 		return
-	var spot: Vector3 = _floor_point(camera, screen_pos)
+	var spot: Vector3 = _floor_point(camera, screen_pos, middle.y)
 	if spot.is_finite():
 		_plan.set_bend(_held_wall, spot - middle)
 
@@ -530,6 +560,7 @@ func _let_go() -> void:
 func _add_plan_point(camera: Camera3D, screen_pos: Vector2) -> void:
 	var point: Vector3 = _plan_point(camera, screen_pos)
 	if _state == DrawState.POSITION:
+		_floor_y = point.y - _ground_offset()
 		_update_placement(camera, screen_pos)
 		_surface_basis = Basis.IDENTITY
 		_anchor_world = point
@@ -540,38 +571,45 @@ func _add_plan_point(camera: Camera3D, screen_pos: Vector2) -> void:
 
 
 ## The point of the floor plan at [param screen_pos]: one that is there already, or a new one
-## on the grid, level with the first.  A point that is being moved does not count.
+## on the grid, above the floor by the ground offset.  A point that is being moved does not
+## count, and keeps its height.
 func _plan_point(camera: Camera3D, screen_pos: Vector2) -> Vector3:
 	for point: Vector3 in _plan.points(_held_places) if _is_dragging \
 			else _plan.points():
 		if _is_under(camera, screen_pos, point):
 			return point
 	if _state == DrawState.PLAN:
-		var spot: Vector3 = _floor_point(camera, screen_pos)
-		if spot.is_finite():
-			return spot
-		if _is_dragging and not _held_places.is_empty():
-			return _plan.lines[_held_places[0].x][_held_places[0].y]
-		return _plan.last_point()
+		var is_moving: bool = _is_dragging and not _held_places.is_empty()
+		var held: Vector3 = _plan.last_point()
+		if is_moving:
+			held = _plan.lines[_held_places[0].x][_held_places[0].y]
+		var spot: Vector3 = _floor_point(camera, screen_pos,
+				held.y if is_moving else _floor_y + _ground_offset())
+		return spot if spot.is_finite() else held
 	var placement := _SHAPE_PLACEMENT_SCRIPT.find_placement(
 			camera, screen_pos, _edited_node, _ghost)
 	if placement == null:
 		return Vector3.ZERO
 	_cursor_normal = Vector3.UP
 	_cursor = _snapped_to_plane(placement.world_pos, _cursor_normal)
-	return _cursor
+	if _ground_offset() == 0.0:
+		return _cursor
+	var raised: Vector3 = _cursor + Vector3.UP * _ground_offset()
+	var level_spot: Vector3 = _floor_point(camera, screen_pos, raised.y)
+	return level_spot if level_spot.is_finite() else raised
 
 
-## The point on the grid at [param screen_pos], level with the first point of the plan, or
+## The point on the grid at [param screen_pos] and the height [param level], or
 ## [constant Vector3.INF] above the horizon, where there is no floor.
-func _floor_point(camera: Camera3D, screen_pos: Vector2) -> Vector3:
+func _floor_point(camera: Camera3D, screen_pos: Vector2, level: float) -> Vector3:
 	var origin: Vector3 = camera.project_ray_origin(screen_pos)
-	var hit: Variant = Plane(Vector3.UP, _anchor_world.y).intersects_ray(
+	var hit: Variant = Plane(Vector3.UP, level).intersects_ray(
 			origin, camera.project_ray_normal(screen_pos))
 	if hit == null or origin.distance_to(hit) > _RAY_LENGTH:
 		return Vector3.INF
 	_cursor_normal = Vector3.UP
 	_cursor = _snapped_to_plane(hit, _cursor_normal)
+	_cursor.y = level   # Exactly, so that level walls are.
 	return _cursor
 
 
@@ -1317,6 +1355,7 @@ func _refresh_plan_ghost() -> void:
 		cursor = _plan_point(_last_camera, _last_screen_pos)
 	var goes_on: bool = _plan.is_drawing() and not _is_dragging
 	_drawn_width = _plan.last_point().distance_to(cursor) if goes_on else 0.0
+	_drawn_height = _ground_offset()
 	_ensure_ghost()
 	if _ghost == null or not is_instance_valid(_ghost):
 		return

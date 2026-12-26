@@ -40,6 +40,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Curved walls** — while drawing walls, drag the orange handle in the middle of one to bend
   it into a curve; drag it back to make it straight. Curve Segments in the drawer sets how
   fine it is. Curves are shaded smooth, and textures run on along them
+- **Walls on slopes** — Ground Offset, in the drawer or with `Shift`+wheel while drawing walls,
+  raises or lowers the points that follow. A wall between points of different heights is a
+  ramp; the same place clicked at two heights makes a step
 - **Resize handles** — in Object mode the selected mesh has a handle on each side of its
   bounding box. Drag one to resize the mesh; the opposite side and the node stay put.
   Sides snap to the world grid; hold `Ctrl` to turn that off

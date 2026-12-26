@@ -25,7 +25,8 @@ const _SMOOTH_ANGLE: float = 40.0
 
 
 ## [param lines] are [PackedVector3Array]s.  A line is closed if it ends where it began.  The
-## walls stand on Y = 0, whatever the height of the points.
+## walls stand on the lines: between points of different heights they are ramps, as high
+## everywhere.
 ##
 ## The mesh has no faces if there is no line with two different points.
 ## ponytail: walls shorter than their corners can cross themselves; merge them if it comes up.
@@ -37,8 +38,7 @@ static func generate(
 	for line: PackedVector3Array in lines:
 		var right: float = _right_of(line, thickness, alignment)
 		for i: int in range(1, line.size()):
-			graph.add_wall(Vector2(line[i - 1].x, line[i - 1].z),
-					Vector2(line[i].x, line[i].z), right)
+			graph.add_wall(line[i - 1], line[i], right)
 
 	var mesh := GoBuildMesh.new()
 	# The bottom vertices at the two ends of each wall, on its left and right when seen from
@@ -124,6 +124,7 @@ static func _add_corners(
 		lefts: Dictionary, rights: Dictionary) -> Array[int]:
 	var ends: Array[int] = _ends_at(graph, node)
 	var middle: Vector2 = graph.nodes[node]
+	var floor_y: float = graph.heights[node]
 	var corners: Array[int] = []
 	for k: int in ends.size():
 		var end: int = ends[k]
@@ -135,8 +136,8 @@ static func _add_corners(
 		var on_right: Vector2 = -next_way.normalized().orthogonal() \
 				* _right_at(graph, next, thickness)
 		if ends.size() == 1:
-			corners.append(_add_corner(mesh, middle + on_left, height))
-			corners.append(_add_corner(mesh, middle + on_right, height))
+			corners.append(_add_corner(mesh, middle + on_left, floor_y, height))
+			corners.append(_add_corner(mesh, middle + on_right, floor_y, height))
 			lefts[end] = corners[0]
 			rights[end] = corners[1]
 			break
@@ -145,7 +146,7 @@ static func _add_corners(
 			offset = Geometry2D.line_intersects_line(on_left, way, on_right, next_way)
 			offset = offset.limit_length(minf(
 					thickness * _MITRE_LIMIT, minf(way.length(), next_way.length())))
-		corners.append(_add_corner(mesh, middle + offset, height))
+		corners.append(_add_corner(mesh, middle + offset, floor_y, height))
 		lefts[end] = corners[-1]
 		rights[next] = corners[-1]
 	return corners
@@ -158,9 +159,10 @@ static func _right_at(graph: WallGraph, end: int, thickness: float) -> float:
 
 
 ## Add a vertex on the floor and one above it.  Returns the first.
-static func _add_corner(mesh: GoBuildMesh, point: Vector2, height: float) -> int:
-	mesh.vertices.append(Vector3(point.x, 0.0, point.y))
-	mesh.vertices.append(Vector3(point.x, height, point.y))
+static func _add_corner(
+		mesh: GoBuildMesh, point: Vector2, floor_y: float, height: float) -> int:
+	mesh.vertices.append(Vector3(point.x, floor_y, point.y))
+	mesh.vertices.append(Vector3(point.x, floor_y + height, point.y))
 	return mesh.vertices.size() - 2
 
 

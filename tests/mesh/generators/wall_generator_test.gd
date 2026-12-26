@@ -97,8 +97,8 @@ func test_junctions() -> void:
 
 func test_a_wall_that_almost_reaches_another_is_joined() -> void:
 	var graph := WallGraph.new(0.1)
-	graph.add_wall(Vector2(-2, 0), Vector2(2, 0), 0.1)
-	graph.add_wall(Vector2(0, 0.05), Vector2(0, 2), 0.1)
+	graph.add_wall(Vector3(-2, 0, 0), Vector3(2, 0, 0), 0.1)
+	graph.add_wall(Vector3(0, 0, 0.05), Vector3(0, 0, 2), 0.1)
 	assert_int(graph.nodes.size()).is_equal(4)
 	assert_int(graph.walls.size()).is_equal(3)
 
@@ -147,3 +147,34 @@ func test_a_curve_is_smooth_with_an_unbroken_texture_and_a_corner_is_not() -> vo
 					b.uvs[b.vertex_indices.find(vi)], Vector2.ONE * 1e-3)
 	# Seven bends in the curve, on both sides.
 	assert_int(smooth).is_equal(14)
+
+
+func test_a_wall_between_heights_is_a_ramp_that_joins_its_neighbours() -> void:
+	var line := PackedVector3Array([
+		Vector3(0, 0, 0), Vector3(4, 0, 0), Vector3(8, 2, 0), Vector3(12, 2, 0)])
+	_check(_build([line]), 12.0 * _THICKNESS)
+	line[3] = Vector3(8, 2, 4)
+	var mesh := _build([line])
+	assert_bool(mesh.is_closed()).is_true()
+	assert_int(mesh.faces.size()).is_equal(14)
+	assert_float(mesh.compute_aabb().end.y).is_equal_approx(_HEIGHT + 2.0, 1e-4)
+
+
+func test_walls_only_join_where_they_are_as_high() -> void:
+	var graph := WallGraph.new(0.1)
+	graph.add_wall(Vector3(-2, 0, 0), Vector3(2, 0, 0), 0.1)
+	graph.add_wall(Vector3(0, 1, -2), Vector3(0, 1, 2), 0.1)
+	assert_int(graph.walls.size()).is_equal(2)
+	# This ramp is at 1 where it crosses the second wall, and passes over the first.
+	graph.add_wall(Vector3(-1, 0, 1), Vector3(1, 2, 1), 0.1)
+	assert_int(graph.walls.size()).is_equal(5)
+	assert_int(graph.nodes.size()).is_equal(7)
+
+
+func test_a_step_has_no_wall_of_its_own() -> void:
+	var mesh := _build([PackedVector3Array([
+		Vector3(0, 0, 0), Vector3(2, 0, 0), Vector3(2, 1, 0), Vector3(4, 1, 0)])])
+	_check(mesh, 4.0 * _THICKNESS)
+	assert_int(mesh.faces.size()).is_equal(12)
+	assert_array(_build([PackedVector3Array(
+			[Vector3.ZERO, Vector3.UP])]).faces).is_empty()

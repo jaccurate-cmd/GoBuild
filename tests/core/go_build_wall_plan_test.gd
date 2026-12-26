@@ -126,3 +126,10 @@ func test_bends_go_with_their_walls_and_can_be_undone() -> void:
 	for i: int in 5:
 		_plan.remove_point()
 	assert_array(_plan.bends).is_empty()
+
+
+func test_a_step_straight_up_is_not_a_wall_to_build() -> void:
+	_add([_A, _A + Vector3.UP])
+	assert_bool(_plan.has_walls()).is_false()
+	_add([_B])
+	assert_bool(_plan.has_walls()).is_true()

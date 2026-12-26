@@ -181,6 +181,8 @@ func with_curves(plain: Array[PackedVector3Array], segments: int) -> Array[Packe
 	return result
 
 
-## Whether there is anything to build.
+## Whether there is anything to build.  A step straight up is not a wall.
 func has_walls() -> bool:
-	return lines.any(func(line: PackedVector3Array) -> bool: return line.size() > 1)
+	return walls().any(func(wall: Vector2i) -> bool:
+			var way: Vector3 = lines[wall.x][wall.y + 1] - lines[wall.x][wall.y]
+			return way.x != 0.0 or way.z != 0.0)

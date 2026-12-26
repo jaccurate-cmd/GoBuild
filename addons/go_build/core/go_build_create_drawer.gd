@@ -142,6 +142,8 @@ func _on_parent_mode_selected(_index: int) -> void:
 
 func _show_param_strip(shape_name: String, draw_ctrl: GoBuildShapeDrawController) -> void:
 	_clear_param_strip()
+	if not draw_ctrl.number_changed.is_connected(_show_number):
+		draw_ctrl.number_changed.connect(_show_number)
 	var specs: Array[Dictionary] = ShapeCreationCatalog.non_drawable_param_specs(shape_name)
 	if specs.is_empty():
 		_param_strip.visible = false
@@ -197,6 +199,12 @@ func _show_param_strip(shape_name: String, draw_ctrl: GoBuildShapeDrawController
 	if bool_row.get_child_count() > 0:
 		_param_strip.add_child(bool_row)
 	_param_strip.visible = true
+
+
+## Show a parameter that was changed in the viewport.
+func _show_number(key: String, value: float) -> void:
+	if _param_controls.has(key):
+		(_param_controls[key] as SpinBox).set_value_no_signal(value)
 
 
 func _clear_param_strip() -> void:
