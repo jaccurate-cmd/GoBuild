@@ -62,7 +62,7 @@ static func apply(
 
 	var depths: Array = _depths(mesh, faces, route[0], transform)
 	for i: int in range(1, route.size()):
-		ExtrudeOperation.apply(mesh, faces, 0.0)
+		ExtrudeOperation.extrude(mesh, faces, 0.0)
 		var plane := Plane(along[i - 1], route[i])
 		if i < last:
 			plane = _corner_plane(route[i], along[i - 1], along[i])
@@ -80,6 +80,7 @@ static func apply(
 	if closed:
 		_join_ends(mesh, faces, backs)
 	else:
+		mesh.compact_vertices()
 		mesh.rebuild_edges()
 
 

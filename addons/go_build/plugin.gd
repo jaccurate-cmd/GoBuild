@@ -698,7 +698,7 @@ func _is_event_in_viewport(event: InputEvent, vp: SubViewport) -> bool:
 ## Returns [code]true[/code] if the event was consumed.
 func _handle_global_key(key: InputEventKey) -> bool:
 	if _handle_delete_in_global(key) or _handle_grid_in_global(key) \
-			or _handle_boolean_in_global(key) or _handle_face_in_global(key):
+			or _handle_preview_in_global(key) or _handle_face_in_global(key):
 		return true
 	return _handle_mode_switch_in_global(key)
 
@@ -734,11 +734,11 @@ func _handle_grid_in_global(key: InputEventKey) -> bool:
 	return true
 
 
-## Handle the keys of the boolean preview.  Global because no single node is edited
+## Handle the keys of the boolean and path previews.  Global because no single node is edited
 ## meanwhile, and because a click on one of its buttons leaves the focus in the panel,
 ## where Enter would press that button again.
-func _handle_boolean_in_global(key: InputEventKey) -> bool:
-	return _panel_takes_keys() and _panel.handle_boolean_key(key)
+func _handle_preview_in_global(key: InputEventKey) -> bool:
+	return _panel_takes_keys() and _panel.handle_preview_key(key)
 
 
 ## Handle the shortcuts that only exist in Face mode.  Global because H would otherwise

@@ -56,7 +56,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
     of the way while editing. Hidden faces are not saved as hidden, and always exported
 - **Extrude Along Path** (`Alt+X`, in Face mode) extrudes the selected faces along a
   `Path3D` of the scene, with mitred corners. **New Path from Here** adds one that starts
-  at the faces. Loose faces are turned to face along the path and become solid; on a
+  at the faces. The result is shown while you shape the path, until you apply (`Enter`)
+  or cancel (`Esc`). Loose faces are turned to face along the path and become solid; on a
   closed path they make a frame
 - **Pick & Replace Material** — a drawer that holds one material, to use again:
   - **Pick** it off any face with `Shift`+right-click or the right-click menu, and

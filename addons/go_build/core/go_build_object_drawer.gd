@@ -15,6 +15,7 @@ const _HELPERS_SCRIPT_O   := preload(
 const _BOOLEAN_SCRIPT_O   := preload(
 		"res://addons/go_build/mesh/operations/boolean_operation.gd")
 const _TOOLS_SCRIPT_O     := preload("res://addons/go_build/core/go_build_object_tools.gd")
+const _BAR_SCRIPT_O       := preload("res://addons/go_build/core/go_build_preview_bar.gd")
 const _PREVIEW_SCRIPT_O   := preload(
 		"res://addons/go_build/core/go_build_boolean_preview.gd")
 
@@ -26,11 +27,7 @@ var _origin_btn: Button = null
 var _bake_scale_btn: Button = null
 ## The buttons that preview a boolean, by [enum BooleanOperation.Mode].
 var _boolean_btns: Array[Button] = []
-var _preview_box: VBoxContainer = null
-var _preview_label: Label = null
-var _swap_btn: Button = null
-var _apply_btn: Button = null
-var _cancel_btn: Button = null
+var _preview_bar: GoBuildPreviewBar = null
 
 var _preview := GoBuildBooleanPreview.new()
 
@@ -87,18 +84,12 @@ func refresh_buttons() -> void:
 ## Apply, cancel or swap the boolean preview.  Returns whether [param key], a key press,
 ## was one of its shortcuts.
 func handle_preview_key(key: InputEventKey) -> bool:
-	if not _preview.is_active() or key.get_modifiers_mask() != 0:
+	if not _preview.is_active():
 		return false
-	match key.keycode:
-		KEY_ENTER, KEY_KP_ENTER:
-			_on_apply_pressed()
-		KEY_ESCAPE:
-			_on_cancel_pressed()
-		KEY_X:
-			_on_swap_pressed()
-		_:
-			return false
-	return true
+	if key.get_keycode_with_modifiers() == KEY_X:
+		_on_swap_pressed()
+		return true
+	return _preview_bar.handle_key(key)
 
 
 func _add_boolean_controls(grid: GridContainer) -> void:
@@ -114,42 +105,32 @@ func _add_boolean_controls(grid: GridContainer) -> void:
 		button.toggle_mode = true
 		_boolean_btns.append(button)
 
-	_preview_box = VBoxContainer.new()
-	_content.add_child(_preview_box)
-	_preview_label = Label.new()
-	_preview_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_preview_label.add_theme_font_size_override("font_size", 11)
-	_preview_box.add_child(_preview_label)
-	var row := HBoxContainer.new()
-	_preview_box.add_child(row)
-	_swap_btn = _op_button("Swap", "Swap the two meshes (X).  The first one stays.")
-	_apply_btn = _op_button("Apply", "Replace the two meshes with the result (Enter).")
-	_cancel_btn = _op_button("Cancel", "Leave the two meshes as they were (Esc).")
-	_swap_btn.pressed.connect(_on_swap_pressed)
-	_apply_btn.pressed.connect(_on_apply_pressed)
-	_cancel_btn.pressed.connect(_on_cancel_pressed)
-	for button: Button in [_swap_btn, _apply_btn, _cancel_btn]:
-		button.disabled = false
-		row.add_child(button)
+	_preview_bar = GoBuildPreviewBar.new(
+			"Replace the two meshes with the result", "Leave the two meshes as they were")
+	_preview_bar.add_button(
+			"Swap", "Swap the two meshes (X).  The first one stays.", _on_swap_pressed)
+	_preview_bar.applied.connect(_on_apply_pressed)
+	_preview_bar.cancelled.connect(_on_cancel_pressed)
+	_content.add_child(_preview_bar)
 	_sync_preview_controls()
 
 
 ## Make the boolean controls show the state of the preview.
 func _sync_preview_controls() -> void:
-	if _preview_box == null:
+	if _preview_bar == null:
 		return
 	var active: bool = _preview.is_active()
 	for mode: int in _boolean_btns.size():
 		_boolean_btns[mode].set_pressed_no_signal(active and mode == _preview.mode)
-	_preview_box.visible = active
+	_preview_bar.visible = active
 	set_process(active)
 	if not active:
 		return
-	_apply_btn.disabled = _preview.is_empty
-	_preview_label.text = "%s %s %s" % [
+	var text: String = "%s %s %s" % [
 			_preview.first.name, ["+", "−", "∩"][_preview.mode], _preview.second.name]
 	if _preview.is_empty:
-		_preview_label.text += "\nNothing would be left."
+		text += "\nNothing would be left."
+	_preview_bar.show_state(text, not _preview.is_empty)
 
 
 func _add_button(

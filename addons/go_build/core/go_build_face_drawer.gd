@@ -38,6 +38,9 @@ const _THICKEN_SCRIPT_F := \
 
 const _PATH_EXTRUDE_SCRIPT_F := \
 		preload("res://addons/go_build/mesh/operations/path_extrude_operation.gd")
+const _PATH_PREVIEW_SCRIPT_F := \
+		preload("res://addons/go_build/core/go_build_path_preview.gd")
+const _BAR_SCRIPT_F := preload("res://addons/go_build/core/go_build_preview_bar.gd")
 const _TOOLS_SCRIPT_F := preload("res://addons/go_build/core/go_build_object_tools.gd")
 
 const _EXTRUDE_DEFAULT_DISTANCE: float = 0.5
@@ -58,6 +61,9 @@ var _thicken_btn:     Button = null
 var _hide_btn:        Button = null
 var _hide_others_btn: Button = null
 var _unhide_btn:      Button = null
+var _path_bar:        GoBuildPreviewBar = null
+
+var _path_preview := GoBuildPathPreview.new()
 
 
 func _ready() -> void:
@@ -76,6 +82,7 @@ func _ready() -> void:
 
 	_along_path_btn = _op_button("Along Path\u2026",
 		"Extrude selected face(s) along a Path3D node of the scene (Alt+X).\n"
+		+ "Shows the result while you shape the path, until you apply it.\n"
 		+ "The path begins at the faces, wherever it is.  Loose faces are turned to face\n"
 		+ "along it, and can also follow a closed path.")
 	_along_path_btn.pressed.connect(_on_along_path_pressed)
@@ -156,6 +163,19 @@ func _ready() -> void:
 	_unhide_btn.pressed.connect(_on_unhide_pressed)
 	grid.add_child(_unhide_btn)
 	_register_op(_unhide_btn, _cond_hidden)
+
+	_path_bar = GoBuildPreviewBar.new("Extrude the faces", "Leave the mesh as it was")
+	_path_bar.applied.connect(_on_path_applied)
+	_path_bar.cancelled.connect(_on_path_cancelled)
+	_content.add_child(_path_bar)
+	set_process(false)
+	if Engine.is_editor_hint():
+		EditorInterface.get_selection().selection_changed.connect(
+				_on_editor_selection_changed)
+
+
+func _exit_tree() -> void:
+	_path_preview.stop()
 
 
 # ---------------------------------------------------------------------------
@@ -292,31 +312,91 @@ func _on_along_path_pressed() -> void:
 	popup.popup(Rect2i(DisplayServer.mouse_get_position(), Vector2i.ZERO))
 
 
+## Start showing what extruding along [param path] does, and select it to be shaped.
 func _extrude_along(path: Path3D) -> void:
-	var points := PackedVector3Array()
-	if path.curve != null:
-		points = path.global_transform * path.curve.tessellate()
-	var faces: Array[int] = _target.selection.get_selected_faces()
-	var transform: Transform3D = _target.global_transform
-	var problem: String = PathExtrudeOperation.find_problem(
-			_target.go_build_mesh, faces, points, transform)
-	if problem != "":
-		push_warning("GoBuild: " + problem)
-		return
-	_run_op("Extrude Along Path",
-			func(mesh: GoBuildMesh): PathExtrudeOperation.apply(mesh, faces, points, transform),
-			PathExtrudeOperation.is_closed(points))
+	var node: GoBuildMeshInstance = _target
+	var faces: Array[int] = node.selection.get_selected_faces()
+	EditorInterface.edit_node(path)
+	_path_preview.start(node, faces, path)
+	set_open(true)
+	_sync_path_controls()
 
 
-## Add a path that leads straight out of the selected faces, and select it for editing.
+## Add a path that leads straight out of the selected faces.
 func _add_path() -> void:
 	var mesh: GoBuildMesh = _target.go_build_mesh
 	var faces: Array[int] = _target.selection.get_selected_faces()
 	var from: Vector3 = PathExtrudeOperation.start_point(mesh, faces, _target.global_transform)
-	var path: Path3D = GoBuildObjectTools.add_path(_target, from,
+	_extrude_along(GoBuildObjectTools.add_path(_target, from,
 			from + PathExtrudeOperation.facing(mesh, faces, _target.global_transform),
-			_plugin.get_undo_redo())
-	EditorInterface.edit_node(path)
+			_plugin.get_undo_redo()))
+
+
+func _process(_delta: float) -> void:
+	# It ends by itself if the path is removed, such as by an undo.
+	if _path_preview.update() or not _path_preview.is_active():
+		_sync_path_controls()
+
+
+## Ends the preview once something else than its path is selected.
+func _on_editor_selection_changed() -> void:
+	if not _path_preview.is_active():
+		return
+	for node: Node in EditorInterface.get_selection().get_selected_nodes():
+		if node != _path_preview.path:
+			_path_preview.stop()
+			break
+	_sync_path_controls()
+
+
+## Apply or cancel the path preview.  Returns whether [param key], a key press, was one of
+## its shortcuts.
+func handle_preview_key(key: InputEventKey) -> bool:
+	return _path_preview.is_active() and _path_bar.handle_key(key)
+
+
+## Make the controls show the state of the preview.
+func _sync_path_controls() -> void:
+	var active: bool = _path_preview.is_active()
+	set_process(active)
+	_path_bar.visible = active
+	if active:
+		_path_bar.show_state(
+				_path_preview.problem if _path_preview.problem != "" else
+				"Extruding %s along %s. Shape the path, then apply." % [
+						_path_preview.node.name, _path_preview.path.name],
+				_path_preview.problem == "")
+
+
+func _on_path_applied() -> void:
+	_path_preview.update()
+	if _plugin == null or not _path_preview.is_active() or _path_preview.problem != "":
+		return
+	var node: GoBuildMeshInstance = _path_preview.node
+	var faces: Array[int] = _path_preview.faces
+	var points: PackedVector3Array = _path_preview.points
+	var transform: Transform3D = _path_preview.transform
+	_path_preview.stop()
+	node.apply_operation("Extrude Along Path", func() -> void: PathExtrudeOperation.apply(
+			node.go_build_mesh, faces, points, transform), _plugin.get_undo_redo())
+	# Nothing is left of the faces on a closed path.
+	var remaining: Array[int] = []
+	_go_back(node, remaining if PathExtrudeOperation.is_closed(points) else faces)
+
+
+func _on_path_cancelled() -> void:
+	var node: GoBuildMeshInstance = _path_preview.node
+	var faces: Array[int] = _path_preview.faces
+	_path_preview.stop()
+	_go_back(node, faces)
+
+
+## Select [param node] and its [param faces] again, after the path was selected.
+func _go_back(node: GoBuildMeshInstance, faces: Array[int]) -> void:
+	_sync_path_controls()
+	_select([node])
+	# Once the plugin has taken up the node, because it carries the mode over.
+	_make_select_faces_fn(node, faces).call_deferred()
 
 
 ## The direction on screen that leads away from the front of [param face_indices], or

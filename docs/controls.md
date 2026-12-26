@@ -114,6 +114,7 @@ needing to click a panel button.
 | `[` / `]` | Any | Finer / coarser grid | ✅ |
 | `D` / `Shift+D` | Face mode | Detach selected faces from the mesh / duplicate them in place | ✅ |
 | `Alt+X` | Face mode | Extrude the selected faces along a `Path3D` | ✅ |
+| `Enter` / `Esc` | During a path extrude preview | Apply / cancel | ✅ |
 | `G` | Face mode | Thicken a sheet of faces; drag sets the thickness | ✅ |
 | `H` / `Shift+H` | Face mode | Hide the selected faces / all others | ✅ |
 | `Alt+H` | Face mode | Unhide all | ✅ |

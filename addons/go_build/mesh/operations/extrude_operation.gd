@@ -32,7 +32,15 @@ const _HE_GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge
 static func apply(mesh: GoBuildMesh, face_indices: Array[int], distance: float) -> void:
 	if mesh == null:
 		return
+	extrude(mesh, face_indices, distance)
+	# Vertices in the middle of a region are no longer used by anything.
+	mesh.compact_vertices()
+	mesh.rebuild_edges()
 
+
+## Like [method apply], but keeps the vertices that are no longer used and leaves the
+## mesh's edges out of date, to extrude several times in a row.
+static func extrude(mesh: GoBuildMesh, face_indices: Array[int], distance: float) -> void:
 	var selected: Dictionary = {}   # face index → id of its first corner
 	var corner_count: int = 0
 	for fi: int in face_indices:
@@ -66,10 +74,6 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int], distance: float) 
 		var face: GoBuildFace = mesh.faces[fi]
 		for k: int in face.vertex_indices.size():
 			face.vertex_indices[k] = top_of[parent[selected[fi] + k]]
-
-	# Vertices in the middle of a region are no longer used by anything.
-	mesh.compact_vertices()
-	mesh.rebuild_edges()
 
 
 ## Group the corners of the selected faces that must share one top vertex: those
