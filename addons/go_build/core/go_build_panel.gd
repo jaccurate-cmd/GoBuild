@@ -37,6 +37,8 @@ const _GENERAL_DRAWER_SCRIPT   := \
 		preload("res://addons/go_build/core/go_build_general_drawer.gd")
 const _OBJECT_DRAWER_SCRIPT    := \
 		preload("res://addons/go_build/core/go_build_object_drawer.gd")
+const _MATERIAL_TOOLS_SCRIPT   := \
+		preload("res://addons/go_build/core/go_build_material_tools_drawer.gd")
 const _SHAPE_CATALOG_SCRIPT    := \
 	preload("res://addons/go_build/mesh/generators/shape_creation_catalog.gd")
 const _SEL_HELPERS_SCRIPT      := preload("res://addons/go_build/core/selection_helpers.gd")
@@ -64,6 +66,7 @@ var _surface_drawer:  GoBuildSurfaceDrawer  = null
 var _materials_drawer: GoBuildMaterialsDrawer = null
 var _general_drawer:  GoBuildGeneralDrawer  = null
 var _object_drawer:   GoBuildObjectDrawer   = null
+var _material_tools_drawer: GoBuildMaterialToolsDrawer = null
 var _uv_panel:        GoBuildUvPanel        = null
 
 
@@ -75,7 +78,7 @@ func set_plugin(plugin: EditorPlugin) -> void:
 	_plugin = plugin
 	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
 			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
-			_object_drawer]:
+			_object_drawer, _material_tools_drawer]:
 		if drawer != null:
 			drawer.set_plugin(plugin)
 
@@ -187,6 +190,9 @@ func _ready() -> void:
 	_materials_drawer = GoBuildMaterialsDrawer.new()
 	add_child(_materials_drawer)
 
+	_material_tools_drawer = GoBuildMaterialToolsDrawer.new()
+	add_child(_material_tools_drawer)
+
 	_general_drawer = GoBuildGeneralDrawer.new()
 	add_child(_general_drawer)
 
@@ -241,7 +247,7 @@ func set_target(target: GoBuildMeshInstance) -> void:
 	_sync_legacy_handles()
 	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
 			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
-			_object_drawer]:
+			_object_drawer, _material_tools_drawer]:
 		if drawer != null:
 			drawer.set_target(target)
 
@@ -370,6 +376,14 @@ func trigger_dissolve() -> void:
 
 func trigger_triangulate() -> void:
 	if _face_drawer != null: _face_drawer.trigger_triangulate()
+
+
+func pick_material(mesh: GoBuildMesh, face_index: int) -> void:
+	if _material_tools_drawer != null: _material_tools_drawer.pick(mesh, face_index)
+
+
+func get_picked_material() -> Material:
+	return _material_tools_drawer.picked if _material_tools_drawer != null else null
 
 
 func trigger_detach() -> void:
@@ -699,7 +713,7 @@ func _sync_mode_buttons(active_mode: SelectionManager.Mode) -> void:
 func _update_ops_buttons() -> void:
 	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
 			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
-			_object_drawer]:
+			_object_drawer, _material_tools_drawer]:
 		if drawer != null:
 			drawer.refresh_buttons()
 

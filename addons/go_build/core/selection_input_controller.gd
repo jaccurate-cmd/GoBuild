@@ -25,6 +25,10 @@ const _EXTRUDE_SCRIPT       := preload(
 		"res://addons/go_build/mesh/operations/extrude_operation.gd")
 const _INSET_SCRIPT         := preload(
 		"res://addons/go_build/mesh/operations/inset_operation.gd")
+const _OBJECT_TOOLS_SCRIPT  := preload(
+		"res://addons/go_build/core/go_build_object_tools.gd")
+const _PAINTER_SCRIPT       := preload(
+		"res://addons/go_build/core/go_build_material_painter.gd")
 const _THICKEN_SCRIPT       := preload(
 		"res://addons/go_build/mesh/operations/thicken_operation.gd")
 const _EDGE_EXTRUDE_SCRIPT  := preload(
@@ -112,6 +116,9 @@ var _right_click_dragged:   bool    = false
 var _context_menu_open:     bool    = false
 var _context_camera:        Camera3D = null
 
+## Ctrl+right-drag.
+var _painter := GoBuildMaterialPainter.new()
+
 # ── Loop cycling state ─────────────────────────────────────────────────
 ## When the user Alt+Clicks the same edge repeatedly, cycle through loop
 ## options (topology loop → boundary loop → ring).  Stored as the seed edge
@@ -190,6 +197,12 @@ func process_input(
 ) -> int:
 	if _param_preview != null:
 		return _handle_param_preview_input(edited_node, camera, event)
+	if _painter.is_active() and event is InputEventMouse:
+		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+			_painter.paint_at(camera, event.position)
+		else:
+			finish_painting()
+		return 1
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if _context_menu_open:
@@ -470,8 +483,14 @@ func _handle_mouse_button(
 			_right_click_press_pos = mb.position
 			_right_click_dragged   = false
 			_context_camera = camera
+			if mb.ctrl_pressed and not mb.shift_pressed:
+				return _begin_painting(camera, mb.position)
 		else:
-			if has_gobuild and not _right_click_dragged:
+			if _right_click_dragged:
+				return 0
+			if mb.shift_pressed:
+				_pick_material_at(camera, mb.position)
+			elif has_gobuild:
 				_show_context_menu_deferred(edited_node, mb.position)
 		return 0
 	if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -479,6 +498,34 @@ func _handle_mouse_button(
 			return _handle_mouse_press(edited_node, camera, mb)
 		return _handle_mouse_release(edited_node, camera, mb)
 	return 0
+
+
+## Start painting the picked material, if there is one.
+func _begin_painting(camera: Camera3D, at: Vector2) -> int:
+	var root: Node = EditorInterface.get_edited_scene_root()
+	var material: Material = _panel.get_picked_material() if _panel != null else null
+	if root == null or material == null:
+		return 0
+	_painter.begin(material, GoBuildObjectTools.meshes_in_scene(root))
+	_painter.paint_at(camera, at)
+	return 1
+
+
+## End the stroke of paint, if any, and make it undoable.
+func finish_painting() -> void:
+	if _painter.is_active():
+		_painter.finish(_editor_plugin.get_undo_redo())
+
+
+## Pick the material of the face seen at [param at], on any mesh of the scene.
+func _pick_material_at(camera: Camera3D, at: Vector2) -> void:
+	var root: Node = EditorInterface.get_edited_scene_root()
+	if root == null or camera == null or _panel == null:
+		return
+	var hit: Dictionary = PickingHelper.find_visible_face(
+			camera, at, GoBuildObjectTools.meshes_in_scene(root))
+	if not hit.is_empty():
+		_panel.pick_material(hit["node"].go_build_mesh, hit["face"])
 
 
 func _handle_mouse_press(
@@ -1737,6 +1784,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 	)
 	popup.add_child(shape_submenu)
 	popup.add_submenu_item("Add Shape", shape_submenu.get_name())
+	popup.add_item("Pick Material  (Shift+Right-Click)", 66)
 
 	if mode != SelectionManager.Mode.OBJECT:
 		popup.add_item("Select All", 1)
@@ -1936,6 +1984,8 @@ func _on_context_menu_pressed(
 		64:  # Hide others
 			if _panel != null:
 				_panel.trigger_hide_others()
+		66:  # Pick material
+			_pick_material_at(_context_camera, _right_click_press_pos)
 		65:  # Unhide all
 			if _panel != null:
 				_panel.trigger_unhide()

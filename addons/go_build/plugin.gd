@@ -965,6 +965,8 @@ func _make_visible(visible: bool) -> void:
 	if not visible:
 		cancel_cut_tool()
 		cancel_line_tool()
+		if _input_controller != null:
+			_input_controller.finish_painting()
 		if _input_controller != null and _edited_node != null:
 			_input_controller.clear_hover(_edited_node)
 		if _edited_node != null:

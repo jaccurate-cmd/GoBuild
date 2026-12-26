@@ -100,3 +100,53 @@ static func apply_to_selected_faces(
 		if fi < 0 or fi >= mesh.faces.size():
 			continue
 		mesh.faces[fi].material_index = target_slot
+
+
+## Assign [param material] to the faces at [param face_indices], whichever slot that
+## takes: the one that has it already, or else one that is free.
+static func apply_material(
+		mesh: GoBuildMesh, face_indices: Array[int], material: Material) -> void:
+	var slot: int = mesh.material_slots.find(material)
+	if slot == -1:
+		var used: Dictionary = {}
+		for fi: int in mesh.faces.size():
+			if not fi in face_indices:
+				used[mesh.faces[fi].material_index] = true
+		slot = 0
+		while used.has(slot) or _material_in(mesh, slot) != null:
+			slot += 1
+	apply(mesh, face_indices, slot, material)
+
+
+## The material of a face, or [code]null[/code] if it has none.
+static func material_of(mesh: GoBuildMesh, face_index: int) -> Material:
+	return _material_in(mesh, mesh.faces[face_index].material_index)
+
+
+## The faces that have [param material]; with [code]null[/code], those without any.
+static func faces_with(mesh: GoBuildMesh, material: Material) -> Array[int]:
+	var result: Array[int] = []
+	for fi: int in mesh.faces.size():
+		if is_same_material(material_of(mesh, fi), material):
+			result.append(fi)
+	return result
+
+
+## Give all faces that have [param find] the material [param replacement] instead.
+## Goes by slot, so that nothing in the mesh refers to the old material any more.
+static func replace(mesh: GoBuildMesh, find: Material, replacement: Material) -> void:
+	for fi: int in faces_with(mesh, find):
+		apply(mesh, [fi], mesh.faces[fi].material_index, replacement)
+	for slot: int in mesh.material_slots.size():
+		if find != null and is_same_material(mesh.material_slots[slot], find):
+			mesh.material_slots[slot] = replacement
+
+
+## Whether two materials are the same one, also if its file was loaded twice.
+static func is_same_material(a: Material, b: Material) -> bool:
+	return a == b or (a != null and b != null
+			and a.resource_path != "" and a.resource_path == b.resource_path)
+
+
+static func _material_in(mesh: GoBuildMesh, slot: int) -> Material:
+	return mesh.material_slots[slot] if slot < mesh.material_slots.size() else null

@@ -206,6 +206,14 @@ func _run_op(
 	_target.update_gizmos()
 
 
+## Make [param nodes] what is selected in the editor.
+static func _select(nodes: Array[GoBuildMeshInstance]) -> void:
+	var selection: EditorSelection = EditorInterface.get_selection()
+	selection.clear()
+	for node: GoBuildMeshInstance in nodes:
+		selection.add_node(node)
+
+
 # ---------------------------------------------------------------------------
 # Post-commit selection helpers
 # ---------------------------------------------------------------------------

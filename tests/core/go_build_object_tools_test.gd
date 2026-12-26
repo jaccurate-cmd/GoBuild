@@ -458,3 +458,34 @@ func _check_box(node: GoBuildMeshInstance, position: Vector3, size: Vector3) -> 
 	var box: AABB = node.go_build_mesh.compute_aabb()
 	assert_vector(box.position).is_equal_approx(position, Vector3.ONE * 1e-3)
 	assert_vector(box.size).is_equal_approx(size, Vector3.ONE * 1e-3)
+
+
+func test_replace_material_in_several_meshes_and_undo() -> void:
+	var a := StandardMaterial3D.new()
+	var b := StandardMaterial3D.new()
+	var first: GoBuildMeshInstance = _add("First", _root, Transform3D.IDENTITY)
+	var second: GoBuildMeshInstance = _add("Second", _root, Transform3D.IDENTITY)
+	var other: GoBuildMeshInstance = _add("Other", _root, Transform3D.IDENTITY)
+	first.go_build_mesh.material_slots = [a]
+	second.go_build_mesh.material_slots = [null, a]
+	second.go_build_mesh.faces[4].material_index = 1
+	GoBuildObjectTools.replace_material([first, second, other], a, b, _undo)
+	assert_array(first.go_build_mesh.material_slots).is_equal([b])
+	assert_array(second.go_build_mesh.material_slots).is_equal([null, b])
+	assert_array(other.go_build_mesh.material_slots).is_empty()
+	_undo.history.undo()
+	assert_array(first.go_build_mesh.material_slots).is_equal([a])
+	assert_array(second.go_build_mesh.material_slots).is_equal([null, a])
+	GoBuildObjectTools.replace_material([other], a, b, _undo)
+	assert_bool(_undo.history.has_redo()).is_true()  # Nothing found, so nothing done.
+
+
+func test_meshes_in_scene_leaves_out_placed_scenes() -> void:
+	var mine: GoBuildMeshInstance = _add("Mine", _root, Transform3D.IDENTITY)
+	var placed: Node3D = _add_plain("Placed", _root, Vector3.ZERO)
+	var inside: GoBuildMeshInstance = _add("Inside", placed, Transform3D.IDENTITY)
+	inside.owner = placed
+	assert_array(GoBuildObjectTools.meshes_in_scene(_root)).is_equal([mine])
+	assert_array(GoBuildObjectTools.meshes_in_scene(mine)).is_equal([mine])
+	_root.set_editable_instance(placed, true)
+	assert_array(GoBuildObjectTools.meshes_in_scene(_root)).is_equal([mine, inside])

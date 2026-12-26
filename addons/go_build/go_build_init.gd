@@ -140,6 +140,9 @@ const _OBJECT_DRAWER  := preload("res://addons/go_build/core/go_build_object_dra
 const _SURFACE_DRAWER := preload("res://addons/go_build/core/go_build_surface_drawer.gd")
 const _CREATE_DRAWER  := preload("res://addons/go_build/core/go_build_create_drawer.gd")
 const _MATERIALS_DRAW := preload("res://addons/go_build/core/go_build_materials_drawer.gd")
+const _MAT_PAINTER    := preload("res://addons/go_build/core/go_build_material_painter.gd")
+const _MATERIAL_TOOLS := preload(
+		"res://addons/go_build/core/go_build_material_tools_drawer.gd")
 const _UV_DRAWER      := preload("res://addons/go_build/core/go_build_uv_drawer.gd")
 const _TEXTURE_DRAWER := preload("res://addons/go_build/core/go_build_texture_drawer.gd")
 const _PARAM_PREVIEW   := preload("res://addons/go_build/core/go_build_param_preview.gd")

@@ -401,6 +401,30 @@ static func find_nearest_face(
 	return _nearest_face_hit(camera, click_pos, node, gbm, cull_backfaces)["face"]
 
 
+## Return the face seen at [param click_pos] among all [param nodes], as
+## [code]{"node": GoBuildMeshInstance, "face": int}[/code], or an empty dictionary.
+static func find_visible_face(
+		camera: Camera3D, click_pos: Vector2, nodes: Array[GoBuildMeshInstance]) -> Dictionary:
+	var from: Vector3 = camera.project_ray_origin(click_pos)
+	var direction: Vector3 = camera.project_ray_normal(click_pos)
+	var result: Dictionary = {}
+	var nearest: float = INF
+	for node: GoBuildMeshInstance in nodes:
+		var inverse: Transform3D = node.global_transform.affine_inverse()
+		if not node.is_visible_in_tree() or node.get_aabb().intersects_ray(
+				inverse * from, inverse.basis * direction) == null:
+			continue
+		var hit: Dictionary = _nearest_face_hit(
+				camera, click_pos, node, node.go_build_mesh, not node._edit_cull_override)
+		if hit["face"] == -1:
+			continue
+		var distance: float = from.distance_to(node.global_transform * hit["point"])
+		if distance < nearest:
+			nearest = distance
+			result = {"node": node, "face": hit["face"]}
+	return result
+
+
 ## Cast the camera ray through [param click_pos] at every face of [param gbm].
 ##
 ## Returns [code]{"face": int, "t": float, "point": Vector3}[/code] for the

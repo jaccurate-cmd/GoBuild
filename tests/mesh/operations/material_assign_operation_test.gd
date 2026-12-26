@@ -188,3 +188,57 @@ func test_apply_to_selected_faces_noop_null_material() -> void:
 	MaterialAssignOperation.apply_to_selected_faces(mesh, selected, 0, null)
 	assert_int(mesh.faces[0].material_index).is_equal(0)
 	assert_int(mesh.material_slots.size()).is_equal(1)
+
+
+# ---------------------------------------------------------------------------
+# Going by material instead of slot
+# ---------------------------------------------------------------------------
+
+func _cube(materials: Array[Material], slots: Array[int]) -> GoBuildMesh:
+	var mesh: GoBuildMesh = load(
+			"res://addons/go_build/mesh/generators/cube_generator.gd").generate(1.0, 1.0, 1.0)
+	mesh.material_slots = materials
+	for fi: int in slots.size():
+		mesh.faces[fi].material_index = slots[fi]
+	return mesh
+
+
+func _materials(mesh: GoBuildMesh) -> Array:
+	return range(mesh.faces.size()).map(
+			func(fi: int) -> Material: return MaterialAssignOperation.material_of(mesh, fi))
+
+
+func test_apply_material_changes_only_the_given_faces() -> void:
+	var a := StandardMaterial3D.new()
+	var b := StandardMaterial3D.new()
+	var mesh: GoBuildMesh = _cube([a], [])
+	MaterialAssignOperation.apply_material(mesh, [1, 2], b)
+	assert_array(_materials(mesh)).is_equal([a, b, b, a, a, a])
+	MaterialAssignOperation.apply_material(mesh, [3], b)
+	assert_int(mesh.material_slots.size()).is_equal(2)
+
+
+func test_apply_material_leaves_faces_without_one_alone() -> void:
+	var a := StandardMaterial3D.new()
+	var mesh: GoBuildMesh = _cube([], [0, 0, 1, 1, 1, 1])
+	MaterialAssignOperation.apply_material(mesh, [0], a)
+	assert_array(_materials(mesh)).is_equal([a, null, null, null, null, null])
+
+
+func test_replace_leaves_no_trace_of_the_old_material() -> void:
+	var a := StandardMaterial3D.new()
+	var b := StandardMaterial3D.new()
+	var c := StandardMaterial3D.new()
+	var mesh: GoBuildMesh = _cube([a, b, a, a], [0, 1, 2, 0, 1, 2])
+	assert_array(MaterialAssignOperation.faces_with(mesh, a)).is_equal([0, 2, 3, 5])
+	MaterialAssignOperation.replace(mesh, a, c)
+	assert_array(_materials(mesh)).is_equal([c, b, c, c, b, c])
+	assert_bool(mesh.material_slots.has(a)).is_false()
+
+
+func test_replace_fills_faces_without_a_material() -> void:
+	var a := StandardMaterial3D.new()
+	var b := StandardMaterial3D.new()
+	var mesh: GoBuildMesh = _cube([a, null], [0, 1, 4, 0, 1, 4])
+	MaterialAssignOperation.replace(mesh, null, b)
+	assert_array(_materials(mesh)).is_equal([a, b, b, a, b, b])

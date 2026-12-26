@@ -162,6 +162,8 @@ static func _get_sections() -> Array[Dictionary]:
 		title = "── Context Menu ──",
 		rows = [
 			{key = "Right-click", desc = "Context menu"},
+			{key = "Shift + Right-click", desc = "Pick the material of a face"},
+			{key = "Ctrl + Right-drag", desc = "Paint the picked material"},
 			{key = "Select Similar →", desc = "By material / normals / etc."},
 		]
 	})

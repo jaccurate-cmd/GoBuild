@@ -251,10 +251,3 @@ func _on_origin_pressed() -> void:
 func _on_bake_scale_pressed() -> void:
 	if _plugin != null:
 		GoBuildObjectTools.bake_scales(_nodes(), _plugin.get_undo_redo())
-
-
-static func _select(nodes: Array[GoBuildMeshInstance]) -> void:
-	var selection: EditorSelection = EditorInterface.get_selection()
-	selection.clear()
-	for node: GoBuildMeshInstance in nodes:
-		selection.add_node(node)

@@ -116,6 +116,8 @@ needing to click a panel button.
 | `G` | Face mode | Thicken a sheet of faces; drag sets the thickness | ✅ |
 | `H` / `Shift+H` | Face mode | Hide the selected faces / all others | ✅ |
 | `Alt+H` | Face mode | Unhide all | ✅ |
+| `Shift` + right-click | Any | Pick the material of the face under the cursor, on any mesh | ✅ |
+| `Ctrl` + right-drag | Any | Paint the picked material onto faces, on any mesh | ✅ |
 | `N` | Any | Toggle panel visibility (Blender-style side panel) | 📋 |
 
 > **Why no `E` for extrude?** `E` is already claimed by the Rotate gizmo (QWER convention).

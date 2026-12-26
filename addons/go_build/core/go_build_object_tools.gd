@@ -1,5 +1,5 @@
 ## Undoable edits to whole [GoBuildMeshInstance] nodes: merge, combine, separate, move
-## the origin and bake the scale.
+## the origin, bake the scale and replace a material.
 ##
 ## Modelled on the Object mode operations in s&box's Hammer.  Every function adds one
 ## action to [param ur], an [EditorUndoRedoManager], or none when there is nothing to
@@ -22,6 +22,8 @@ const _SEPARATE_SCRIPT      := preload(
 		"res://addons/go_build/mesh/operations/separate_operation.gd")
 const _TRANSFORM_SCRIPT     := preload(
 		"res://addons/go_build/mesh/operations/transform_operation.gd")
+const _MATERIAL_SCRIPT      := preload(
+		"res://addons/go_build/mesh/operations/material_assign_operation.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 
 
@@ -90,6 +92,26 @@ static func _change_frames(
 		ur.add_do_property(node, "auto_uv_frame", node.auto_uv_frame * change.affine_inverse())
 		ur.add_undo_property(node, "auto_uv_frame", node.auto_uv_frame)
 		_edit_mesh(ur, node, TransformOperation.apply.bind(change))
+	ur.commit_action()
+
+
+# ---------------------------------------------------------------------------
+# Materials
+# ---------------------------------------------------------------------------
+
+## Replace the material [param find] by [param replacement] on all faces of
+## [param nodes] that have it.  With [code]null[/code], find faces without a material.
+static func replace_material(
+		nodes: Array[GoBuildMeshInstance], find: Material, replacement: Material,
+		ur: Object) -> void:
+	var matching: Array[GoBuildMeshInstance] = nodes.filter(
+			func(node: GoBuildMeshInstance) -> bool:
+				return not MaterialAssignOperation.faces_with(node.go_build_mesh, find).is_empty())
+	if matching.is_empty():
+		return
+	ur.create_action("Replace Material")
+	for node: GoBuildMeshInstance in matching:
+		_edit_mesh(ur, node, MaterialAssignOperation.replace.bind(find, replacement))
 	ur.commit_action()
 
 
@@ -319,3 +341,18 @@ static func _parents_first(nodes: Array[GoBuildMeshInstance]) -> Array[GoBuildMe
 	sorted.sort_custom(func(a: Node, b: Node) -> bool:
 		return a.get_path().get_name_count() < b.get_path().get_name_count())
 	return sorted
+
+
+## The nodes with a mesh in the scene of [param root] that are saved with that scene.
+## Leaves out what is inside other scenes placed in it, unless those have editable
+## children.
+static func meshes_in_scene(root: Node) -> Array[GoBuildMeshInstance]:
+	var result: Array[GoBuildMeshInstance] = []
+	var candidates: Array[Node] = [root]
+	candidates.append_array(root.find_children("*", "MeshInstance3D"))
+	for node: Node in candidates:
+		if node is GoBuildMeshInstance and node.go_build_mesh != null \
+				and (node == root or node.owner == root
+				or root.is_editable_instance(node.owner)):
+			result.append(node)
+	return result
