@@ -235,6 +235,19 @@ func test_slide_needs_an_edge() -> void:
 	assert_bool(d._slide_btn.disabled).is_false()
 
 
+func test_bridge_steps_needs_two_open_edges() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	d.set_target(node)
+	node.selection.set_mode(SelectionManager.Mode.EDGE)
+	node.selection.select_edge(0)
+	d.refresh_buttons()
+	assert_bool(d._bridge_steps_btn.disabled).is_true()
+	node.selection.select_edge(1)
+	d.refresh_buttons()
+	assert_bool(d._bridge_steps_btn.disabled).is_false()
+
+
 func test_arch_needs_an_edge() -> void:
 	var d := _make_drawer()
 	var node := _make_node()

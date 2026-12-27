@@ -180,3 +180,9 @@ func _find_all(scene_root: Node) -> Array:
 	return [PickingHelper.find_vertices_in_area(_camera, all, _node, mesh, seen).size(),
 			PickingHelper.find_edges_in_area(_camera, all, _node, mesh, seen).size(),
 			PickingHelper.find_faces_in_area(_camera, all, _node, mesh, seen).size()]
+
+
+func test_menu_items_that_start_a_drag_exist_on_the_panel() -> void:
+	var panel: Node = auto_free(load("res://addons/go_build/core/go_build_panel.gd").new())
+	for method: String in SelectionInputController._DEFERRED_OPS.values():
+		assert_bool(panel.has_method(method)).is_true()

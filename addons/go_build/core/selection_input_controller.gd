@@ -68,11 +68,22 @@ const _VIEW_PLANE_PICK_RADIUS_SQ: float     = 196.0  # 14 px
 ## Multiplier applied to units_per_pixel when Shift is held during a
 ## param preview drag.  0.1 = precision mode (10% sensitivity).
 const _PRECISION_MULTIPLIER: float = 0.1
-## Param-preview operation IDs from the context menu.  These operations must
+## Param-preview operations of the context menu: ID → method of the panel.  They must
 ## be deferred until the popup has fully closed and the viewport has reclaimed
 ## input focus, otherwise MOUSE_MODE_CAPTURED is set while the popup still
 ## owns focus and motion events never reach _forward_3d_gui_input.
-const _DEFERRED_OPS: Array[int] = [20, 21, 23, 30, 31, 62, 67]
+const _DEFERRED_OPS: Dictionary = {
+	20: "trigger_bevel",
+	21: "trigger_extrude_edge",
+	23: "trigger_loop_cut",
+	30: "trigger_extrude",
+	31: "trigger_inset",
+	62: "trigger_thicken",
+	67: "trigger_extrude_along_path",
+	68: "trigger_arch",
+	73: "trigger_slide",
+	74: "trigger_bridge_steps",
+}
 
 # ---------------------------------------------------------------------------
 # External references (set by setup())
@@ -378,11 +389,6 @@ func begin_param_preview(preview: GoBuildParamPreview, edited_node: GoBuildMeshI
 	# after a context-menu popup close.
 	_preview_saved_mouse_mode = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	# Defer accepting motion so button-release events in this frame drain first.
-	_preview_active          = true
-	_preview_accepting_motion = false
-	_preview_filter_count     = 2
-	_preview_prev_shift      = Input.is_key_pressed(KEY_SHIFT)
 	# Defer accepting motion so button-release events drain before accumulation
 	# starts.  Filter count skips any large synthetic events that arrive on the
 	# first frame (e.g. from a context menu popup close).
@@ -1851,6 +1857,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Bevel", 20)
 				popup.add_item("Loop Cut", 23)
 				popup.add_item("Bridge/Fill  (F)", 22)
+				popup.add_item("Bridge Steps  (Alt+B)", 74)
 				popup.add_item("Slide  (G)", 73)
 				popup.add_item("Arch  (Y)", 68)
 				popup.add_item("Extrude Edge", 21)
@@ -1946,7 +1953,8 @@ func _on_context_menu_pressed(
 	# MOUSE_MODE_CAPTURED is set while the popup still owns focus, so motion
 	# events never reach _forward_3d_gui_input and the drag is dead.
 	if id in _DEFERRED_OPS:
-		call_deferred("_deferred_context_op", id)
+		if _panel != null:
+			_panel.call_deferred(_DEFERRED_OPS[id])
 		return
 	match id:
 		1:  # Select All
@@ -2106,22 +2114,6 @@ func _insert_shape_at_cursor(
 	if _panel != null and _panel.get_create_drawer() != null:
 		_panel.get_create_drawer().start_shape_draw_at(
 				shape_name, camera, _right_click_press_pos, edited_node)
-
-
-func _deferred_context_op(id: int) -> void:
-	if _panel == null:
-		return
-	match id:
-		20:  _panel.trigger_bevel()
-		21:  _panel.trigger_extrude_edge()
-		23:  _panel.trigger_loop_cut()
-		30:  _panel.trigger_extrude()
-		31:  _panel.trigger_inset()
-		62:  _panel.trigger_thicken()
-		67:  _panel.trigger_extrude_along_path()
-		68:  _panel.trigger_arch()
-		73:  _panel.trigger_slide()
-
 
 # ---------------------------------------------------------------------------
 # Parameter-preview input handling

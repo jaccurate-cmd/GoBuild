@@ -170,6 +170,10 @@ Press **K**, or **Cut** in the **Edge** drawer, and click points on the mesh. St
 
 Press **Shift+X**, or **Clip** in the **General** drawer, and drag a line over the mesh. **Shift+X** then switches between keeping the front, the back, both as two meshes, or both as one mesh. The last one only cuts the faces along the line and leaves the mesh whole. The tool remembers your choice until you close the editor.
 
+### Bridging openings
+
+In **Edge** mode, select the open edges around two openings and press **Alt+B**, or **Bridge Steps** in the **Edge** drawer, to connect them with a tunnel. Drag to bend it, use the wheel for the number of steps and **Alt**+wheel to twist it, then click. Lines of open edges, such as the edges of a floor and a wall, work too. **F** connects them without a curve, and closes a single opening with a face.
+
 ### Sliding edges
 
 In **Edge** mode, select edges that form a line or a loop and press **G**, or **Slide** in the **Edge** drawer. Move the mouse and the edges slide along the faces beside them, such as a loop cut along a wall. The texture stays where it is.

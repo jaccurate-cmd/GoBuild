@@ -843,9 +843,10 @@ func _handle_edge_in_global(key: InputEventKey) -> bool:
 	if not _mode_takes_keys(SelectionManager.Mode.EDGE):
 		return false
 	match key.get_keycode_with_modifiers():
-		KEY_Y: _panel.trigger_arch()
-		KEY_G: _panel.trigger_slide()
-		_:     return false
+		KEY_Y:                _panel.trigger_arch()
+		KEY_G:                _panel.trigger_slide()
+		KEY_MASK_ALT | KEY_B: _panel.trigger_bridge_steps()
+		_:                    return false
 	return true
 
 

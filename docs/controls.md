@@ -113,7 +113,8 @@ needing to click a panel button.
 | Key | Context | Action | Status |
 |---|---|---|---|
 | `Delete` or `X` | Any sub-element mode | Delete selected elements | 📋 |
-| `F` | Vertex or Edge mode | Fill — create face from selected verts/edges | 📋 |
+| `F` | Edge mode | Bridge two lines or loops of open edges, or fill a single loop | ✅ |
+| `Alt+B` | Edge mode | Bridge in steps along a curve. Drag curve, wheel steps, `Alt`+wheel twist | ✅ |
 | `M` | Vertex mode | Merge vertices (submenu: at center / at cursor / by distance) | 📋 |
 | `M` | Edge mode | Merge the two selected edges, or every touching pair of more | ✅ |
 | `Ctrl+B` | Edge mode | Bevel selected edges | 📋 |
@@ -189,7 +190,7 @@ Right-clicking on a selection opens a `PopupMenu` at the cursor with context-sen
 |---|---|
 | **Object** | Select All, Deselect All, Reset Transform, Enter Edit Mode |
 | **Vertex** | Merge (submenu), Delete, Duplicate, Select Loop, Select All |
-| **Edge** | Bevel, Loop Cut, Bridge, Slide, Arch, Extrude Edge, Rip, Dissolve, Merge Edges, Merge Line, Hard/Soft Edge, Delete, Select Loop, Select Ring, Select All |
+| **Edge** | Bevel, Loop Cut, Bridge, Bridge Steps, Slide, Arch, Extrude Edge, Rip, Dissolve, Merge Edges, Merge Line, Hard/Soft Edge, Delete, Select Loop, Select Ring, Select All |
 | **Face** | Extrude, Inset, Flip Normals, Delete, Subdivide, Auto UV (Planar), Assign Material, Select All |
 
 ### Implementation

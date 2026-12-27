@@ -52,7 +52,19 @@ static func apply(mesh: GoBuildMesh, edge_indices: Array[int]) -> void:
 
 	chain.resize(chain.size() - 1)
 
-	_fill_hole(mesh, chain, valid_edges)
+	# The new face goes around the hole against the faces beside it.
+	var first: GoBuildEdge = mesh.edges[mesh.find_edge(chain[0], chain[1])]
+	var neighbour: GoBuildFace = mesh.faces[first.face_indices[0]]
+	var at: int = neighbour.vertex_indices.find(chain[0])
+	if neighbour.vertex_indices[(at + 1) % neighbour.vertex_indices.size()] == chain[1]:
+		chain.reverse()
+	fill_ring(mesh, chain, neighbour)
+
+
+## Add a face with the vertices [param ring], which go counter-clockwise around it.  Takes
+## material and smooth group from [param neighbour].
+static func fill_ring(mesh: GoBuildMesh, ring: Array[int], neighbour: GoBuildFace) -> void:
+	_fill_hole(mesh, ring, neighbour)
 	mesh.rebuild_edges()
 
 
@@ -118,27 +130,13 @@ static func _is_closed_loop(mesh: GoBuildMesh, chain: Array[int],
 	return false
 
 
-## Create an N-gon face from the ordered [param chain] of vertex indices.
-## Inherits material and smooth-group from adjacent faces, generates UVs from
-## a local 2D frame, and validates winding against neighbours.
-static func _fill_hole(mesh: GoBuildMesh, chain: Array[int],
-		source_edges: Array[int]) -> void:
-	var mat_idx: int = 0
-	var smooth: int  = 0
-	for ei: int in source_edges:
-		if ei >= 0 and ei < mesh.edges.size():
-			for fi: int in mesh.edges[ei].face_indices:
-				mat_idx = mesh.faces[fi].material_index
-				smooth  = mesh.faces[fi].smooth_group
-				break
-		break
-
+## Create an N-gon face from the ordered [param chain] of vertex indices, with UVs from a
+## local 2D frame.
+static func _fill_hole(mesh: GoBuildMesh, chain: Array[int], neighbour: GoBuildFace) -> void:
 	var fill := _FACE_SCRIPT.new()
-	fill.vertex_indices = []
-	for v: int in chain:
-		fill.vertex_indices.append(v)
-	fill.material_index = mat_idx
-	fill.smooth_group   = smooth
+	fill.vertex_indices = chain.duplicate()
+	fill.material_index = neighbour.material_index
+	fill.smooth_group   = neighbour.smooth_group
 
 	var centroid := Vector3.ZERO
 	for v: int in chain:
@@ -162,24 +160,6 @@ static func _fill_hole(mesh: GoBuildMesh, chain: Array[int],
 	for v: int in chain:
 		var p: Vector3 = mesh.vertices[v] - centroid
 		fill.uvs.append(Vector2(p.dot(u_axis), p.dot(v_axis)))
-
-	var chain_set: Dictionary = {}
-	for v: int in chain:
-		chain_set[v] = true
-	var neighbour_normal := Vector3.ZERO
-	for face: GoBuildFace in mesh.faces:
-		var shared: bool = false
-		for v: int in face.vertex_indices:
-			if chain_set.has(v):
-				shared = true
-				break
-		if shared:
-			neighbour_normal += mesh.compute_face_normal(face)
-	var fill_normal: Vector3 = mesh.compute_face_normal(fill)
-	if neighbour_normal.length_squared() > 1e-8 \
-			and fill_normal.dot(neighbour_normal) < 0.0:
-		fill.vertex_indices.reverse()
-		fill.uvs.reverse()
 
 	mesh.faces.append(fill)
 

@@ -320,6 +320,9 @@ func trigger_bevel() -> void:
 func trigger_bridge() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_bridge()
 
+func trigger_bridge_steps() -> void:
+	if _edge_drawer != null: _edge_drawer.trigger_bridge_steps()
+
 func trigger_loop_cut() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_loop_cut()
 

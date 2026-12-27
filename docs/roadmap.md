@@ -69,7 +69,7 @@ The operations designers use every session.
 | Bevel edge(s) | Subdivide and offset selected edges by a configurable amount |
 | Loop cut | Insert an edge loop along a ring of quads |
 | Delete | Remove vertices, edges, or faces; optionally fill hole |
-| Fill / Bridge | Bridge two open edge loops with a new face strip |
+| Fill / Bridge | Bridge two open edge loops with new faces, also in steps along a curve |
 | Weld / Merge vertices | Merge vertices within a threshold or by explicit selection |
 | Flip normals | Reverse winding order of selected faces |
 | Subdivide | Subdivide selected faces into quads |

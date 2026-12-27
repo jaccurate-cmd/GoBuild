@@ -1,6 +1,6 @@
 ## Edge-mode operations drawer for the GoBuild editor panel.
 ##
-## Hosts Extrude, Bevel, Bridge/Fill, Loop Cut, Slide, Cut, Hard, Soft, Rip,
+## Hosts Extrude, Bevel, Bridge/Fill, Bridge Steps, Loop Cut, Slide, Cut, Hard, Soft, Rip,
 ## Dissolve, Merge, and Merge Line buttons.
 ##
 ## Drop into any [VBoxContainer] with [method Node.add_child].  After adding:
@@ -51,6 +51,9 @@ var _extrude_edge_btn: Button = null
 var _bevel_btn:        Button = null
 var _bevel_segments_spin: SpinBox = null
 var _bridge_btn:       Button = null
+var _bridge_steps_btn: Button = null
+var _bridge_steps_spin: SpinBox = null
+var _bridge_twist_spin: SpinBox = null
 var _loop_cut_btn:     Button = null
 var _slide_btn:        Button = null
 var _cut_btn:          Button = null
@@ -93,6 +96,15 @@ func _ready() -> void:
 	_bridge_btn.pressed.connect(_on_bridge_pressed)
 	grid.add_child(_bridge_btn)
 	_register_op(_bridge_btn, _cond_edge_bridge)
+
+	_bridge_steps_btn = _op_button("Bridge Steps",
+		"Bridge two lines or loops of open edges in several steps along a curve,\n"
+		+ "such as a bent tunnel between two openings (Alt+B).  Drag sets the curve,\n"
+		+ "the wheel the steps, Alt+wheel the twist.\n"
+		+ "Requires Edge mode with \u22652 boundary edges selected.")
+	_bridge_steps_btn.pressed.connect(_on_bridge_steps_pressed)
+	grid.add_child(_bridge_steps_btn)
+	_register_op(_bridge_steps_btn, _cond_edge_bridge)
 
 	_loop_cut_btn = _op_button("Loop Cut",
 		"Insert an edge loop through a quad ring at the midpoint of the\n"
@@ -176,10 +188,14 @@ func _ready() -> void:
 	_arch_btn.pressed.connect(_on_arch_pressed)
 	grid.add_child(_arch_btn)
 	_register_op(_arch_btn, _cond_edge_any)
-	grid.add_child(Control.new())  # The spin boxes begin on a row of their own.
-
 	_bevel_segments_spin = _add_spin_box(grid, "Bevel segments:", 1, 16, 1,
 			"Quads across each bevelled edge. 1 = flat, more = rounder.")
+	_bridge_steps_spin = _add_spin_box(grid, "Bridge steps:", 1, 128, 1,
+			"Faces from one side of a bridge with steps to the other.")
+	_bridge_steps_spin.value = 4
+	_bridge_twist_spin = _add_spin_box(grid, "Bridge twist:", -100, 100, 1,
+			"Turns a bridge between two loops, by this many edges.")
+	_bridge_twist_spin.value = 0
 	_arch_steps_spin = _add_spin_box(grid, "Arch steps:", 2, 32, 1,
 			"Pieces in each arch. More = rounder.")
 	_arch_steps_spin.value = 8
@@ -222,6 +238,11 @@ func trigger_bevel() -> void:
 ## Equivalent to pressing the Bridge button.
 func trigger_bridge() -> void:
 	_on_bridge_pressed()
+
+
+## Equivalent to pressing the Bridge Steps button.
+func trigger_bridge_steps() -> void:
+	_on_bridge_steps_pressed()
 
 
 ## Equivalent to pressing the Loop Cut button.
@@ -411,8 +432,42 @@ func _on_bridge_pressed() -> void:
 		return
 	var edges_to_bridge: Array[int] = []
 	edges_to_bridge.assign(sel_edges)
+	# A single loop is filled instead.
+	var problem: String = BridgeOperation.find_problem(_target.go_build_mesh, edges_to_bridge)
+	if problem != "" and not BridgeOperation.is_hole(_target.go_build_mesh, edges_to_bridge):
+		push_warning("GoBuild: cannot bridge. " + problem)
+		return
 	_run_op("Bridge Edge Loops",
 			func(mesh: GoBuildMesh): BridgeOperation.apply(mesh, edges_to_bridge))
+
+
+func _on_bridge_steps_pressed() -> void:
+	if _plugin == null or not _cond_edge_bridge():
+		return
+	var node: GoBuildMeshInstance = _target
+	var edges: Array[int] = node.selection.get_selected_edges()
+	var problem: String = BridgeOperation.find_problem(node.go_build_mesh, edges)
+	if problem != "":
+		push_warning("GoBuild: cannot bridge. " + problem)
+		return
+	var new_edges: Array[int] = []
+
+	var preview := GoBuildParamPreview.new()
+	preview.action_name     = "Bridge Steps"
+	preview.param_label     = "Curve"
+	preview.param_start     = 1.0
+	preview.param_max       = 5.0
+	preview.scale_by_gizmo  = false
+	preview.radial          = false
+	preview.snap_step       = 0.1
+	preview.apply_fn        = func(curve: float) -> void:
+		new_edges.assign(BridgeOperation.apply(node.go_build_mesh, edges,
+				int(_bridge_steps_spin.value), curve, int(_bridge_twist_spin.value)))
+	preview.wheel_fn        = func(direction: int, alt: bool) -> void:
+		(_bridge_twist_spin if alt else _bridge_steps_spin).value += direction
+	preview.wheel_hint      = "Wheel: steps   Alt+Wheel: twist"
+	preview.post_commit_fn  = _make_select_edges_fn(node, new_edges)
+	_plugin.call("begin_param_preview", preview)
 
 
 func _on_loop_cut_pressed() -> void:

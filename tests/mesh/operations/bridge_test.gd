@@ -278,3 +278,290 @@ func test_out_of_range_index_skipped() -> void:
 	BridgeOperation.apply(mesh, [ea, 9999])
 	# 9999 is out of range and gets dropped. Only one valid boundary edge → no-op.
 	assert_int(mesh.faces.size()).is_equal(2)
+
+
+# ---------------------------------------------------------------------------
+# Openings, steps and curves
+# ---------------------------------------------------------------------------
+
+## Add [param shape] without its top to [param mesh].  Returns the vertices of the opening.
+func _add_open(mesh: GoBuildMesh, shape: GoBuildMesh, transform: Transform3D) -> Array[int]:
+	var tops: Array[int] = []
+	for fi: int in shape.faces.size():
+		if shape.compute_face_normal(shape.faces[fi]).y > 0.9:
+			tops.append(fi)
+	var height: float = shape.vertices[shape.faces[tops[0]].vertex_indices[0]].y
+	DeleteOperation.apply_faces(shape, tops)
+	var first: int = mesh.vertices.size()
+	MergeMeshesOperation.append(mesh, shape, transform)
+	mesh.rebuild_edges()
+	var result: Array[int] = []
+	for vi: int in shape.vertices.size():
+		if absf(shape.vertices[vi].y - height) < 0.001:
+			result.append(first + vi)
+	return result
+
+
+## The open edges between [param vertices].
+func _open_edges(mesh: GoBuildMesh, vertices: Array[int]) -> Array[int]:
+	var result: Array[int] = []
+	for ei: int in mesh.edges.size():
+		var edge: GoBuildEdge = mesh.edges[ei]
+		if edge.is_boundary() and vertices.has(edge.vertex_a) and vertices.has(edge.vertex_b):
+			result.append(ei)
+	return result
+
+
+## Whether every edge has two faces that look the same way.
+func _is_watertight(mesh: GoBuildMesh) -> bool:
+	var uses: Dictionary = {}
+	for face: GoBuildFace in mesh.faces:
+		for i: int in face.vertex_indices.size():
+			var a: int = mesh.coincident_groups[face.vertex_indices[i - 1]]
+			var b: int = mesh.coincident_groups[face.vertex_indices[i]]
+			if a == b or uses.has(Vector2i(a, b)):
+				return false
+			uses[Vector2i(a, b)] = true
+	return uses.keys().all(func(key: Vector2i) -> bool: return uses.has(Vector2i(key.y, key.x)))
+
+
+func _volume(mesh: GoBuildMesh) -> float:
+	var result: float = 0.0
+	for face: GoBuildFace in mesh.faces:
+		for i: int in range(2, face.vertex_indices.size()):
+			result += mesh.vertices[face.vertex_indices[0]].dot(
+					mesh.vertices[face.vertex_indices[i - 1]].cross(
+					mesh.vertices[face.vertex_indices[i]])) / 6.0
+	return result
+
+
+## Two boxes of size 2, the second one placed by [param transform], with the openings joined.
+func _join_boxes(
+		transform: Transform3D, steps: int, curve: float, twist: int = 0) -> GoBuildMesh:
+	var mesh := GoBuildMesh.new()
+	var ends: Array[int] = _add_open(
+			mesh, CubeGenerator.generate(2.0, 2.0, 2.0), Transform3D.IDENTITY)
+	ends += _add_open(mesh, CubeGenerator.generate(2.0, 2.0, 2.0), transform)
+	BridgeOperation.apply(mesh, _open_edges(mesh, ends), steps, curve, twist)
+	return mesh
+
+
+func test_bridge_joins_openings_that_face_each_other() -> void:
+	# The second box is upside down, three units above the first one.
+	var above := Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0, 5, 0))
+	for steps: int in [1, 4]:
+		var mesh: GoBuildMesh = _join_boxes(above, steps, 0.0)
+		assert_int(mesh.faces.size()).is_equal(10 + 4 * steps)
+		assert_bool(_is_watertight(mesh)).is_true()
+		assert_float(_volume(mesh)).is_equal_approx(2.0 * 2.0 * 7.0, 0.001)
+
+
+func test_straight_steps_are_evenly_spaced() -> void:
+	var mesh: GoBuildMesh = _join_boxes(
+			Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0, 7, 0)), 5, 0.0)
+	var heights: Dictionary = {}
+	for vertex: Vector3 in mesh.vertices:
+		heights[roundi(vertex.y * 1000.0)] = true
+	assert_array(heights.keys()).contains_exactly_in_any_order(
+			[-1000, 1000, 2000, 3000, 4000, 5000, 6000, 8000])
+
+
+func test_bridge_joins_cylinders_and_uneven_openings() -> void:
+	var above := Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0, 5, 0))
+	for sides: Vector2i in [Vector2i(12, 12), Vector2i(12, 5), Vector2i(5, 12), Vector2i(16, 4)]:
+		for steps: int in [1, 3]:
+			var mesh := GoBuildMesh.new()
+			var ends: Array[int] = _add_open(mesh,
+					CylinderGenerator.generate(1.0, 2.0, sides.x), Transform3D.IDENTITY)
+			ends += _add_open(mesh, CylinderGenerator.generate(1.0, 2.0, sides.y), above)
+			BridgeOperation.apply(mesh, _open_edges(mesh, ends), steps, 0.5)
+			assert_bool(_is_watertight(mesh)).is_true()
+			assert_float(_volume(mesh)).is_greater(15.0)
+			for face: GoBuildFace in mesh.faces:
+				assert_bool(face.is_valid()).is_true()
+				assert_float(mesh.compute_face_area(face)).is_greater(0.001)
+
+
+func test_curve_makes_a_round_bend() -> void:
+	# The second box lies on its side, so that its opening looks at the way up.
+	var beside := Transform3D(Basis(Vector3.BACK, PI / 2.0), Vector3(6, 6, 0))
+	var mesh: GoBuildMesh = _join_boxes(beside, 8, 1.0)
+	assert_bool(_is_watertight(mesh)).is_true()
+	# Both openings are around the corner at (5, 1, 0), 5 units away from it.
+	var checked: int = 0
+	for vertex: Vector3 in mesh.vertices:
+		if vertex.y > 1.001 and vertex.x < 4.999:
+			var radius: float = Vector2(vertex.x - 5.0, vertex.y - 1.0).length()
+			assert_float(minf(absf(radius - 4.0), absf(radius - 6.0))).is_less(0.01)
+			checked += 1
+	assert_int(checked).is_equal(7 * 4)
+
+
+func test_curve_goes_up_and_over_between_openings_that_look_up() -> void:
+	for height: float in [0.0, -3.0]:
+		var mesh: GoBuildMesh = _join_boxes(
+				Transform3D(Basis.IDENTITY, Vector3(6, height, 0)), 8, 1.5)
+		assert_bool(_is_watertight(mesh)).is_true()
+		assert_float(_volume(mesh)).is_greater(20.0)
+		assert_float(mesh.compute_aabb().end.y).is_greater(2.0)
+
+
+func test_bridge_leaves_a_wall_through_its_back() -> void:
+	# Two sheets that look the same way, each with a hole in the middle.
+	var mesh := GoBuildMesh.new()
+	var ends: Array[int] = []
+	for height: float in [0.0, 4.0]:
+		var sheet: GoBuildMesh = PlaneGenerator.generate(3.0, 3.0, 2, 2)
+		DeleteOperation.apply_faces(sheet, [4])
+		var first: int = mesh.vertices.size()
+		MergeMeshesOperation.append(mesh, sheet, Transform3D(Basis.IDENTITY, Vector3(0, height, 0)))
+		for vi: int in sheet.vertices.size():
+			if absf(sheet.vertices[vi].x) < 0.6 and absf(sheet.vertices[vi].z) < 0.6:
+				ends.append(first + vi)
+	mesh.rebuild_edges()
+	var before: int = mesh.faces.size()
+	BridgeOperation.apply(mesh, _open_edges(mesh, ends), 3, 1.0)
+	assert_int(mesh.faces.size()).is_equal(before + 12)
+	for vertex: Vector3 in mesh.vertices:
+		assert_bool(vertex.y > -0.001 and vertex.y < 4.001).is_true()
+	for fi: int in range(before, mesh.faces.size()):
+		assert_float(mesh.compute_face_area(mesh.faces[fi])).is_equal_approx(4.0 / 3.0, 0.2)
+
+
+func test_twist_connects_to_the_next_edge() -> void:
+	var above := Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0, 5, 0))
+	for twist: int in [0, 1, -1, 4, 5]:
+		var mesh: GoBuildMesh = _join_boxes(above, 1, 0.0, twist)
+		assert_bool(_is_watertight(mesh)).is_true()
+		for edge: GoBuildEdge in mesh.edges:
+			var way: Vector3 = mesh.vertices[edge.vertex_b] - mesh.vertices[edge.vertex_a]
+			if is_equal_approx(absf(way.y), 3.0):
+				assert_bool(is_equal_approx(way.length(), 3.0)).is_equal(twist % 4 == 0)
+
+
+func test_curve_continues_open_edges() -> void:
+	# Between the edges of a floor and a wall.
+	var mesh := GoBuildMesh.new()
+	var up: Array[Vector2] = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	mesh.vertices = [
+		Vector3(0, 0, 0), Vector3(0, 0, 1), Vector3(1, 0, 1), Vector3(1, 0, 0),
+		Vector3(3, 2, 0), Vector3(3, 2, 1), Vector3(3, 3, 1), Vector3(3, 3, 0)]
+	for ring: Array[int] in [[0, 1, 2, 3] as Array[int], [4, 5, 6, 7] as Array[int]]:
+		var face := GoBuildFace.new()
+		face.vertex_indices = ring
+		face.uvs = up.duplicate()
+		face.smooth_group = 2
+		mesh.faces.append(face)
+	mesh.rebuild_edges()
+	var made: Array[int] = BridgeOperation.apply(
+			mesh, [mesh.find_edge(2, 3), mesh.find_edge(4, 5)], 6, 1.0)
+	assert_int(made.size()).is_equal(5)
+	assert_int(mesh.faces.size()).is_equal(8)
+	for fi: int in range(2, 8):
+		assert_int(mesh.faces[fi].smooth_group).is_equal(2)
+	for ei: int in made:
+		var vertex: Vector3 = mesh.vertices[mesh.edges[ei].vertex_a]
+		assert_float(Vector2(vertex.x - 1.0, vertex.y - 2.0).length()).is_equal_approx(2.0, 0.01)
+		assert_int(mesh.edges[ei].face_indices.size()).is_equal(2)
+
+
+func test_texture_runs_on_without_stretching() -> void:
+	var mesh: GoBuildMesh = _join_boxes(
+			Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0, 5, 0)), 3, 0.0)
+	for ei: int in mesh.edges.size():
+		var edge: GoBuildEdge = mesh.edges[ei]
+		if edge.face_indices.size() < 2 or edge.face_indices[1] < 10:
+			continue
+		# Both faces have the same place of the texture along an edge across the way.
+		if not is_equal_approx(mesh.vertices[edge.vertex_a].y, mesh.vertices[edge.vertex_b].y):
+			continue
+		for vi: int in [edge.vertex_a, edge.vertex_b]:
+			if edge.face_indices[0] < 10 and mesh.vertices[vi].y > 2.0:
+				continue   # The far end keeps its own texture.
+			var uvs: Array = edge.face_indices.map(func(fi: int) -> Vector2:
+					return mesh.faces[fi].uvs[mesh.faces[fi].vertex_indices.find(vi)])
+			assert_float(uvs[0].distance_to(uvs[1])).is_less(0.001)
+
+
+func test_find_problem_tells_what_cannot_be_bridged() -> void:
+	var mesh: GoBuildMesh = _make_two_planes()
+	assert_str(BridgeOperation.find_problem(mesh, [])).is_not_empty()
+	assert_str(BridgeOperation.find_problem(mesh, _boundary_edges_of_face(mesh, 0))) \
+			.is_not_empty()
+	var ring_and_edge: Array[int] = _boundary_edges_of_face(mesh, 0)
+	ring_and_edge.append(_find_edge(mesh, 4, 5))
+	assert_str(BridgeOperation.find_problem(mesh, ring_and_edge)).is_not_empty()
+	BridgeOperation.apply(mesh, ring_and_edge, 4, 1.0)
+	assert_int(mesh.faces.size()).is_equal(2)
+	assert_str(BridgeOperation.find_problem(
+			mesh, [_find_edge(mesh, 2, 3), _find_edge(mesh, 4, 5)])).is_empty()
+
+
+## Two solid boxes with a hole in the middle of their tops, the second one placed by
+## [param transform], with the holes joined.
+func _join_holes(transform: Transform3D) -> GoBuildMesh:
+	var mesh := GoBuildMesh.new()
+	var ends: Array[int] = []
+	for place: Transform3D in [Transform3D.IDENTITY, transform]:
+		var box: GoBuildMesh = CubeGenerator.generate(3.0, 2.0, 3.0, 2)
+		for fi: int in box.faces.size():
+			var middle: Vector3 = box.compute_centroid(box.faces[fi].vertex_indices)
+			if middle.is_equal_approx(Vector3.UP):
+				for vi: int in box.faces[fi].vertex_indices:
+					ends.append(mesh.vertices.size() + vi)
+				DeleteOperation.apply_faces(box, [fi])
+				break
+		MergeMeshesOperation.append(mesh, box, place)
+	mesh.rebuild_edges()
+	BridgeOperation.apply(mesh, _open_edges(mesh, ends), 6, 1.0)
+	return mesh
+
+
+func test_bridge_between_holes_in_solids_stays_outside() -> void:
+	for height: float in [0.0, 0.1, -0.1, 1.0, -3.0, -8.0]:
+		var mesh: GoBuildMesh = _join_holes(Transform3D(Basis.IDENTITY, Vector3(6, height, 0)))
+		assert_int(mesh.faces.size()).is_equal(2 * 53 + 6 * 4)
+		assert_bool(_is_watertight(mesh)).is_true()
+		assert_float(mesh.compute_aabb().end.y).is_greater(maxf(1.0, height + 1.0) + 0.1)
+	# Also if they lean away from each other a little.
+	var leaning: GoBuildMesh = _join_holes(Transform3D(Basis(Vector3.BACK, -0.1), Vector3(6, 0, 0)))
+	assert_bool(_is_watertight(leaning)).is_true()
+	assert_float(_volume(leaning)).is_greater(2.0 * 18.0)
+
+
+func test_tilted_openings_are_not_twisted() -> void:
+	for degrees: float in [0.0, 0.5, 1.0, 5.0, 45.0]:
+		var place := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(degrees)), Vector3(6, 0, 0))
+		var length: Callable = func(mesh: GoBuildMesh) -> float:
+			return mesh.edges.reduce(func(sum: float, edge: GoBuildEdge) -> float:
+					return sum + mesh.vertices[edge.vertex_a].distance_to(
+							mesh.vertices[edge.vertex_b]), 0.0)
+		var straight: float = length.call(_join_boxes(place, 1, 0.0))
+		for twist: int in [1, 2, 3]:
+			assert_float(length.call(_join_boxes(place, 1, 0.0, twist))).is_greater(straight)
+
+
+func test_single_loop_is_filled_looking_outwards() -> void:
+	for shares_vertices: bool in [true, false]:
+		var mesh := GoBuildMesh.new()
+		var top: Array[int] = _add_open(
+				mesh, CubeGenerator.generate(2.0, 2.0, 2.0), Transform3D.IDENTITY)
+		# Wider at the top, so that the sides look down.
+		for vi: int in top:
+			mesh.vertices[vi] *= Vector3(2, 1, 2)
+		if not shares_vertices:
+			top.clear()
+			var vertices: Array[Vector3] = []
+			for face: GoBuildFace in mesh.faces:
+				for i: int in face.vertex_indices.size():
+					vertices.append(mesh.vertices[face.vertex_indices[i]])
+					face.vertex_indices[i] = vertices.size() - 1
+					if vertices[-1].y > 0.0:
+						top.append(face.vertex_indices[i])
+			mesh.vertices = vertices
+			mesh.rebuild_edges()
+		assert_bool(BridgeOperation.is_hole(mesh, _open_edges(mesh, top))).is_true()
+		BridgeOperation.apply(mesh, _open_edges(mesh, top))
+		assert_int(mesh.faces.size()).is_equal(6)
+		assert_bool(_is_watertight(mesh)).is_true()
+		assert_float(_volume(mesh)).is_greater(0.0)

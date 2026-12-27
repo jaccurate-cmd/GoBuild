@@ -41,6 +41,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Curved walls** — while drawing walls, drag the orange handle in the middle of one to bend
   it into a curve; drag it back to make it straight. Curve Segments in the drawer sets how
   fine it is. Curves are shaded smooth, and textures run on along them
+- **Bridge Steps** — `Alt+B` in Edge mode connects two lines or loops of open edges along a
+  curve, for example a bent tunnel between two openings. Drag sets the curve, from straight to
+  a round bend and further; the wheel sets the number of steps and `Alt`+wheel the twist. The
+  texture runs on from the first opening
 - **Slide edges** — `G` in Edge mode moves the selected edges along the faces beside them, for
   example to shift a loop cut along a wall. The edges follow the mouse, `Ctrl` snaps to
   tenths of the way, and textures stay still. Works on lines and loops, also several at once
@@ -219,6 +223,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   shared with `EdgeMergeOperation` rather than duplicated
 
 ### Fixed
+- **Bridge connects all edges of two loops.** It left one side open and turned another one
+  inside out, and got confused by corners where each face has its own vertex. It now says
+  why when edges cannot be bridged, and continues the texture instead of stretching it
+- **Filling an opening** could make a face that looks inwards
+- **Slide and Arch in the right-click menu** did nothing
 - **Snapping works the same in every tool.** It is on by default and `Ctrl` turns it off while
   held; before, `Ctrl` turned it on in some tools and off in others. The Snap box in the
   toolbar switches it off, and `Ctrl` then snaps

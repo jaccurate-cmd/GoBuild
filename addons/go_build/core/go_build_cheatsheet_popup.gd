@@ -175,6 +175,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "G (Edge)", desc = "Slide edges along the faces beside them"},
 			{key = "Y (Edge)", desc = "Bend edges into an arch"},
 			{key = "F", desc = "Bridge / Fill edges"},
+			{key = "Alt + B (Edge)", desc = "Bridge edges in steps along a curve"},
 			{key = "V", desc = "Rip vertices / edges"},
 			{key = "K", desc = "Cut tool (knife): click points, Enter to cut"},
 			{key = "Shift + X", desc = "Clip tool (slice the mesh)"},
