@@ -101,32 +101,92 @@ func is_seen(face: int, parts: Array[PackedVector2Array]) -> bool:
 
 ## Whether nothing is in front of [param point], which is in the world and on the screen.
 func is_point_seen(point: Vector3) -> bool:
-	var screen_pos: Vector2 = _camera.unproject_position(point)
-	return not _is_before(_triangles, screen_pos, point) \
-			and not _is_before(_other_triangles, screen_pos, point)
+	return not is_before(_camera, _triangles, point) \
+			and not is_before(_camera, _other_triangles, point)
 
 
 ## Godot can do this since 4.5.  Before that, no face counts as hidden, and points cannot be
 ## looked up.
-func can_cast() -> bool:
-	return _triangles.has_method("intersect_ray")
+static func can_cast() -> bool:
+	return ClassDB.class_has_method("TriangleMesh", "intersect_ray")
 
 
 func _face_at(screen_pos: Vector2) -> int:
 	var hit: Dictionary = _cast(_triangles, screen_pos)
-	if hit.is_empty() or _is_before(_other_triangles, screen_pos, hit["position"]):
+	if hit.is_empty() or is_before(_camera, _other_triangles, hit["position"]):
 		return -1
 	return _faces[hit["face_index"]]
 
 
-## Whether [param triangles] are in front of [param point] there, and not only touch it.
-func _is_before(triangles: TriangleMesh, screen_pos: Vector2, point: Vector3) -> bool:
-	var hit: Dictionary = _cast(triangles, screen_pos)
-	if hit.is_empty():
-		return false
-	var from: Vector3 = _camera.project_ray_origin(screen_pos)
+## Whether [param triangles] are in front of [param point], which is in the world, and do not
+## only touch it.  [param transform] places them in the world.  With [param culls], those that
+## are turned away from the camera do not count.
+static func is_before(
+		camera: Camera3D, triangles: Variant, point: Vector3,
+		transform := Transform3D.IDENTITY, culls: bool = false) -> bool:
+	var from: Vector3 = camera.project_ray_origin(camera.unproject_position(point))
 	var distance: float = from.distance_to(point)
-	return from.distance_to(hit["position"]) < distance - 0.001 - distance * 0.0001
+	var margin: float = tolerance(camera, distance)
+	var inverse: Transform3D = transform.affine_inverse()
+	var way: Vector3 = inverse.basis * (point - from)
+	var direction: Vector3 = way.normalized()
+	var reached: float = 0.0
+	while true:
+		var hit: Dictionary = triangles.intersect_ray(
+				inverse * from.move_toward(point, reached), direction)
+		if hit.is_empty():
+			return false
+		reached = maxf(reached, from.distance_to(transform * hit["position"]))
+		if reached >= distance - margin:
+			return false
+		if not culls:
+			return true
+		var corners: PackedVector3Array = triangles.get_faces()
+		var first: int = hit["face_index"] * 3
+		if _is_drawn(corners, first, direction) \
+				or _has_drawn_twin(corners, first, hit["position"],
+						direction, margin * way.length() / distance):
+			return true
+		reached += margin
+	return false
+
+
+## How much nearer than a point [param distance] away something has to be to cover it.
+static func tolerance(camera: Camera3D, distance: float) -> float:
+	# An orthogonal camera can be kilometres away from what it shows.
+	return 0.001 + 0.0001 * (camera.size
+			if camera.projection == Camera3D.PROJECTION_ORTHOGONAL else distance)
+
+
+## Whether the triangle that starts at [param first] is turned against [param direction].
+static func _is_drawn(corners: PackedVector3Array, first: int, direction: Vector3) -> bool:
+	return (corners[first + 2] - corners[first]).cross(
+			corners[first + 1] - corners[first]).dot(direction) < 0.0
+
+
+## Whether the triangle that starts at [param first] is the back of a sheet with two sides,
+## whose other side is drawn within [param near] of [param place].
+static func _has_drawn_twin(corners: PackedVector3Array, first: int, place: Vector3,
+		direction: Vector3, near: float) -> bool:
+	# The other side can be divided into other triangles, so go on from corner to corner.
+	var sheet := Plane(corners[first], corners[first + 1], corners[first + 2])
+	var ends: Array[Vector3] = [corners[first], corners[first + 1], corners[first + 2]]
+	var next: int = 0
+	while next < ends.size():
+		var at: int = corners.find(ends[next])
+		while at != -1:
+			var other: int = at - at % 3
+			if _is_drawn(corners, other, direction):
+				var hit: Variant = Geometry3D.ray_intersects_triangle(place - direction * near * 2.0,
+						direction, corners[other], corners[other + 1], corners[other + 2])
+				if hit != null and place.distance_to(hit) < near:
+					return true
+				for corner: Vector3 in corners.slice(other, other + 3):
+					if absf(sheet.distance_to(corner)) < near and not ends.has(corner):
+						ends.append(corner)
+			at = corners.find(ends[next], at + 1)
+		next += 1
+	return false
 
 
 func _cast(triangles: Variant, screen_pos: Vector2) -> Dictionary:

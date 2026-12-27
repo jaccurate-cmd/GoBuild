@@ -2,7 +2,7 @@
 ##
 ## [method apply] keeps the part in front of the plane and can close the opening.
 ## To keep the part behind it, pass the flipped plane ([code]-plane[/code]).
-## To keep both, clip a copy with each.
+## To keep both, clip a copy with each, or use [method cut] to leave them joined.
 ##
 ## Modelled on the Clip tool in s&box's Hammer.  Faces the plane crosses are divided
 ## with [CutOperation], so the halves keep their UVs, materials and vertex colours.
@@ -38,9 +38,7 @@ static func apply(
 ) -> bool:
 	if not can_apply(mesh, plane):
 		return false
-	var sides: Array[int] = vertex_sides(mesh, plane)
-	_split_edges(mesh, plane, sides)
-	_split_faces(mesh, plane, sides)
+	var sides: Array[int] = _split(mesh, plane)
 
 	var behind: Array[int] = []
 	for fi: int in mesh.faces.size():
@@ -49,6 +47,16 @@ static func apply(
 	if cap:
 		_add_caps(mesh, plane, sides, behind, transform)
 	DeleteOperation.apply_faces(mesh, behind)
+	return true
+
+
+## Divide the faces that cross [param plane], which is in mesh space, and keep everything.
+## Returns [code]false[/code], leaving the mesh alone, when the plane misses it.
+static func cut(mesh: GoBuildMesh, plane: Plane) -> bool:
+	if not can_apply(mesh, plane):
+		return false
+	_split(mesh, plane)
+	mesh.rebuild_edges()
 	return true
 
 
@@ -63,6 +71,14 @@ static func can_apply(mesh: GoBuildMesh, plane: Plane) -> bool:
 # ---------------------------------------------------------------------------
 # Splitting along the plane
 # ---------------------------------------------------------------------------
+
+## Divide the faces that cross [param plane].  Returns the side of every vertex.
+static func _split(mesh: GoBuildMesh, plane: Plane) -> Array[int]:
+	var sides: Array[int] = vertex_sides(mesh, plane)
+	_split_edges(mesh, plane, sides)
+	_split_faces(mesh, plane, sides)
+	return sides
+
 
 ## 1 in front of the plane, -1 behind it, 0 on it, for every vertex.
 static func vertex_sides(mesh: GoBuildMesh, plane: Plane) -> Array[int]:

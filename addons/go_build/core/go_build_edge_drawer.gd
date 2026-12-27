@@ -31,8 +31,6 @@ const _LOOP_CUT_SCRIPT_E      := \
 		preload("res://addons/go_build/mesh/operations/loop_cut_operation.gd")
 const _SLIDE_SCRIPT_E         := \
 		preload("res://addons/go_build/mesh/operations/slide_operation.gd")
-const _CUT_SCRIPT_E           := \
-		preload("res://addons/go_build/mesh/operations/cut_operation.gd")
 const _HARD_EDGE_SCRIPT_E     := \
 		preload("res://addons/go_build/mesh/operations/hard_edge_operation.gd")
 const _RIP_SCRIPT_E            := \
@@ -113,9 +111,10 @@ func _ready() -> void:
 	_register_op(_slide_btn, _cond_edge_any)
 
 	_cut_btn = _op_button("Cut",
-		"Draw a cut line from a point on one edge to a point on another edge\n"
-		+ "of the same face, splitting it in two (K). Click to place each point;\n"
-		+ "Ctrl snaps the point to quarter steps, Esc leaves the tool.")
+		"Knife: click points to cut the faces between them (K). Start on an edge or\n"
+		+ "a corner; the line can cross several faces and turn inside one.\n"
+		+ "Hold Shift to line up with the last point.\n"
+		+ "Enter applies the cut, Backspace takes back a point, Esc cancels.")
 	_cut_btn.pressed.connect(_on_cut_pressed)
 	grid.add_child(_cut_btn)
 	_register_op(_cut_btn, _cond_has_mesh)
@@ -536,19 +535,13 @@ func _on_cut_pressed() -> void:
 	if _target.go_build_mesh == null:
 		return
 	var node: GoBuildMeshInstance = _target
-	var commit := func(
-			face_index: int,
-			edge_a: int,
-			t_a: float,
-			edge_b: int,
-			t_b: float,
-	) -> void:
-		if node == null or not is_instance_valid(node) or node != _target:
+	var commit := func(cut: GoBuildMesh, edges: Array[int]) -> void:
+		if not is_instance_valid(node) or node != _target:
 			return
-		var op := func(mesh: GoBuildMesh) -> void:
-			CutOperation.apply(
-					mesh, face_index, edge_a, t_a, edge_b, t_b)
-		_run_op("Cut Face", op, false)
+		var result: Dictionary = cut.take_snapshot()
+		_run_op("Cut", func(mesh: GoBuildMesh) -> void: mesh.restore_snapshot(result))
+		if node.selection.get_mode() == SelectionManager.Mode.EDGE:
+			node.selection.set_selected_edges(edges)
 	_plugin.call("begin_cut_tool", commit)
 
 

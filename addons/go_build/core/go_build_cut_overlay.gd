@@ -2,9 +2,10 @@
 ##
 ## Consumes the screen-space dictionary produced by
 ## [method GoBuildCutController.overlay_data] or
-## [method GoBuildClipController.overlay_data]: a marker on each cut point, a
-## dashed rubber-band line between them, and the status line naming the step the
-## tool is waiting on.
+## [method GoBuildClipController.overlay_data]: the cut so far, a marker on the
+## last point and at the mouse, a dashed rubber-band line between them (over the
+## points in [code]way[/code], if there are any), and the
+## status line naming the step the tool is waiting on.
 ##
 ## The line turns red when the pending cut would be rejected, which is the same
 ## test the commit uses — so a red line always means "this click will do
@@ -39,8 +40,13 @@ static func draw(overlay: Control, data: Dictionary) -> void:
 	var anchor: Vector2 = data.get("anchor", Vector2.ZERO)
 	var cursor: Vector2 = data.get("cursor", Vector2.ZERO)
 
+	var path: PackedVector2Array = data.get("path", PackedVector2Array())
+	if not path.is_empty():
+		overlay.draw_multiline(path, _ANCHOR_COLOR, _LINE_WIDTH)
 	if has_anchor and has_cursor:
-		overlay.draw_dashed_line(anchor, cursor, color, _LINE_WIDTH, _DASH_LENGTH)
+		var way: PackedVector2Array = data.get("way", PackedVector2Array([anchor, cursor]))
+		for i: int in way.size() - 1:
+			overlay.draw_dashed_line(way[i], way[i + 1], color, _LINE_WIDTH, _DASH_LENGTH)
 	if has_anchor:
 		_draw_marker(overlay, anchor, _ANCHOR_COLOR)
 	if has_cursor:

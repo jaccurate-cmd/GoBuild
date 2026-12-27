@@ -160,6 +160,7 @@ const _DRAG_CTRL      := preload("res://addons/go_build/core/go_build_drag_contr
 const _WALL_PLAN      := preload("res://addons/go_build/core/go_build_wall_plan.gd")
 const _SHAPE_DRAW_CTRL := preload("res://addons/go_build/core/go_build_shape_draw_controller.gd")
 const _SHAPE_DRAW_OVER := preload("res://addons/go_build/core/go_build_shape_draw_overlay.gd")
+const _KNIFE_OP       := preload("res://addons/go_build/mesh/operations/knife_operation.gd")
 const _CUT_CTRL       := preload("res://addons/go_build/core/go_build_cut_controller.gd")
 const _CUT_OVERLAY    := preload("res://addons/go_build/core/go_build_cut_overlay.gd")
 const _GRID           := preload("res://addons/go_build/core/go_build_grid.gd")

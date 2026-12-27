@@ -64,6 +64,8 @@ var _mouse: Vector2 = Vector2.INF
 ## The vertex that the move snaps to while Alt is held, in world space, or
 ## [constant Vector3.INF].
 var _vertex_target: Vector3 = Vector3.INF
+## What the dragged mesh hides from vertex snap, once that is used.
+var _moved_cover: GoBuildVertexSnap.MovedCover = null
 
 var _overlay_anchor: Vector2 = Vector2.ZERO
 var _overlay_vp_size: Vector2 = Vector2.ZERO
@@ -91,6 +93,7 @@ func begin(op: GoBuildDragOperation, overlay_only: bool = false) -> void:
 	_grab = Vector3.INF
 	_mouse = op.press_position
 	_vertex_target = Vector3.INF
+	_moved_cover = null
 
 	_compute_scale_reach(op)
 
@@ -419,9 +422,15 @@ func _update_gizmo_drag(
 		return
 
 	_mouse += frame_delta
-	_vertex_target = GoBuildVertexSnap.find(camera, _mouse, op.snap_meshes, node,
-			{} if op.moves_only_pivot else op.initial_vertex_positions) \
-			if _is_vertex_snapping() else Vector3.INF
+	_vertex_target = Vector3.INF
+	if _is_vertex_snapping():
+		var moved: Dictionary = {} if op.moves_only_pivot else op.initial_vertex_positions
+		if _moved_cover == null:
+			_moved_cover = GoBuildVertexSnap.MovedCover.new(node, moved)
+		_vertex_target = GoBuildVertexSnap.find(
+				camera, _mouse, op.snap_meshes, node, moved, _moved_cover)
+	elif _moved_cover != null:
+		_moved_cover.target = Vector3.INF
 	op.is_shift_taken = op.is_shift_taken and shift_pressed
 	var is_precise: bool = shift_pressed and not op.is_shift_taken
 	var precision_mult: float = _PRECISION_MULTIPLIER_VAL if is_precise else 1.0

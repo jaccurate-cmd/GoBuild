@@ -82,6 +82,11 @@ func test_shift_x_switches_sides_then_keeps_both() -> void:
 	assert_float(_width(node)).is_equal_approx(2.0 - front, 1e-3)
 	_press(controller, KEY_X, true)
 	assert_float(_width(node)).is_equal_approx(2.0, 1e-3)
+	_press(controller, KEY_X, true)
+	assert_int(controller._keep).is_equal(GoBuildClipController.Keep.JOINED)
+	assert_float(_width(node)).is_equal_approx(2.0, 1e-3)
+	_press(controller, KEY_X, true)
+	assert_float(_width(node)).is_equal_approx(front, 1e-3)
 	# Plain X is the delete shortcut, not ours.
 	assert_int(_press(controller, KEY_X)).is_equal(0)
 

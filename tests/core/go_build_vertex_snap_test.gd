@@ -90,6 +90,127 @@ func test_the_front_one_counts_of_vertices_behind_each_other() -> void:
 	assert_vector(_find(Vector3(1, 1, -1))).is_equal(Vector3(1, 1, 1))
 
 
+func test_vertices_behind_faces_do_not_count() -> void:
+	assert_bool(_find(Vector3(-1, -1, -1)).is_finite()).is_false()
+	var there: Vector3 = _other.position + Vector3(-1, 1, 1)
+	assert_vector(_find(there)).is_equal(there)
+	var wall: GoBuildMeshInstance = _add_cube(Vector3(3.5, 4, 9))
+	var at: Vector2 = _camera.unproject_position(there)
+	assert_bool(GoBuildVertexSnap.find(
+			_camera, at, [_node, _other, wall]).is_finite()).is_false()
+	wall.visible = false
+	assert_vector(GoBuildVertexSnap.find(_camera, at, [_node, _other, wall])).is_equal(there)
+
+
+func test_faces_turned_away_and_hidden_faces_cover_nothing() -> void:
+	for fi: int in _node.go_build_mesh.faces.size():
+		_node.go_build_mesh.faces[fi].hidden = true
+	_node.go_build_mesh.faces[0].hidden = false
+	_node.go_build_mesh.faces[0].vertex_indices.reverse()
+	_node.bake()
+	# Look at that face from behind, with one of its corners in front of the camera.
+	var ring: Array[int] = _node.go_build_mesh.faces[0].vertex_indices
+	var normal: Vector3 = _node.go_build_mesh.compute_face_normal(_node.go_build_mesh.faces[0])
+	var middle: Vector3 = _node.go_build_mesh.compute_centroid(ring)
+	_camera.look_at_from_position(
+			middle - normal * 6.0 + Vector3(0.3, 0.2, 0.1), middle, Vector3(0.1, 1, 0.2))
+	assert_bool(GoBuildVertexSnap.is_seen(_camera, middle + normal, [_node])).is_true()
+	_node.set_edit_cull_override(true)
+	assert_bool(GoBuildVertexSnap.is_seen(_camera, middle + normal, [_node])).is_false()
+
+
+func test_what_is_dragged_does_not_cover_the_target() -> void:
+	var mesh: GoBuildMesh = _node.go_build_mesh
+	var all: Dictionary = {}
+	for vi: int in mesh.vertices.size():
+		all[vi] = mesh.vertices[vi]
+	var behind := Vector3(-1, -1, -1)
+	var nodes: Array[GoBuildMeshInstance] = [_node]
+	# The whole mesh gets out of the way, but not when only one corner moves.
+	assert_bool(GoBuildVertexSnap.is_seen(_camera, behind, nodes, _node,
+			GoBuildVertexSnap.MovedCover.new(_node, all))).is_true()
+	var corner: Dictionary = {}
+	for vi: int in all:
+		if all[vi].is_equal_approx(Vector3.ONE):
+			corner[vi] = all[vi]
+	var cover := GoBuildVertexSnap.MovedCover.new(_node, corner)
+	for vi: int in corner:
+		mesh.vertices[vi] = Vector3(1.1, 1.2, 1.1)
+	assert_bool(GoBuildVertexSnap.is_seen(_camera, behind, nodes, _node, cover)).is_false()
+
+
+func test_what_a_drag_uncovers_can_be_snapped_to_and_is_kept() -> void:
+	_other.position = Vector3(0, 0.2, -4)
+	_camera.look_at_from_position(Vector3(0.2, 0.5, 10), Vector3.ZERO)
+	var there: Vector3 = _other.position + Vector3(0.9999, 1, 1)
+	there.x = 1.0
+	var at: Vector2 = _camera.unproject_position(there)
+	var mesh: GoBuildMesh = _node.go_build_mesh
+	var top: Dictionary = {}
+	for vi: int in mesh.vertices.size():
+		if mesh.vertices[vi].y > 0.0:
+			top[vi] = mesh.vertices[vi] + Vector3(0, 3, 0)
+			mesh.vertices[vi] = top[vi]
+	var cover := GoBuildVertexSnap.MovedCover.new(_node, top)
+	var nodes: Array[GoBuildMeshInstance] = [_node, _other]
+	assert_bool(GoBuildVertexSnap.find(
+			_camera, at, nodes, _node, top, cover).is_finite()).is_false()
+	for vi: int in top:
+		mesh.vertices[vi].y = -0.9
+	assert_vector(GoBuildVertexSnap.find(
+			_camera, at, nodes, _node, top, cover)).is_equal(there)
+	for vi: int in top:
+		mesh.vertices[vi].y = 4.0
+	assert_vector(GoBuildVertexSnap.find(
+			_camera, at, nodes, _node, top, cover)).is_equal(there)
+
+
+func test_a_far_orthogonal_camera_sees_no_vertices_behind_thin_walls() -> void:
+	_other.visible = false
+	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_camera.size = 6.0
+	_camera.far = 4000.0
+	_camera.look_at_from_position(Vector3(0, 0, 2000), Vector3.ZERO)
+	assert_bool(GoBuildVertexSnap.is_seen(_camera, Vector3(0.5, 0.5, 0.95), [_node])).is_false()
+	assert_bool(GoBuildVertexSnap.is_seen(_camera, Vector3(0.5, 0.5, 1), [_node])).is_true()
+
+
+func test_a_sheet_with_two_sides_covers_from_both() -> void:
+	var mesh := GoBuildMesh.new()
+	mesh.vertices = [Vector3(-2, -2, 0), Vector3(2, -2, 0), Vector3(2, 2, 0), Vector3(-2, 2, 0)]
+	for ring: Array in [[0, 1, 2, 3], [3, 2, 1, 0]]:
+		var face := GoBuildFace.new()
+		face.vertex_indices.assign(ring)
+		mesh.faces.append(face)
+	mesh.rebuild_edges()
+	_node.go_build_mesh = mesh
+	for side: float in [-1.0, 1.0]:
+		_camera.look_at_from_position(Vector3(0.4, 0.3, 5 * side), Vector3.ZERO)
+		assert_bool(GoBuildVertexSnap.is_seen(
+				_camera, Vector3(0.1, 0.2, -side), [_node])).is_false()
+
+
+func test_a_round_sheet_with_two_sides_covers_everywhere() -> void:
+	var mesh := GoBuildMesh.new()
+	var ring: Array[int] = []
+	for i: int in 12:
+		mesh.vertices.append(Vector3(cos(i * TAU / 12), sin(i * TAU / 12), 0) * 2.0)
+		ring.append(i)
+	for k: int in 2:
+		var face := GoBuildFace.new()
+		face.vertex_indices.assign(ring)
+		mesh.faces.append(face)
+		ring.reverse()
+	mesh.rebuild_edges()
+	_node.go_build_mesh = mesh
+	for side: float in [-1.0, 1.0]:
+		_camera.look_at_from_position(Vector3(0.4, 0.3, 8 * side), Vector3.ZERO)
+		for i: int in 200:
+			var point: Vector3 = Vector3.RIGHT.rotated(Vector3.BACK, i * 0.7) * (i % 17) * 0.08
+			assert_bool(GoBuildVertexSnap.is_seen(
+					_camera, point - Vector3(0, 0, side * 0.3), [_node])).is_false()
+
+
 func test_moves_end_level_with_the_vertex() -> void:
 	_hold_alt(true)
 	_node.rotation.y = 0.4

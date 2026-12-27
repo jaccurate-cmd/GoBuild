@@ -1,334 +1,307 @@
-## GdUnit4 tests for [GoBuildCutController].
-##
-## Covers the parts of the interactive cut tool that do not need a live editor
-## camera: the state machine, which edges are eligible for the second cut point,
-## the Ctrl quarter-step snap, and the tuple handed to the commit callback.
-##
-## The screen-space picking itself needs a real [Camera3D] in an editor viewport
-## and is left to manual verification; everything it feeds is covered here.
+## Tests for [GoBuildCutController], with a camera in a viewport.
 @tool
 extends GdUnitTestSuite
 
 # Self-preloads — dependency order, per the self-preload rule.
 const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
-const _FACE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _CUBE_SCRIPT          := preload(
+		"res://addons/go_build/mesh/generators/cube_generator.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
+const _PLANE_SCRIPT         := preload(
+		"res://addons/go_build/mesh/generators/plane_generator.gd")
 const _CUT_CTRL_SCRIPT      := preload("res://addons/go_build/core/go_build_cut_controller.gd")
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-## Two quads sharing the interior edge v1↔v2, matching the cut operation tests.
-func _make_mesh() -> GoBuildMesh:
-	var mesh := GoBuildMesh.new()
-	mesh.vertices = [
-		Vector3(0.0, 0.0, 0.0),
-		Vector3(1.0, 0.0, 0.0),
-		Vector3(1.0, 0.0, 1.0),
-		Vector3(0.0, 0.0, 1.0),
-		Vector3(2.0, 0.0, 0.0),
-		Vector3(2.0, 0.0, 1.0),
-	]
-	var f0 := GoBuildFace.new()
-	f0.vertex_indices = [0, 1, 2, 3]
-	f0.uvs = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	var f1 := GoBuildFace.new()
-	f1.vertex_indices = [1, 4, 5, 2]
-	f1.uvs = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	mesh.faces.append(f0)
-	mesh.faces.append(f1)
-	mesh.rebuild_edges()
-	return mesh
+var _camera: Camera3D
+var _node: GoBuildMeshInstance
+var _controller: GoBuildCutController
+var _commits: Array = []
 
 
-func _make_node() -> GoBuildMeshInstance:
-	var node: GoBuildMeshInstance = auto_free(GoBuildMeshInstance.new())
-	add_child(node)
-	node.go_build_mesh = _make_mesh()
-	return node
+func before_test() -> void:
+	_commits.clear()
+	var viewport: SubViewport = auto_free(SubViewport.new())
+	viewport.size = Vector2i(1200, 800)
+	add_child(viewport)
+	_camera = Camera3D.new()
+	viewport.add_child(_camera)
+	_camera.look_at_from_position(Vector3(3, 4, 6), Vector3.ZERO)
+	_node = GoBuildMeshInstance.new()
+	viewport.add_child(_node)
+	_node.go_build_mesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	_controller = GoBuildCutController.new()
+	_controller.grid.chosen_size = 0.25
+	_controller.start(_node, func(mesh: GoBuildMesh, edges: Array[int]) -> void:
+		_commits.append([mesh, edges]))
 
 
-func _armed(commit_fn: Callable = Callable()) -> GoBuildCutController:
-	var controller := GoBuildCutController.new()
-	controller.start(_make_node(), commit_fn)
-	return controller
+func _click(at: Vector3, ctrl: bool = false, shift: bool = false) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		event.ctrl_pressed = ctrl
+		event.shift_pressed = shift
+		event.position = _camera.unproject_position(_node.global_transform * at)
+		assert_int(_controller.handle_input(_camera, event)).is_equal(1)
 
 
-func _key(keycode: Key, pressed: bool = true) -> InputEventKey:
+func _press(keycode: Key, ctrl: bool = false) -> int:
 	var event := InputEventKey.new()
 	event.keycode = keycode
-	event.pressed = pressed
-	return event
+	event.ctrl_pressed = ctrl
+	event.pressed = true
+	return _controller.handle_input(_camera, event)
 
 
-func _click(
-		pressed: bool = true,
-		button: MouseButton = MOUSE_BUTTON_LEFT,
-) -> InputEventMouseButton:
+func _path() -> PackedVector3Array:
+	return _controller._knife.path
+
+
+func test_points_go_onto_corners_edges_and_the_grid() -> void:
+	_click(Vector3(0.02, 0.1, 1))  # Not near an edge, so the cut cannot start here.
+	assert_int(_path().size()).is_equal(0)
+	_click(Vector3(-0.98, 0.98, 1))
+	assert_vector(_path()[0]).is_equal(Vector3(-1, 1, 1))
+	_click(Vector3(0.3, 0.2, 1))
+	assert_vector(_path()[1]).is_equal_approx(Vector3(0.25, 0.25, 1), Vector3.ONE * 1e-3)
+	_click(Vector3(0.99, 0.55, 1))
+	assert_vector(_path()[2]).is_equal_approx(Vector3(1, 0.5, 1), Vector3.ONE * 1e-3)
+	_click(Vector3(1, 0.3, 0.33), true)
+	assert_vector(_path()[3]).is_equal_approx(Vector3(1, 0.3, 0.33), Vector3.ONE * 1e-2)
+
+
+func test_the_real_mesh_only_changes_when_the_cut_is_applied() -> void:
+	_click(Vector3(-1, 0, 1))
+	_click(Vector3(1, 0, 1))
+	assert_int(_node.go_build_mesh.faces.size()).is_equal(6)
+	assert_int(_press(KEY_SPACE)).is_equal(1)
+	assert_int(_commits.size()).is_equal(1)
+	assert_int(_commits[0][0].faces.size()).is_equal(7)
+	assert_int(_commits[0][1].size()).is_equal(1)
+	assert_bool(_controller.is_active()).is_true()
+	assert_int(_path().size()).is_equal(0)
+	_press(KEY_ENTER)
+	assert_int(_commits.size()).is_equal(1)
+	_click(Vector3(-1, 0, 1))
+	_click(Vector3(1, 0, -1))
+	_press(KEY_ENTER)
+	assert_int(_commits[1][0].faces.size()).is_equal(8)
+	assert_bool(_controller.is_active()).is_false()
+
+
+func test_backspace_and_ctrl_z_take_back_points() -> void:
+	assert_int(_press(KEY_Z, true)).is_equal(0)
+	_click(Vector3(-1, 0, 1))
+	_click(Vector3(1, 0, 1))
+	_click(Vector3(1, 0, -1))
+	assert_int(_press(KEY_BACKSPACE)).is_equal(1)
+	var held := InputEventKey.new()
+	held.keycode = KEY_Z
+	held.ctrl_pressed = true
+	held.pressed = true
+	held.echo = true
+	assert_int(_controller.handle_input(_camera, held)).is_equal(1)
+	assert_int(_controller._knife.mesh.faces.size()).is_equal(7)
+	assert_int(_press(KEY_Z, true)).is_equal(1)
+	assert_int(_controller._knife.mesh.faces.size()).is_equal(6)
+	_press(KEY_BACKSPACE)
+	assert_bool(_controller._knife.has_begun()).is_false()
+	assert_int(_controller._knife.mesh.vertices.size()).is_equal(
+			_node.go_build_mesh.vertices.size())
+
+
+func test_escape_drops_the_cut_then_leaves() -> void:
+	_click(Vector3(-1, 0, 1))
+	assert_int(_press(KEY_ESCAPE)).is_equal(1)
+	assert_bool(_controller._knife.has_begun()).is_false()
+	assert_bool(_controller.is_active()).is_true()
+	_press(KEY_ESCAPE)
+	assert_bool(_controller.is_active()).is_false()
+	assert_int(_controller.handle_input(_camera, InputEventMouseMotion.new())).is_equal(0)
+
+
+func test_camera_buttons_and_motion_pass_through() -> void:
 	var event := InputEventMouseButton.new()
-	event.button_index = button
-	event.pressed = pressed
-	return event
-
-
-# ---------------------------------------------------------------------------
-# Lifecycle
-# ---------------------------------------------------------------------------
-
-func test_controller_starts_idle() -> void:
-	var controller := GoBuildCutController.new()
-	assert_bool(controller.is_active()).is_false()
-	assert_int(controller.get_state()).is_equal(GoBuildCutController.CutState.IDLE)
-
-
-func test_start_arms_the_tool_on_the_node() -> void:
-	var node := _make_node()
-	var controller := GoBuildCutController.new()
-	controller.start(node, Callable())
-	assert_bool(controller.is_active()).is_true()
-	assert_int(controller.get_state()).is_equal(GoBuildCutController.CutState.ARMED)
-	assert_object(controller.get_node_target()).is_equal(node)
-
-
-func test_cancel_returns_to_idle_and_releases_the_node() -> void:
-	var controller := _armed()
-	controller.cancel()
-	assert_bool(controller.is_active()).is_false()
-	assert_object(controller.get_node_target()).is_null()
-
-
-func test_idle_controller_ignores_input() -> void:
-	var controller := GoBuildCutController.new()
-	assert_int(controller.handle_input(null, _click())).is_equal(0)
-	assert_int(controller.handle_input(null, _key(KEY_ESCAPE))).is_equal(0)
-
-
-# ---------------------------------------------------------------------------
-# Escape steps back one stage at a time
-# ---------------------------------------------------------------------------
-
-func test_escape_while_armed_leaves_the_tool() -> void:
-	var controller := _armed()
-	assert_int(controller.handle_input(null, _key(KEY_ESCAPE))).is_equal(1)
-	assert_bool(controller.is_active()).is_false()
-
-
-func test_escape_while_placed_drops_the_anchor_but_stays_armed() -> void:
-	var controller := _armed()
-	controller._state = GoBuildCutController.CutState.PLACED
-	controller._anchor = {"edge": 0, "face": 0, "t": 0.5}
-	assert_int(controller.handle_input(null, _key(KEY_ESCAPE))).is_equal(1)
-	assert_int(controller.get_state()).is_equal(GoBuildCutController.CutState.ARMED)
-	assert_bool(controller._anchor.is_empty()).is_true()
-
-
-func test_reset_anchor_returns_to_armed_without_leaving_the_tool() -> void:
-	var controller := _armed()
-	controller._state = GoBuildCutController.CutState.PLACED
-	controller._anchor = {"edge": 0, "face": 0, "t": 0.5}
-	controller.reset_anchor()
-	assert_bool(controller.is_active()).is_true()
-	assert_int(controller.get_state()).is_equal(GoBuildCutController.CutState.ARMED)
-	assert_bool(controller._anchor.is_empty()).is_true()
-
-
-func test_reset_anchor_does_not_arm_an_idle_tool() -> void:
-	var controller := GoBuildCutController.new()
-	controller.reset_anchor()
-	assert_bool(controller.is_active()).is_false()
-
-
-func test_key_release_is_not_consumed() -> void:
-	var controller := _armed()
-	assert_int(controller.handle_input(null, _key(KEY_ESCAPE, false))).is_equal(0)
-	assert_bool(controller.is_active()).is_true()
-
-
-# ---------------------------------------------------------------------------
-# Event routing — what the tool claims and what it lets through
-# ---------------------------------------------------------------------------
-
-func test_left_click_is_always_consumed() -> void:
-	# Consumed even when nothing is under the cursor, so a stray click can never
-	# fall through and change the selection.
-	var controller := _armed()
-	assert_int(controller.handle_input(null, _click(true))).is_equal(1)
-	assert_int(controller.handle_input(null, _click(false))).is_equal(1)
-
-
-func test_right_and_middle_clicks_pass_through_for_camera_navigation() -> void:
-	var controller := _armed()
-	assert_int(controller.handle_input(null, _click(true, MOUSE_BUTTON_RIGHT))).is_equal(0)
-	assert_int(controller.handle_input(null, _click(true, MOUSE_BUTTON_MIDDLE))).is_equal(0)
-
-
-func test_mouse_motion_is_not_consumed() -> void:
-	var controller := _armed()
-	assert_int(controller.handle_input(null, InputEventMouseMotion.new())).is_equal(0)
-
-
-func test_click_with_nothing_pickable_leaves_the_state_alone() -> void:
-	# No camera means _pick finds nothing; the tool must stay armed rather than
-	# anchoring on garbage.
-	var controller := _armed()
-	controller.handle_input(null, _click(true))
-	assert_int(controller.get_state()).is_equal(GoBuildCutController.CutState.ARMED)
-
-
-# ---------------------------------------------------------------------------
-# Candidate edges for the second cut point
-# ---------------------------------------------------------------------------
-
-func test_candidate_edges_cover_both_faces_around_an_interior_edge() -> void:
-	var mesh := _make_mesh()
-	var interior: int = mesh.find_edge(1, 2)
-	var candidates: Array[Dictionary] = GoBuildCutController.candidate_edges(mesh, interior)
-	# Two quads, 7 distinct edges total, minus the seed edge itself.
-	assert_int(candidates.size()).is_equal(6)
-
-
-func test_candidate_edges_exclude_the_seed_edge() -> void:
-	var mesh := _make_mesh()
-	var seed: int = mesh.find_edge(0, 1)
-	for candidate in GoBuildCutController.candidate_edges(mesh, seed):
-		assert_int(int(candidate["edge"])).is_not_equal(seed)
-
-
-func test_each_candidate_names_a_face_that_owns_both_edges() -> void:
-	var mesh := _make_mesh()
-	var seed: int = mesh.find_edge(1, 2)
-	for candidate in GoBuildCutController.candidate_edges(mesh, seed):
-		var fi: int = int(candidate["face"])
-		var face_edges: Array[int] = mesh.edges_of_face(fi)
-		assert_bool(face_edges.has(seed)).is_true()
-		assert_bool(face_edges.has(int(candidate["edge"]))).is_true()
-
-
-func test_candidate_edges_of_a_boundary_edge_stay_on_its_one_face() -> void:
-	var mesh := _make_mesh()
-	var boundary: int = mesh.find_edge(3, 0)
-	var candidates: Array[Dictionary] = GoBuildCutController.candidate_edges(mesh, boundary)
-	assert_int(candidates.size()).is_equal(3)
-	for candidate in candidates:
-		assert_int(int(candidate["face"])).is_equal(0)
-
-
-func test_candidate_edges_of_an_invalid_index_is_empty() -> void:
-	var mesh := _make_mesh()
-	assert_array(GoBuildCutController.candidate_edges(mesh, -1)).is_empty()
-	assert_array(GoBuildCutController.candidate_edges(mesh, 999)).is_empty()
-	assert_array(GoBuildCutController.candidate_edges(null, 0)).is_empty()
-
-
-# ---------------------------------------------------------------------------
-# Ctrl quarter-step snap
-# ---------------------------------------------------------------------------
-
-func test_snap_t_is_a_passthrough_without_the_modifier() -> void:
-	assert_float(GoBuildCutController.snap_t(0.37, false)).is_equal_approx(0.37, 0.0001)
-
-
-func test_snap_t_quantises_to_quarter_steps() -> void:
-	assert_float(GoBuildCutController.snap_t(0.37, true)).is_equal_approx(0.25, 0.0001)
-	assert_float(GoBuildCutController.snap_t(0.60, true)).is_equal_approx(0.5, 0.0001)
-	assert_float(GoBuildCutController.snap_t(0.80, true)).is_equal_approx(0.75, 0.0001)
-
-
-func test_snap_t_leaves_endpoints_exact() -> void:
-	# Vertex snapping already landed the point on a corner; the modifier must
-	# not nudge it back off.
-	assert_float(GoBuildCutController.snap_t(0.0, true)).is_equal_approx(0.0, 0.0001)
-	assert_float(GoBuildCutController.snap_t(1.0, true)).is_equal_approx(1.0, 0.0001)
-
-
-# ---------------------------------------------------------------------------
-# Commit
-# ---------------------------------------------------------------------------
-
-func test_commit_passes_the_face_and_both_cut_points_through() -> void:
-	var received: Array = []
-	var controller := _armed(func(
-			face_index: int,
-			edge_a: int,
-			t_a: float,
-			edge_b: int,
-			t_b: float,
-	) -> void:
-		received.assign([face_index, edge_a, t_a, edge_b, t_b])
-	)
-	var mesh: GoBuildMesh = controller.get_node_target().go_build_mesh
-	controller._state = GoBuildCutController.CutState.PLACED
-	controller._anchor = {"edge": mesh.find_edge(0, 1), "face": 0, "t": 0.25}
-	controller._hover = {"edge": mesh.find_edge(2, 3), "face": 0, "t": 0.75}
-
-	controller._commit()
-	assert_array(received).is_equal(
-			[0, mesh.find_edge(0, 1), 0.25, mesh.find_edge(2, 3), 0.75])
-
-
-func test_commit_rearms_for_the_next_cut() -> void:
-	var controller := _armed(func(_f: int, _a: int, _ta: float, _b: int, _tb: float) -> void:
-		pass
-	)
-	var mesh: GoBuildMesh = controller.get_node_target().go_build_mesh
-	controller._state = GoBuildCutController.CutState.PLACED
-	controller._anchor = {"edge": mesh.find_edge(0, 1), "face": 0, "t": 0.5}
-	controller._hover = {"edge": mesh.find_edge(2, 3), "face": 0, "t": 0.5}
-
-	controller._commit()
-	assert_int(controller.get_state()).is_equal(GoBuildCutController.CutState.ARMED)
-	assert_bool(controller._anchor.is_empty()).is_true()
-
-
-func test_commit_is_refused_when_the_cut_would_be_rejected() -> void:
-	# Both points land on the same corner — CutOperation would reject it, so the
-	# tool must keep the anchor instead of firing a no-op action.
-	var fired: Array[bool] = [false]
-	var controller := _armed(func(_f: int, _a: int, _ta: float, _b: int, _tb: float) -> void:
-		fired[0] = true
-	)
-	var mesh: GoBuildMesh = controller.get_node_target().go_build_mesh
-	controller._state = GoBuildCutController.CutState.PLACED
-	controller._anchor = {"edge": mesh.find_edge(0, 1), "face": 0, "t": 1.0}
-	controller._hover = {"edge": mesh.find_edge(1, 2), "face": 0, "t": 0.0}
-
-	controller._commit()
-	assert_bool(fired[0]).is_false()
-	assert_int(controller.get_state()).is_equal(GoBuildCutController.CutState.PLACED)
-
-
-# ---------------------------------------------------------------------------
-# Pending validity and overlay data
-# ---------------------------------------------------------------------------
-
-func test_pending_is_never_valid_before_the_anchor_is_down() -> void:
-	var controller := _armed()
-	assert_bool(controller.is_pending_valid()).is_false()
-
-
-func test_pending_is_valid_for_a_cut_the_operation_accepts() -> void:
-	var controller := _armed()
-	var mesh: GoBuildMesh = controller.get_node_target().go_build_mesh
-	controller._state = GoBuildCutController.CutState.PLACED
-	controller._anchor = {"edge": mesh.find_edge(0, 1), "face": 0, "t": 0.5}
-	controller._hover = {"edge": mesh.find_edge(2, 3), "face": 0, "t": 0.5}
-	assert_bool(controller.is_pending_valid()).is_true()
-
-
-func test_overlay_data_is_empty_while_idle_or_without_a_camera() -> void:
-	# No event has arrived, so no camera has been cached to project with.
-	var idle := GoBuildCutController.new()
-	assert_bool(idle.overlay_data().is_empty()).is_true()
-	assert_bool(_armed().overlay_data().is_empty()).is_true()
-
-
-func test_hint_text_names_the_step_the_tool_is_waiting_on() -> void:
-	var controller := _armed()
-	var armed_hint: String = controller.hint_text()
-	assert_str(armed_hint).is_not_empty()
-	controller._state = GoBuildCutController.CutState.PLACED
-	assert_str(controller.hint_text()).is_not_equal(armed_hint)
-	controller.cancel()
-	assert_str(controller.hint_text()).is_empty()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = true
+	assert_int(_controller.handle_input(_camera, event)).is_equal(0)
+	assert_int(_controller.handle_input(_camera, InputEventMouseMotion.new())).is_equal(0)
+	assert_int(_controller.grid_spot().size()).is_equal(0)
+
+
+func test_works_on_a_moved_turned_and_scaled_node() -> void:
+	_node.transform = Transform3D(Basis.from_euler(Vector3(0.2, 0.4, 0.1)).scaled(
+			Vector3(1.5, 0.7, 1.2)), Vector3(0.4, -0.3, 0.2))
+	_click(Vector3(-1, 0, 1), true)
+	_click(Vector3(1, 0, -1), true)
+	_press(KEY_ENTER)
+	assert_int(_commits[0][0].faces.size()).is_equal(8)
+
+
+func test_works_in_an_orthogonal_view() -> void:
+	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_camera.size = 6.0
+	_camera.look_at_from_position(Vector3(0, 0, 10), Vector3.ZERO)
+	_click(Vector3(-1, 0, 1))
+	_click(Vector3(1, 0.5, 1))
+	_press(KEY_ENTER)
+	assert_int(_commits[0][0].faces.size()).is_equal(7)
+
+
+func test_shift_lines_up_with_the_last_point() -> void:
+	_click(Vector3(-1, 0.25, 1))
+	_click(Vector3(0.3, 0.33, 1), false, true)
+	assert_vector(_path()[1]).is_equal_approx(Vector3(0.25, 0.25, 1), Vector3.ONE * 1e-3)
+	_click(Vector3(0.31, -0.3, 1), true, true)
+	assert_vector(_path()[2]).is_equal_approx(Vector3(0.25, -0.3, 1), Vector3.ONE * 1e-2)
+	# Near the edge it goes onto it.
+	_click(Vector3(0.96, -0.2, 1), true, true)
+	assert_vector(_path()[3]).is_equal_approx(Vector3(1, _path()[2].y, 1), Vector3.ONE * 1e-3)
+	# And straight on around the corner.
+	_click(Vector3(1, -0.2, -0.97), true, true)
+	assert_vector(_path()[4]).is_equal_approx(Vector3(1, _path()[2].y, -1), Vector3.ONE * 1e-3)
+	assert_bool(_controller.overlay_data()["valid"]).is_true()
+
+
+func test_shift_goes_level_over_several_faces() -> void:
+	_click(Vector3(-1, 0.25, 1))
+	var shift := InputEventKey.new()
+	shift.keycode = KEY_SHIFT
+	shift.pressed = true
+	_controller._mouse = _camera.unproject_position(Vector3(1, 0.4, -0.95))
+	assert_int(_controller.handle_input(_camera, shift)).is_equal(0)
+	assert_int(_controller.overlay_data()["way"].size()).is_equal(3)
+	_click(Vector3(1, 0.4, -0.95), false, true)
+	assert_int(_path().size()).is_equal(3)
+	for point: Vector3 in _path():
+		assert_float(point.y).is_equal_approx(0.25, 1e-3)
+	# Keys still work while Shift is held.
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.shift_pressed = true
+	enter.pressed = true
+	assert_int(_controller.handle_input(_camera, enter)).is_equal(1)
+	assert_int(_commits[0][0].faces.size()).is_equal(8)
+
+
+func test_shift_lines_up_from_a_face_beside_the_line() -> void:
+	_node.go_build_mesh = PlaneGenerator.generate(4.0, 4.0, 40, 40)
+	_controller.reset_cut()
+	_click(Vector3(-2, 0, -0.95), true)
+	_click(Vector3(1.23, 0, -0.7), true, true)
+	assert_vector(_path()[-1]).is_equal_approx(
+			Vector3(1.23, 0, _path()[0].z), Vector3(0.05, 1e-3, 1e-3))
+
+
+func test_shift_does_not_flicker_along_edges() -> void:
+	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_camera.size = 6.0
+	_node.go_build_mesh = PlaneGenerator.generate(4.0, 4.0, 3, 3)
+	_controller.reset_cut()
+	_click(Vector3(-1, 0, 2), true)
+	var from: Vector2 = _camera.unproject_position(Vector3(0.3, 0, 1.8))
+	var to: Vector2 = _camera.unproject_position(Vector3(0.3, 0, -1.8))
+	var switches: int = 0
+	var before := Vector3.ZERO
+	for i: int in int(from.distance_to(to)):
+		_controller._mouse = from.move_toward(to, i)
+		_controller._point_at_mouse(true, true)
+		assert_object(_controller._hover).is_not_null()
+		switches += int(i > 0 and absf(before.dot(_controller._line_up_normal)) < 0.5)
+		before = _controller._line_up_normal
+	assert_int(switches).is_less(2)
+
+
+func test_shift_skips_the_plane_of_the_face_that_the_point_is_in() -> void:
+	_click(Vector3(-1, 1, 1))
+	_click(Vector3(0, 1, 0.25))
+	_controller._mouse = _camera.unproject_position(Vector3(1, 0.8, 0.5))
+	_controller._point_at_mouse(false, true)
+	assert_vector(_controller._hover.position).is_equal_approx(
+			Vector3(1, 0.75, 0.25), Vector3.ONE * 1e-3)
+	assert_bool(_controller.overlay_data()["valid"]).is_true()
+
+
+## How far from the mouse, on the screen, a point goes that is lined up with the last one.
+func _lined_up_px(at: Vector2) -> float:
+	_controller._mouse = at
+	_controller._point_at_mouse(true, true)
+	if _controller._hover == null or _controller._steps.is_empty():
+		return INF
+	return at.distance_to(_camera.unproject_position(_controller._hover.position))
+
+
+func test_shift_does_not_jump_beside_an_edge() -> void:
+	_click(Vector3(1, -1, 1), true)
+	var edge: Vector2 = _camera.unproject_position(Vector3(-0.5, 1, 1))
+	for y: int in range(-4, 8):
+		assert_float(_lined_up_px(edge + Vector2(0, y))).is_less(9.0)
+
+
+func test_shift_finds_the_end_of_the_line_from_outside_the_mesh() -> void:
+	_node.go_build_mesh = PlaneGenerator.generate(4.0, 4.0, 16, 16)
+	_controller.reset_cut()
+	_click(Vector3(-1.0588, 0, -2), true)
+	var rim: Vector2 = _camera.unproject_position(Vector3(-0.85, 0, 2))
+	for y: int in [-4, 2, 5, 8]:
+		assert_float(_lined_up_px(rim + Vector2(0, y))).is_less(40.0)
+
+
+func test_shift_is_level_in_the_world_and_square_to_the_edge() -> void:
+	_node.transform = Transform3D(Basis.from_euler(Vector3(0, 0.3, 0.2)).scaled(
+			Vector3(1.5, 0.7, 1.2)), Vector3(0.4, -0.3, 0.2))
+	_click(Vector3(-0.2, 1, 1), true)
+	var start: Vector3 = _node.global_transform * _path()[0]
+	var edge: Vector3 = _node.global_basis * Vector3.RIGHT
+	for square: bool in [false, true]:
+		var down: Vector3 = Vector3.DOWN
+		if square:
+			down = edge.cross((_node.global_transform * Plane(Vector3.BACK)).normal)
+			down *= -signf(down.y)
+		var target: Vector3 = _node.global_transform.affine_inverse() * (start + down * 0.5)
+		target.z = 1.0
+		_click(target, true, true)
+		assert_int(_path().size()).is_equal(2)
+		var way: Vector3 = _node.global_transform * _path()[1] - start
+		if square:
+			assert_float(way.normalized().dot(edge.normalized())).is_equal_approx(0.0, 1e-3)
+		else:
+			assert_float(minf(absf(way.x), absf(way.z))).is_equal_approx(0.0, 1e-3)
+		_press(KEY_BACKSPACE)
+
+
+func test_corners_at_the_back_are_not_picked() -> void:
+	_camera.look_at_from_position(Vector3(0, 0, 40), Vector3.ZERO)
+	var center: Vector2 = _camera.unproject_position(Vector3.ZERO)
+	for x: int in range(-32, 33, 2):
+		for y: int in range(-32, 33, 2):
+			var spot: KnifeOperation.Spot = _controller._pick(
+					_camera, center + Vector2(x, y), 0.0)
+			assert_bool(spot == null or spot.position.z > 0.999).is_true()
+
+
+func test_edges_snap_to_grid_lines_and_the_middle() -> void:
+	var a := Vector3(0.1, 0, 0)
+	var b := Vector3(1.0, 0, 0)
+	assert_vector(GoBuildCutController.snap_to_edge(Vector3(0.7, 0, 0), a, b, 0.25)) \
+			.is_equal_approx(Vector3(0.75, 0, 0), Vector3.ONE * 1e-4)
+	assert_vector(GoBuildCutController.snap_to_edge(Vector3(0.56, 0, 0), a, b, 0.25)) \
+			.is_equal_approx(Vector3(0.55, 0, 0), Vector3.ONE * 1e-4)
+
+
+func test_overlay_shows_the_cut_and_turns_red_where_it_cannot_go() -> void:
+	_click(Vector3(-1, 0, 1))
+	_click(Vector3(1, 0, -1))
+	assert_bool(_controller.overlay_data()["valid"]).is_true()
+	var motion := InputEventMouseMotion.new()
+	motion.position = _camera.unproject_position(Vector3(0, 1, 0))
+	_controller.handle_input(_camera, motion)
+	var data: Dictionary = _controller.overlay_data()
+	assert_int(data["path"].size()).is_equal(4)
+	assert_vector(_controller.grid_spot()[1]).is_equal_approx(Vector3.UP, Vector3.ONE * 1e-3)
+	assert_bool(data["valid"]).is_true()
+	_click(Vector3(0, 1, 0))
+	# Back over the line that leads here.
+	motion.position = _camera.unproject_position(Vector3(1, 0, -1))
+	_controller.handle_input(_camera, motion)
+	assert_bool(_controller.overlay_data()["valid"]).is_false()

@@ -24,7 +24,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   mesh along a plane and keeps the part in front of it. In the viewport (`Shift+X`, or
   Clip in the General drawer) drag a line over the mesh, adjust its ends with a live
   preview, and apply with `Enter`, or `Space` to go on clipping. `Shift+X` switches
-  between the front, the back, and both as two meshes; `C` closes the cut with a face.
+  between the front, the back, both as two meshes, and both as one mesh, which only cuts the
+  faces along the line; `C` closes the cut with a face.
   Works on one mesh at a time. Ring-shaped openings, such as a cut through a pipe, stay
   open
 - **Mirror tool** — `Shift+M` (or Mirror in the General drawer), then drag a line as in
@@ -63,7 +64,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   while dragging. The box turns with the node. A label that would cover another is left out.
   Lengths in the toolbar turns them off
 - **Vertex snap** — hold `Alt` while dragging a move handle or the pivot, and it goes to the
-  vertex under the mouse, on any visible GoBuild mesh. An arrow or a square goes level with
+  vertex under the mouse, on any visible GoBuild mesh. Vertices behind faces do not count
+  (from Godot 4.5 on). An arrow or a square goes level with
   it. This had stopped working when the drags were unified, though the hints still showed it.
   The mark shows the vertex, and the cross the hidden mouse
 - **Movable pivot** — `T` (or Pivot in the General drawer) shows a handle that moves the point
@@ -184,12 +186,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   tidying up after a cut. A vertex qualifies at valence 2 within the angle tolerance;
   corners and triangle vertices are left alone. Edge drawer button + context menu (ID 29)
 
-- **Cut tool** — draw a line from a point on one edge to a point on another edge
-  of the same face to split it in two. Click to place each point; the preview line
-  turns red when the cut would be rejected. Points snap to corners, `Ctrl` snaps to
-  quarter steps along the edge, `Esc` drops the anchor and then leaves the tool.
-  Mid-edge cut points are inserted into neighbouring faces too, so the surface stays
-  watertight. Panel button in the Edge drawer or the `K` shortcut; one undo step per cut
+- **Cut tool** — a knife: click points on the mesh and press `Enter` to divide the faces
+  between them. Starts on an edge or a corner, goes straight across several faces, and can
+  turn inside one. Points go onto corners and edges near the mouse and snap to the grid;
+  `Backspace` takes one back. `Shift` lines the next point up with the last one, and the cut
+  then goes straight around corners. The line turns red where the cut cannot go. Neighbouring faces
+  get the new points too, so the surface stays watertight. `K`, or Cut in the Edge drawer
 - **Face Texture drawer** — each face can now keep its own texture axes, scale and offset,
   which stay in place as the mesh is edited. In Face mode:
   - **Align** to the world grid, to the face or to the current view, and turn by any angle

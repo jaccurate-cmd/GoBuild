@@ -233,6 +233,7 @@ func _enter_tree() -> void:
 	_mirror_controller = _MIRROR_CTRL_SCRIPT.new()
 	_gizmo_plugin.grid = _grid
 	_shape_draw_controller.grid = _grid
+	_cut_controller.grid = _grid
 	_clip_controller.grid = _grid
 	_mirror_controller.grid = _grid
 	_input_controller.setup(_gizmo_plugin, _panel, self, _drag_controller)
@@ -502,6 +503,8 @@ func _update_grid_view() -> void:
 		spot = _drag_controller.grid_spot(view)
 	elif has_node and _line_tool != null and _line_tool.is_active():
 		spot = _line_tool.grid_spot()
+	elif has_node and _cut_controller.is_active():
+		spot = _cut_controller.grid_spot()
 	if not spot.is_empty():
 		_grid_view.show(viewport.find_world_3d(), spot[0], spot[1], step)
 	elif has_node:
@@ -1226,34 +1229,20 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 				return brush_result
 	if _edited_node == null:
 		return 0
-	# Ahead of the shortcuts, because its keys mean something else outside the tool.
-	if _line_tool != null and _line_tool.is_active():
-		var line_result: int = _line_tool.handle_input(camera, event)
+	# Ahead of the shortcuts, because their keys mean something else outside the tools.  All
+	# mouse events are kept from the selection; those that a tool does not take move the camera.
+	var tool: RefCounted = _cut_controller if _cut_controller.is_active() else _line_tool
+	if tool != null and tool.is_active():
+		var tool_result: int = tool.handle_input(camera, event)
 		update_overlays()
-		if line_result != 0 or not event is InputEventKey:
-			return line_result
+		if tool_result != 0 or not event is InputEventKey:
+			return tool_result
 	var key_result: int = _handle_keyboard(event)
 	if key_result != 0:
 		return key_result
-	if _cut_controller != null and _cut_controller.is_active():
-		return _handle_cut_input(camera, event)
 	if _input_controller == null:
 		return 0
 	return _input_controller.process_input(_edited_node, camera, event)
-
-
-## Route viewport input to the cut tool while it is armed.
-##
-## Everything the selection controller would have acted on is withheld from
-## it, so clicking to place a cut point never changes the selection.  Events
-## the tool does not claim still return 0 so the editor keeps handling camera
-## navigation — orbiting mid-cut has to keep working.
-func _handle_cut_input(camera: Camera3D, event: InputEvent) -> int:
-	var result: int = _cut_controller.handle_input(camera, event)
-	# Cheap, and it covers the events the tool reacts to without claiming —
-	# a Ctrl press re-snaps the preview but is deliberately passed through.
-	update_overlays()
-	return result
 
 
 ## Draw the box-select rect, param-preview indicator, and mode / modifier hint label.
@@ -1898,10 +1887,8 @@ func _refresh_panel_context() -> void:
 
 ## Arm the interactive cut tool on the edited node.
 ##
-## [param commit_fn] is called as
-## [code]commit_fn(face_index, edge_a, t_a, edge_b, t_b)[/code] for each
-## confirmed cut; [GoBuildEdgeDrawer] supplies one that wraps
-## [CutOperation] in an undoable action.
+## [param commit_fn] is called as [code]commit_fn(mesh, edges)[/code] for each cut that is
+## applied; [GoBuildEdgeDrawer] supplies one that wraps it in an undoable action.
 func begin_cut_tool(commit_fn: Callable) -> void:
 	if _cut_controller == null or _edited_node == null:
 		return
@@ -2037,10 +2024,9 @@ func _on_selection_changed() -> void:
 
 
 func _on_mesh_changed() -> void:
-	# Edge indices are renumbered by every topology change, so a pending cut
-	# anchor is meaningless afterwards — including after an undo mid-cut.
+	# The cut was drawn on the old mesh.
 	if _cut_controller != null:
-		_cut_controller.reset_anchor()
+		_cut_controller.reset_cut()
 	if _line_tool != null:
 		_line_tool.on_mesh_changed()
 	update_overlays()

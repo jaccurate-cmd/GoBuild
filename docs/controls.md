@@ -118,7 +118,8 @@ needing to click a panel button.
 | `M` | Edge mode | Merge the two selected edges, or every touching pair of more | ✅ |
 | `Ctrl+B` | Edge mode | Bevel selected edges | 📋 |
 | `Ctrl+R` | Any | Loop cut — insert edge loop on hovered quad ring | 📋 |
-| `Shift+X` | Any | Clip — slice the mesh along a drawn line. In the tool: `Shift+X` side to keep, `C` cap, `Enter` apply, `Space` apply and continue, `Esc` cancel, `Ctrl` no snap | ✅ |
+| `K` | Any | Cut (knife) — click points to divide the faces between them. In the tool: `Enter` apply, `Space` apply and continue, `Backspace` / `Ctrl+Z` take back a point, `Esc` cancel, `Ctrl` no snap, `Shift` line up with the last point | ✅ |
+| `Shift+X` | Any | Clip — slice the mesh along a drawn line. In the tool: `Shift+X` front / back / both as two meshes / both as one mesh, `C` cap, `Enter` apply, `Space` apply and continue, `Esc` cancel, `Ctrl` no snap | ✅ |
 | `Shift+M` | Any | Mirror — mirror the mesh across a drawn line. In the tool: `Shift+X` new copy / join front / join back; other keys as in Clip | ✅ |
 | `Enter` / `Esc` / `X` | Object, during a boolean preview | Apply / cancel / swap the two meshes | ✅ |
 | Drag a side handle | Object | Resize the mesh; `Ctrl` no snap, `Esc` / right-click cancel | ✅ |

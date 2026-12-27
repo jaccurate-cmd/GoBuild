@@ -83,7 +83,8 @@ func _ready() -> void:
 
 	_clip_btn = _op_button("Clip",
 		"Slice the whole mesh along a line drawn over it (Shift+X).\n"
-		+ "Shift+X switches the side to keep, or keeps both as separate meshes.\n"
+		+ "Shift+X switches the side to keep, or keeps both, as two meshes\n"
+		+ "or as one that is only cut along the line.\n"
 		+ "C closes the cut with a face.  Ring-shaped openings, such as a cut\n"
 		+ "through a pipe, stay open.")
 	_clip_btn.pressed.connect(_on_clip_pressed)
@@ -638,7 +639,7 @@ func _on_clip_pressed() -> void:
 
 
 ## Clip [param node] along [param world_plane].  Keeping both parts leaves the front
-## in the node and puts the back in a new one beside it.
+## in the node and puts the back in a new one beside it, unless they stay joined.
 func _commit_clip(
 		world_plane: Plane, keep: GoBuildClipController.Keep, cap: bool,
 		node: GoBuildMeshInstance) -> void:
@@ -650,7 +651,10 @@ func _commit_clip(
 	var transform: Transform3D = node.global_transform
 	var snapshot: Dictionary = node.begin_edit()
 	var clip := func() -> void:
-		ClipOperation.apply(node.go_build_mesh, plane, cap, transform)
+		if keep == GoBuildClipController.Keep.JOINED:
+			ClipOperation.cut(node.go_build_mesh, plane)
+		else:
+			ClipOperation.apply(node.go_build_mesh, plane, cap, transform)
 
 	var ur: EditorUndoRedoManager = _plugin.get_undo_redo()
 	ur.create_action("Clip")

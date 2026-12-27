@@ -53,7 +53,7 @@ Core editing model. Users can switch between modes and move geometry.
 | Rotate handle | Rotate around selection pivot |
 | Scale handle | Scale around selection pivot |
 | Grid snap | Configurable snap increment; `Ctrl` modifier to toggle |
-| Vertex snap | Drag-to-snap to nearest vertex (`Alt` modifier), on any mesh |
+| Vertex snap | Drag-to-snap to nearest visible vertex (`Alt` modifier), on any mesh |
 
 ---
 

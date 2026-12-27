@@ -90,7 +90,7 @@ static func find_target(
 			if camera.is_position_behind(vertex):
 				continue
 			var distance: float = camera.unproject_position(vertex).distance_to(at)
-			if distance < nearest:
+			if distance < nearest and GoBuildVertexSnap.is_seen(camera, vertex, meshes):
 				nearest = distance
 				point = vertex
 		if point != null:

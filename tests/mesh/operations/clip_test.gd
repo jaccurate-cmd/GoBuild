@@ -72,6 +72,20 @@ func test_plane_that_misses_changes_nothing() -> void:
 	assert_bool(ClipOperation.apply(null, _ACROSS)).is_false()
 
 
+func test_cut_divides_the_faces_and_keeps_everything_in_one_mesh() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	assert_bool(ClipOperation.cut(mesh, Plane(Vector3.RIGHT, 0.25))).is_true()
+	assert_int(mesh.faces.size()).is_equal(10)
+	assert_float(_volume(mesh)).is_equal_approx(8.0, 1e-4)
+	var line: int = 0
+	for edge: GoBuildEdge in mesh.edges:
+		line += int(is_equal_approx(mesh.vertices[edge.vertex_a].x, 0.25)
+				and is_equal_approx(mesh.vertices[edge.vertex_b].x, 0.25))
+	assert_int(line).is_equal(4)
+	assert_bool(ClipOperation.cut(mesh, Plane(Vector3.RIGHT, 5.0))).is_false()
+	assert_int(mesh.faces.size()).is_equal(10)
+
+
 func test_capped_halves_are_solid_and_add_up() -> void:
 	var tilted := Plane(Vector3(1.0, 0.7, -0.4).normalized(), 0.13)
 	for whole: GoBuildMesh in [

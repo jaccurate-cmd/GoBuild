@@ -68,6 +68,11 @@ var edges: Array[GoBuildEdge] = []
 ## or walking a hole ([method GoBuildHalfEdgeGraph.boundary_loops]).
 var topology: GoBuildHalfEdgeGraph = GoBuildHalfEdgeGraph.new()
 
+## Turn this off to leave [member topology] empty, which halves the time that
+## [method rebuild_edges] takes.  For working copies that only use the edge list.
+var keeps_topology: bool = true
+
+
 ## Coincident-vertex group map.  Parallel to [member vertices] — same size.
 ## [code]coincident_groups[i][/code] is the canonical group ID for vertex [code]i[/code],
 ## defined as the lowest vertex index in the coincident set.
@@ -113,6 +118,12 @@ var _edge_lookup: Dictionary = {}
 ## and so change its triangulation, which would no longer line up with the UVs
 ## and normals already on the GPU.  Emptied by [method rebuild_edges].
 var _baked_triangles: Array = []
+
+## A box around each face, and the vertices that they were made from.  See
+## [method get_face_bounds].
+var _face_bounds: Array[AABB] = []
+var _bounds: AABB
+var _bounded_vertices: Array[Vector3] = []
 
 
 # ---------------------------------------------------------------------------
@@ -489,6 +500,31 @@ func _triangulate_face(face: GoBuildFace, normal: Vector3) -> Array:
 	return Triangulate.polygon(points, normal) if points.size() >= 3 else []
 
 
+## Like [method compute_aabb], but kept as long as [method get_face_bounds].
+func get_bounds() -> AABB:
+	get_face_bounds()
+	return _bounds
+
+
+## A box around each face, with some room, to rule out most faces before a closer look.
+## Kept until [method rebuild_edges] or until a vertex has moved.
+func get_face_bounds() -> Array[AABB]:
+	# Vertices are moved from many places, and comparing them all takes next to no time.
+	if _face_bounds.size() == faces.size() and _bounded_vertices == vertices:
+		return _face_bounds
+	_bounded_vertices = vertices.duplicate()
+	_bounds = compute_aabb()
+	_face_bounds.clear()
+	for face: GoBuildFace in faces:
+		var ring: Array[int] = face.vertex_indices
+		var box := AABB(vertices[ring[0]] if not ring.is_empty() else Vector3.ZERO, Vector3.ZERO)
+		for vi: int in ring:
+			box = box.expand(vertices[vi])
+		# Room for rounding, as most of these boxes are flat.
+		_face_bounds.append(box.grow(box.get_longest_axis_size() * 0.1 + 1e-4))
+	return _face_bounds
+
+
 ## Compute the area of a face, convex or concave.
 func compute_face_area(face: GoBuildFace) -> float:
 	return _ring_area_vector(face.vertex_indices).length() * 0.5
@@ -508,6 +544,7 @@ func rebuild_edges() -> void:
 	_face_to_edges.clear()
 	_edge_lookup.clear()
 	_baked_triangles.clear()
+	_face_bounds.clear()
 
 	# Build a fast lookup for persisted hard edges.
 	var hard_set: Dictionary = {}
@@ -554,6 +591,9 @@ func rebuild_edges() -> void:
 ## point every [member GoBuildEdge.half_edge] at one of its two half-edges,
 ## preferring the interior one so callers can step straight into a face loop.
 func _rebuild_topology() -> void:
+	if not keeps_topology:
+		topology.clear()
+		return
 	topology.build(faces, _edge_lookup, vertices.size())
 	for edge: GoBuildEdge in edges:
 		edge.half_edge = -1
@@ -690,9 +730,10 @@ func get_coincident_vertices(vertex_index: int) -> Array[int]:
 		result.append(vertex_index)
 		return result
 	var group_id: int = coincident_groups[vertex_index]
-	for i: int in vertices.size():
-		if coincident_groups[i] == group_id:
-			result.append(i)
+	var i: int = coincident_groups.find(group_id)
+	while i != -1:
+		result.append(i)
+		i = coincident_groups.find(group_id, i + 1)
 	return result
 
 

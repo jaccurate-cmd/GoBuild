@@ -885,3 +885,19 @@ func test_each_of_two_touching_edges_finds_the_other_and_merge_joins_them() -> v
 	assert_int(m.find_unjoined_edges().size()).is_equal(0)
 	assert_int(m.vertices.size()).is_equal(6)
 	assert_int(m.faces.size()).is_equal(2)
+
+
+func test_face_bounds_follow_moved_vertices_and_new_faces() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	for step: int in 3:
+		if step == 1:
+			mesh.vertices[0] += Vector3(5, 0, 0)
+		elif step == 2:
+			mesh.faces.remove_at(0)
+			mesh.rebuild_edges()
+		var bounds: Array[AABB] = mesh.get_face_bounds()
+		assert_int(bounds.size()).is_equal(mesh.faces.size())
+		assert_bool(mesh.get_bounds() == mesh.compute_aabb()).is_true()
+		for fi: int in mesh.faces.size():
+			for vi: int in mesh.faces[fi].vertex_indices:
+				assert_bool(bounds[fi].has_point(mesh.vertices[vi])).is_true()

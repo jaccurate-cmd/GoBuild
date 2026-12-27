@@ -145,7 +145,7 @@ When at least one element is selected, three **coloured arrow handles** appear a
 4. Release to confirm. The mesh is updated and the action is added to the undo history.
 5. Press **Ctrl+Z** to undo if needed.
 
-**To snap to a vertex**, hold **Alt** while you drag, and move the mouse over a vertex of any GoBuild mesh. The handle goes to it, or level with it if you drag an arrow. To line up a corner of what you move, first put the pivot on that corner (see below).
+**To snap to a vertex**, hold **Alt** while you drag, and move the mouse over a vertex of any GoBuild mesh. Vertices behind faces do not count. The handle goes to it, or level with it if you drag an arrow. To line up a corner of what you move, first put the pivot on that corner (see below).
 
 > The move is always constrained to a single axis. To move freely on all axes, you currently need to drag each axis separately.
 
@@ -154,6 +154,21 @@ When at least one element is selected, three **coloured arrow handles** appear a
 ### Moving with the arrow keys
 
 Click in the 3D view, then press an arrow key to move the selection by one grid step. It goes along the axis closest to that direction in your view. Hold **Shift** to extrude faces or edges by one step instead, or **Alt** to rotate by the **Rot** step in the toolbar. In Object mode the arrows move and rotate the whole mesh.
+
+### Cutting faces with the knife
+
+Press **K**, or **Cut** in the **Edge** drawer, and click points on the mesh. Start on an edge or a corner. Between two points the cut goes in a straight line across every face on the way. Points can also lie inside a face, so the cut can turn there.
+
+- Points go onto corners and edges near the mouse, and snap to the grid. Hold **Ctrl** for no snap.
+- Hold **Shift** to line the next point up with the last one: along the world axes, or square to the edge or the line that the last point is on. The cut then also goes straight around corners, such as level around a building.
+- Press **Enter** to apply the cut, or **Space** to apply it and start another.
+- Press **Backspace** or **Ctrl+Z** to take back a point, and **Esc** to cancel.
+- The line turns red where the cut cannot go, such as around to the back of the mesh.
+- A cut inside a face has to end on an edge. Points after the last edge are left out.
+
+### Cutting straight through the mesh
+
+Press **Shift+X**, or **Clip** in the **General** drawer, and drag a line over the mesh. **Shift+X** then switches between keeping the front, the back, both as two meshes, or both as one mesh. The last one only cuts the faces along the line and leaves the mesh whole. The tool remembers your choice until you close the editor.
 
 ### Sliding edges
 
@@ -245,7 +260,9 @@ vertices, edges and faces. Undoing an edit also brings back what was selected be
 | **Page Down** | Drop onto what is below |
 | **Double-click** a face | Select the flat area around it |
 | **Double-click**, **Ctrl + double-click** an edge | Select the edges in a line, select the loop |
-| **Alt + drag** a move handle | Snap to a vertex, on any mesh |
+| **Alt + drag** a move handle | Snap to a vertex you can see, on any mesh |
+| **K** | Knife: click points to cut faces |
+| **Shift + X** | Clip: cut straight through the mesh |
 | **Home**, **Ctrl + Home**, **Ctrl + End** | Reset the pivot, center it, put it at the world origin |
 | **Shift + click** | Add element to selection |
 | **Ctrl + click** | Toggle element in/out of selection |

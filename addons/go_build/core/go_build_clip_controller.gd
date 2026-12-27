@@ -20,8 +20,9 @@
 class_name GoBuildClipController
 extends RefCounted
 
-## Which part of the mesh to keep.  FRONT is the side the plane's normal points to.
-enum Keep { FRONT, BACK, BOTH }
+## Which part of the mesh to keep.  FRONT is the side the plane's normal points to.  BOTH
+## makes two meshes, and JOINED only cuts the faces along the line.
+enum Keep { FRONT, BACK, BOTH, JOINED }
 
 ## The part of the line being dragged.
 enum Drag { NONE, NEW_LINE, START, END, WHOLE }
@@ -42,6 +43,9 @@ var grid := GoBuildGrid.new()
 # These two are kept from one use of the tool to the next.
 var _keep: Keep = Keep.FRONT
 var _cap: bool = true
+
+## How many of [enum Keep] this tool offers.
+var _keep_count: int = Keep.size()
 
 var _node: GoBuildMeshInstance = null
 var _commit_fn: Callable = Callable()
@@ -167,7 +171,7 @@ func _handle_key(key: InputEventKey) -> int:
 			if not key.shift_pressed:
 				return 0
 			if _has_line:
-				_keep = ((_keep + 1) % Keep.size()) as Keep
+				_keep = ((_keep + 1) % _keep_count) as Keep
 				_refresh_preview()
 		KEY_C:
 			if _has_line:
@@ -341,7 +345,7 @@ func _refresh_preview() -> void:
 ## space, facing the part to keep.  Returns whether the line can be applied.
 func _change_preview(preview: GoBuildMesh, plane: Plane) -> bool:
 	# Keeping both parts looks the same as before the clip.
-	if _keep == Keep.BOTH:
+	if _keep == Keep.BOTH or _keep == Keep.JOINED:
 		return ClipOperation.can_apply(preview, plane)
 	return ClipOperation.apply(preview, plane, _cap, _node.global_transform)
 
@@ -367,6 +371,7 @@ func overlay_data() -> Dictionary:
 func hint_text() -> String:
 	if not _has_line:
 		return "Clip — Drag a line across the mesh | %s | Esc: exit" % grid.hint()
-	return ("Clip — Keep: %s (Shift+X) | Cap: %s (C) | %s"
-			+ " | Enter: apply | Space: apply and continue | Esc: cancel") % [
-			["front", "back", "both"][_keep], "on" if _cap else "off", grid.hint()]
+	return "Clip — Keep: %s (Shift+X)%s | %s%s" % [
+			["front", "back", "both as two meshes", "both as one mesh"][_keep],
+			"" if _keep == Keep.JOINED else " | Cap: %s (C)" % ("on" if _cap else "off"),
+			grid.hint(), " | Enter: apply | Space: apply and continue | Esc: cancel"]

@@ -216,6 +216,41 @@ static func _fallback_edge_pick_radius(camera: Camera3D) -> float:
 	return maxf(half_px * _RIBBON_CIRCUMSCRIBE, _MIN_PICK_RADIUS_PX)
 
 
+## How far in front of [param camera] the nearest vertex is, or its near plane if that is
+## further.
+static func _nearest_depth(camera: Camera3D, gt: Transform3D, gbm: GoBuildMesh) -> float:
+	if camera == null:
+		return 0.0
+	var ahead := Plane(-camera.global_basis.z.normalized(), camera.global_position)
+	var depth: float = INF
+	var bounds: AABB = gbm.get_bounds()
+	for corner: int in 8:
+		depth = minf(depth, ahead.distance_to(gt * bounds.get_endpoint(corner)))
+	return maxf(depth, camera.near)
+
+
+## At least the largest pick radius that any vertex or edge can have in this view, to rule out
+## most of them before working out their own.  [param offset] is what
+## [method compute_vertex_pick_radius_from_local] or the one for edges projects, in the world,
+## times its multiplier, and [param fallback] what it returns when it cannot.
+## [param depth] is how far in front of the camera the nearest vertex is.
+static func _largest_pick_radius(
+		camera: Camera3D, offset: Vector3, fallback: float, depth: float) -> float:
+	if camera == null or camera.get_viewport() == null \
+			or camera.projection == Camera3D.PROJECTION_FRUSTUM:
+		return INF
+	var size: Vector2 = camera.get_viewport().get_visible_rect().size
+	# The field of view and the size count for the height or the width of the view.
+	var longest: float = maxf(size.x, size.y)
+	var pixels: float = longest / camera.size
+	if camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
+		var slope: float = tan(deg_to_rad(camera.fov * 0.5))
+		var to_corner: float = slope * size.length() / minf(size.x, size.y)
+		pixels = longest * 0.5 / slope * (1.0 + to_corner) \
+				/ maxf(depth - offset.length(), camera.near)
+	return maxf(offset.length() * pixels * 1.1, maxf(fallback, VERTEX_PICK_RADIUS_PX))
+
+
 # ---------------------------------------------------------------------------
 # Vertex picking
 # ---------------------------------------------------------------------------
@@ -260,10 +295,22 @@ static func find_nearest_vertex(
 	var ray_origin: Vector3 = inv_gt * camera.project_ray_origin(click_pos)
 	var ray_dir: Vector3 = (inv_gt.basis * camera.project_ray_normal(click_pos)).normalized()
 
-	var best_idx: int = -1
-	var best_dist_sq: float = INF
+	var reach_sq: float = pow(threshold_px if not use_per_vertex else _largest_pick_radius(
+			camera, gt.basis * Vector3.ONE * VERTEX_CUBE_HALF * gizmo_scale * _CUBE_CIRCUMSCRIBE,
+			_fallback_vertex_pick_radius(camera), _nearest_depth(camera, gt, gbm)), 2.0)
 
+	# The nearest come first, because the rest is slow.
+	var candidates: Array[Array] = []
 	for idx: int in gbm.vertices.size():
+		var distance_sq: float = camera.unproject_position(
+				gt * gbm.vertices[idx]).distance_squared_to(click_pos)
+		if distance_sq <= reach_sq:
+			candidates.append([distance_sq, idx])
+	candidates.sort()
+
+	for candidate: Array in candidates:
+		var dist_sq: float = candidate[0]
+		var idx: int = candidate[1]
 		var local_pos: Vector3 = gbm.vertices[idx]
 		var world_pos: Vector3 = gt * local_pos
 		if not camera.is_position_in_frustum(world_pos) or gbm.is_vertex_hidden(idx):
@@ -277,19 +324,15 @@ static func find_nearest_vertex(
 				var t_v: float = diff.dot(ray_dir) / denom
 				if t_v > occlude_t + 0.001:
 					continue
-		var screen_pos: Vector2 = camera.unproject_position(world_pos)
-		var dist_sq: float = screen_pos.distance_squared_to(click_pos)
 		var pick_r: float
 		if use_per_vertex:
 			pick_r = compute_vertex_pick_radius_from_local(
 					camera, gt, local_pos, gizmo_scale)
 		else:
 			pick_r = global_pick_r
-		if dist_sq <= pick_r * pick_r and dist_sq < best_dist_sq:
-			best_dist_sq = dist_sq
-			best_idx = idx
-
-	return best_idx
+		if dist_sq <= pick_r * pick_r:
+			return idx
+	return -1
 
 
 # ---------------------------------------------------------------------------
@@ -339,17 +382,40 @@ static func find_nearest_edge(
 		denom = ray_dir.dot(ray_dir)
 
 	var best_idx: int = -1
-	var best_dist: float = INF
+	var reach: float = threshold_px if not use_per_edge else _largest_pick_radius(
+			camera, gt.basis * Vector3.ONE * VERTEX_CUBE_HALF * _EDGE_RIBBON_RATIO * gizmo_scale
+			* _RIBBON_CIRCUMSCRIBE,
+			_fallback_edge_pick_radius(camera), _nearest_depth(camera, gt, gbm))
+	# One pixel more, for rounding.
+	var low: Vector2 = click_pos - Vector2.ONE * (reach + 1.0)
+	var high: Vector2 = click_pos + Vector2.ONE * (reach + 1.0)
+	var on_screen := PackedVector2Array()
+	# On which sides of the square around the mouse each vertex is, as one bit per side.
+	var sides := PackedByteArray()
+	for vertex: Vector3 in gbm.vertices:
+		var at: Vector2 = camera.unproject_position(gt * vertex)
+		on_screen.append(at)
+		sides.append(int(at.x < low.x) | int(at.x > high.x) << 1 \
+				| int(at.y < low.y) << 2 | int(at.y > high.y) << 3)
 
+	# The nearest come first, because the rest is slow.
+	var candidates: Array[Array] = []
 	for idx: int in gbm.edges.size():
+		var edge: GoBuildEdge = gbm.edges[idx]
+		if sides[edge.vertex_a] & sides[edge.vertex_b]:
+			continue  # Both ends are on the same side of the square.
+		var distance: float = point_to_segment_dist(
+				click_pos, on_screen[edge.vertex_a], on_screen[edge.vertex_b])
+		if distance <= reach:
+			candidates.append([distance, idx])
+	candidates.sort()
+
+	for candidate: Array in candidates:
+		var dist: float = candidate[0]
+		var idx: int = candidate[1]
 		var edge: GoBuildEdge = gbm.edges[idx]
 		var wa: Vector3 = gt * gbm.vertices[edge.vertex_a]
 		var wb: Vector3 = gt * gbm.vertices[edge.vertex_b]
-		# First, because it rules out most edges and the rest is slow.
-		var dist: float = point_to_segment_dist(
-				click_pos, camera.unproject_position(wa), camera.unproject_position(wb))
-		if dist >= best_dist:
-			continue
 		if not camera.is_position_in_frustum(wa) and not camera.is_position_in_frustum(wb):
 			continue
 		if gbm.is_edge_hidden(idx):
@@ -378,8 +444,8 @@ static func find_nearest_edge(
 		else:
 			pick_r = global_pick_r
 		if dist < pick_r:
-			best_dist = dist
 			best_idx = idx
+			break
 
 	if best_idx == -1 or not gbm.edges[best_idx].is_boundary():
 		return best_idx
@@ -463,7 +529,10 @@ static func _nearest_face_hit(
 
 	var best_idx: int = -1
 	var best_t: float = INF
+	var bounds: Array[AABB] = gbm.get_face_bounds()
 	for idx: int in gbm.faces.size():
+		if bounds[idx].intersects_ray(ray_origin, ray_dir) == null:
+			continue
 		var face: GoBuildFace = gbm.faces[idx]
 		if face.vertex_indices.size() < 3 or face.hidden:
 			continue
@@ -686,7 +755,7 @@ static func _is_point_seen(
 		seen: GoBuildVisibleFaces,
 		point: Vector3,
 ) -> bool:
-	if seen.can_cast():
+	if GoBuildVisibleFaces.can_cast():
 		return seen.is_point_seen(point)
 	# Godot 4.4: slower, and only [param gbm] hides anything.
 	var screen_pos: Vector2 = camera.unproject_position(point)
