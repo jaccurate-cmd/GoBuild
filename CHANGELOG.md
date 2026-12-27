@@ -43,7 +43,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Lasso select** — `Alt+Shift`+drag draws a line around vertices, edges or faces to add them
   to the selection, and `Alt+Ctrl`+drag to deselect them
 - **Box and lasso select touched faces** — a face is selected if any part of it is covered, and
-  no longer only if its centre is. With X-ray off, faces hidden behind others are left out
+  no longer only if its centre is. With X-ray off, vertices, edges and faces hidden
+  behind this mesh or another GoBuild mesh are left out
 - **Walls on slopes** — Ground Offset, in the drawer or with `Shift`+wheel while drawing walls,
   raises or lowers the points that follow. A wall between points of different heights is a
   ramp; the same place clicked at two heights makes a step

@@ -123,7 +123,8 @@ func test_faces_behind_others_are_only_found_with_x_ray() -> void:
 	var all := PackedVector2Array([Vector2.ZERO, Vector2(200, 0), Vector2(200, 200), Vector2(0, 200)])
 	var find := func(area: PackedVector2Array, is_culled: bool) -> Array[int]:
 			return PickingHelper.find_faces_in_area(
-					_camera, area, _node, _node.go_build_mesh, is_culled)
+					_camera, area, _node, _node.go_build_mesh,
+					GoBuildVisibleFaces.new(_camera, _node) if is_culled else null)
 	# From above, the lower face is under the upper one except for a strip on the right.
 	assert_array(find.call(all, false)).contains_exactly([0, 1, 2])
 	assert_array(find.call(all, true)).contains_exactly([0, 1])
@@ -149,3 +150,33 @@ func _stairs() -> GoBuildMesh:
 		mesh.faces.append(face)
 	mesh.rebuild_edges()
 	return mesh
+
+
+func test_another_mesh_hides_what_is_behind_it() -> void:
+	var cover := GoBuildMeshInstance.new()
+	_node.get_parent().add_child(cover)
+	cover.go_build_mesh = PlaneGenerator.generate(4.0, 4.0, 0, 0)
+	cover.bake()
+	# Two metres above, so it covers more: all but the right side, from about x = 1.2.
+	cover.position = Vector3(-1.5, 2, 0)
+	assert_array(_find_all(_node.get_parent())).contains_exactly([3, 5, 2])
+	# Seen from behind it is not drawn, and touching is not hiding.
+	cover.rotation.z = PI
+	assert_array(_find_all(_node.get_parent())).contains_exactly([9, 12, 4])
+	cover.transform = Transform3D.IDENTITY
+	assert_array(_find_all(_node.get_parent())).contains_exactly([9, 12, 4])
+	cover.position.y = 2.0
+	assert_array(_find_all(_node.get_parent())).contains_exactly([0, 0, 0])
+	assert_array(_find_all(null)).contains_exactly([9, 12, 4])
+	cover.hide()
+	assert_array(_find_all(_node.get_parent())).contains_exactly([9, 12, 4])
+
+
+## How many vertices, edges and faces are seen in all of the view.
+func _find_all(scene_root: Node) -> Array:
+	var all := PackedVector2Array([Vector2.ZERO, Vector2(200, 0), Vector2(200, 200), Vector2(0, 200)])
+	var seen := GoBuildVisibleFaces.new(_camera, _node, scene_root)
+	var mesh: GoBuildMesh = _node.go_build_mesh
+	return [PickingHelper.find_vertices_in_area(_camera, all, _node, mesh, seen).size(),
+			PickingHelper.find_edges_in_area(_camera, all, _node, mesh, seen).size(),
+			PickingHelper.find_faces_in_area(_camera, all, _node, mesh, seen).size()]

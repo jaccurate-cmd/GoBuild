@@ -42,6 +42,7 @@ const _DRAG_CTRL_SCRIPT := preload(
 const _DRAG_OP_SCRIPT    := preload(
 		"res://addons/go_build/core/go_build_drag_operation.gd")
 const _EDGE_HOVER_SCRIPT := preload("res://addons/go_build/core/go_build_edge_hover.gd")
+const _SEEN_SCRIPT := preload("res://addons/go_build/core/visible_faces.gd")
 const _SEL_HELPERS_SCRIPT := preload("res://addons/go_build/core/selection_helpers.gd")
 
 # ---------------------------------------------------------------------------
@@ -1558,17 +1559,17 @@ func _finish_box_select(
 		return
 
 	var area: PackedVector2Array = _get_select_area()
+	var seen: GoBuildVisibleFaces = null
+	if _is_xray_off():
+		seen = _SEEN_SCRIPT.new(camera, edited_node, EditorInterface.get_edited_scene_root())
 	var hit_indices: Array[int] = []
 	match sel.get_mode():
 		SelectionManager.Mode.VERTEX:
-			hit_indices = PickingHelper.find_vertices_in_area(
-					camera, area, edited_node, gbm, _is_xray_off())
+			hit_indices = PickingHelper.find_vertices_in_area(camera, area, edited_node, gbm, seen)
 		SelectionManager.Mode.EDGE:
-			hit_indices = PickingHelper.find_edges_in_area(
-					camera, area, edited_node, gbm, _is_xray_off())
+			hit_indices = PickingHelper.find_edges_in_area(camera, area, edited_node, gbm, seen)
 		SelectionManager.Mode.FACE:
-			hit_indices = PickingHelper.find_faces_in_area(
-					camera, area, edited_node, gbm, _is_xray_off())
+			hit_indices = PickingHelper.find_faces_in_area(camera, area, edited_node, gbm, seen)
 
 	var is_lasso: bool = not _lasso.is_empty()
 	if not additive and not toggle and not is_lasso:

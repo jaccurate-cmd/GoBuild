@@ -119,6 +119,7 @@ Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to 
 
 > **Edges:** an edge is included if either of its two endpoints falls inside the box or lasso.
 > **Faces:** a face is included if the box or lasso covers any part of it. With X-ray off, that part has to be visible.
+> **X-ray off:** what is hidden behind this mesh or other GoBuild meshes is left out.
 
 ---
 

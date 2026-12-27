@@ -579,22 +579,16 @@ static func find_occluding_mesh(
 ## the polygon [param area] (in viewport pixels).
 ##
 ## Vertices behind the camera are skipped via [method Camera3D.is_position_in_frustum].
-## When [param cull_occluded] is true, vertices hidden behind the mesh surface
-## are skipped (requires X-ray mode to be off).
+## With [param seen], for when X-ray mode is off, hidden vertices are skipped.
 static func find_vertices_in_area(
 		camera: Camera3D,
 		area: PackedVector2Array,
 		node: GoBuildMeshInstance,
 		gbm: GoBuildMesh,
-		cull_occluded: bool = false,
+		seen: GoBuildVisibleFaces = null,
 ) -> Array[int]:
 	var result: Array[int] = []
 	var gt: Transform3D = node.global_transform
-	var inv_gt: Transform3D
-	var ray_origin: Vector3
-	var ray_dir: Vector3
-	if cull_occluded:
-		inv_gt = node.global_transform.affine_inverse()
 
 	for idx: int in gbm.vertices.size():
 		var local_pos: Vector3 = gbm.vertices[idx]
@@ -604,19 +598,8 @@ static func find_vertices_in_area(
 		if gbm.is_vertex_hidden(idx) or not Geometry2D.is_point_in_polygon(
 				camera.unproject_position(world_pos), area):
 			continue
-		if cull_occluded:
-			var screen_pos: Vector2 = camera.unproject_position(world_pos)
-			var occlude_t: float = nearest_face_distance(
-					camera, screen_pos, node, gbm, true)
-			if occlude_t < INF:
-				var r_o: Vector3 = inv_gt * camera.project_ray_origin(screen_pos)
-				var r_d: Vector3 = (inv_gt.basis * camera.project_ray_normal(screen_pos)).normalized()
-				var diff: Vector3 = local_pos - r_o
-				var denom: float = r_d.dot(r_d)
-				if denom > 1e-9:
-					var t_v: float = diff.dot(r_d) / denom
-					if t_v > occlude_t + 0.001:
-						continue
+		if seen != null and not _is_point_seen(camera, node, gbm, seen, world_pos):
+			continue
 		result.append(idx)
 	return result
 
@@ -624,20 +607,17 @@ static func find_vertices_in_area(
 ## Return indices of all edges where at least one endpoint projects into the polygon [param area].
 ##
 ## This matches Blender's "touch" box-select behaviour for edges.
-## When [param cull_occluded] is true, edges whose midpoint is hidden behind
-## the mesh surface are skipped (requires X-ray mode to be off).
+## With [param seen], edges are skipped if both their middle and their ends in the area are
+## hidden.
 static func find_edges_in_area(
 		camera: Camera3D,
 		area: PackedVector2Array,
 		node: GoBuildMeshInstance,
 		gbm: GoBuildMesh,
-		cull_occluded: bool = false,
+		seen: GoBuildVisibleFaces = null,
 ) -> Array[int]:
 	var result: Array[int] = []
 	var gt: Transform3D = node.global_transform
-	var inv_gt: Transform3D
-	if cull_occluded:
-		inv_gt = node.global_transform.affine_inverse()
 
 	for idx: int in gbm.edges.size():
 		var edge: GoBuildEdge = gbm.edges[idx]
@@ -649,22 +629,16 @@ static func find_edges_in_area(
 				and Geometry2D.is_point_in_polygon(camera.unproject_position(wb), area)
 		if not in_a and not in_b or gbm.is_edge_hidden(idx):
 			continue
-		if cull_occluded:
-			var mid_local: Vector3 = (gbm.vertices[edge.vertex_a] + gbm.vertices[edge.vertex_b]) * 0.5
-			var mid_world: Vector3 = gt * mid_local
-			if camera.is_position_in_frustum(mid_world):
-				var screen_pos: Vector2 = camera.unproject_position(mid_world)
-				var occlude_t: float = nearest_face_distance(
-						camera, screen_pos, node, gbm, true)
-				if occlude_t < INF:
-					var r_o: Vector3 = inv_gt * camera.project_ray_origin(screen_pos)
-					var r_d: Vector3 = (inv_gt.basis * camera.project_ray_normal(screen_pos)).normalized()
-					var diff: Vector3 = mid_local - r_o
-					var denom: float = r_d.dot(r_d)
-					if denom > 1e-9:
-						var t_mid: float = diff.dot(r_d) / denom
-						if t_mid > occlude_t + 0.001:
-							continue
+		if seen != null:
+			var spots: Array[Vector3] = [(wa + wb) * 0.5]
+			if in_a:
+				spots.append(wa)
+			if in_b:
+				spots.append(wb)
+			if not spots.any(func(spot: Vector3) -> bool:
+					return camera.is_position_in_frustum(spot) \
+							and _is_point_seen(camera, node, gbm, seen, spot)):
+				continue
 		result.append(idx)
 	return result
 
@@ -672,27 +646,23 @@ static func find_edges_in_area(
 ## Return indices of all faces that the polygon [param area] covers at least partly.
 ##
 ## The part of a face that is behind the camera does not count.
-## When [param cull_occluded] is true, faces that are turned away, or hidden behind others where
-## they are covered, are skipped (requires X-ray mode to be off).
+## With [param seen], faces that are turned away, or hidden where they are covered, are skipped.
 static func find_faces_in_area(
 		camera: Camera3D,
 		area: PackedVector2Array,
 		node: GoBuildMeshInstance,
 		gbm: GoBuildMesh,
-		cull_occluded: bool = false,
+		seen: GoBuildVisibleFaces = null,
 ) -> Array[int]:
 	var result: Array[int] = []
 	var gt: Transform3D = node.global_transform
-	var visible_faces: _VISIBLE_FACES_SCRIPT = null
-	if cull_occluded:
-		visible_faces = _VISIBLE_FACES_SCRIPT.new(camera, node, gbm)
 	var near: Plane = camera.get_frustum()[0]
 	var area_bounds: Rect2 = _bounds(area)
 
 	for idx: int in gbm.faces.size():
 		var face: GoBuildFace = gbm.faces[idx]
 		if face.vertex_indices.is_empty() or face.hidden \
-				or cull_occluded and not visible_faces.is_facing(idx):
+				or seen != null and not seen.is_facing(idx):
 			continue
 		var corners := PackedVector3Array()
 		for vi: int in face.vertex_indices:
@@ -703,9 +673,26 @@ static func find_faces_in_area(
 		if on_screen.is_empty() or not area_bounds.intersects(_bounds(on_screen)):
 			continue
 		var covered: Array[PackedVector2Array] = Geometry2D.intersect_polygons(on_screen, area)
-		if not covered.is_empty() and (not cull_occluded or visible_faces.is_seen(idx, covered)):
+		if not covered.is_empty() and (seen == null or seen.is_seen(idx, covered)):
 			result.append(idx)
 	return result
+
+
+static func _is_point_seen(
+		camera: Camera3D,
+		node: GoBuildMeshInstance,
+		gbm: GoBuildMesh,
+		seen: GoBuildVisibleFaces,
+		point: Vector3,
+) -> bool:
+	if seen.can_cast():
+		return seen.is_point_seen(point)
+	# Godot 4.4: slower, and only [param gbm] hides anything.
+	var screen_pos: Vector2 = camera.unproject_position(point)
+	var hit: Dictionary = _nearest_face_hit(camera, screen_pos, node, gbm, true)
+	var from: Vector3 = camera.project_ray_origin(screen_pos)
+	return hit["face"] == -1 or from.distance_to(point) \
+			<= from.distance_to(node.global_transform * hit["point"]) + 0.001
 
 
 static func _bounds(points: PackedVector2Array) -> Rect2:
