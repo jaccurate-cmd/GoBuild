@@ -266,6 +266,24 @@ func set_selected_faces(indices: Array[int]) -> void:
 	selection_changed.emit()
 
 
+## The mode and everything selected, for [method restore].
+func get_state() -> Dictionary:
+	return {
+		"mode": _mode,
+		"vertices": get_selected_vertices(),
+		"edges": get_selected_edges(),
+		"faces": get_selected_faces(),
+	}
+
+
+## Go back to what [method get_state] returned.
+func restore(state: Dictionary) -> void:
+	set_mode(state["mode"])
+	set_selected_vertices(state["vertices"])
+	set_selected_edges(state["edges"])
+	set_selected_faces(state["faces"])
+
+
 ## Deselect elements that can no longer be selected, such as faces that were hidden.
 func drop_unselectable() -> void:
 	if _allowed(Mode.VERTEX, _selected_vertices).size() < _selected_vertices.size():

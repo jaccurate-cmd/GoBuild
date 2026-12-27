@@ -175,7 +175,8 @@ All GoBuild operations are fully undoable through Godot's standard undo stack.
 | Undo | **Ctrl+Z** |
 | Redo | **Ctrl+Shift+Z** |
 
-This includes: inserting shapes, moving elements, and rotating elements.
+This includes: inserting shapes, moving elements, rotating elements, and selecting or deselecting
+vertices, edges and faces. Undoing an edit also brings back what was selected before it.
 
 ---
 

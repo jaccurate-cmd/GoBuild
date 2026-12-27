@@ -41,6 +41,8 @@ const _CONTROLLER_SCRIPT    := preload(
 		"res://addons/go_build/core/selection_input_controller.gd")
 const _TOOL_PINNER_SCRIPT   := preload(
 		"res://addons/go_build/core/node3d_editor_tool_pinner.gd")
+const _SEL_HISTORY_SCRIPT  := preload(
+		"res://addons/go_build/core/go_build_selection_history.gd")
 const _DRAG_CTRL_SCRIPT    := preload(
 		"res://addons/go_build/core/go_build_drag_controller.gd")
 const _DRAG_OP_SCRIPT       := preload(
@@ -99,6 +101,7 @@ var _edited_node: GoBuildMeshInstance            = null
 var _gizmo_plugin: GoBuildGizmoPlugin            = null
 var _export_inspector: GoBuildExportInspectorPlugin = null
 var _input_controller: SelectionInputController  = null
+var _selection_history: GoBuildSelectionHistory = null
 var _drag_controller: GoBuildDragController       = null
 var _shape_draw_controller: GoBuildShapeDrawController = null
 var _cut_controller: GoBuildCutController = null
@@ -221,6 +224,8 @@ func _enter_tree() -> void:
 	_clip_controller.grid = _grid
 	_mirror_controller.grid = _grid
 	_input_controller.setup(_gizmo_plugin, _panel, self, _drag_controller)
+	_selection_history = _SEL_HISTORY_SCRIPT.new(get_undo_redo(), _is_selection_busy)
+	_selection_history.node_wanted.connect(_select_node)
 
 	_build_toolbar()
 	_build_draw_overlay()
@@ -394,6 +399,8 @@ func _exit_tree() -> void:
 		_vc_painter = null
 
 	_project_settings = null
+	_selection_history.forget()
+	_selection_history = null
 	_disconnect_node_signals()
 	_cleanup_drag_state()
 	_edited_node = null
@@ -945,6 +952,7 @@ func _edit(object: Object) -> void:
 	# the next node, so it never survives a selection change.
 	cancel_cut_tool()
 	cancel_line_tool()
+	_selection_history.watch(null)
 	# Capture the current edit mode so we can carry it to the new node.
 	var carry_mode: int = SelectionManager.Mode.OBJECT
 	if _edited_node != null and is_instance_valid(_edited_node):
@@ -986,6 +994,7 @@ func _edit(object: Object) -> void:
 			_edited_node.selection.set_mode(carry_mode as SelectionManager.Mode)
 		if _edited_node.selection.mode != SelectionManager.Mode.OBJECT:
 			call_deferred("_suppress_native_gizmo")
+	_selection_history.watch(_edited_node)
 
 	if _panel:
 		_panel.set_target(_edited_node)
@@ -1026,6 +1035,7 @@ func _make_visible(visible: bool) -> void:
 			_input_controller.clear_hover(_edited_node)
 		if _edited_node != null:
 			_edited_node.set_edit_cull_override(false)
+		_selection_history.watch(null)
 		_disconnect_node_signals()
 		_cleanup_drag_state()
 		_edited_node = null
@@ -1849,6 +1859,17 @@ func begin_param_preview(preview: GoBuildParamPreview) -> void:
 # Signal handlers
 # ---------------------------------------------------------------------------
 
+## Whether the selection may change again before the current drag or preview ends.
+func _is_selection_busy() -> bool:
+	return _input_controller._drag_select_active or _input_controller.has_active_drag() \
+			or _input_controller.has_active_param_preview()
+
+
+func _select_node(node: Node) -> void:
+	EditorInterface.get_selection().clear()
+	EditorInterface.get_selection().add_node(node)
+
+
 func _on_selection_changed() -> void:
 	if _edited_node:
 		_edited_node.update_gizmos()
@@ -1930,6 +1951,7 @@ func _on_mode_changed(mode: SelectionManager.Mode) -> void:
 
 func _on_edited_node_removed() -> void:
 	cancel_line_tool()
+	_selection_history.forget()
 	if _input_controller != null:
 		_input_controller.cancel_drag(null)
 		_input_controller.cancel_box_select(null)

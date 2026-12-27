@@ -40,6 +40,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Curved walls** — while drawing walls, drag the orange handle in the middle of one to bend
   it into a curve; drag it back to make it straight. Curve Segments in the drawer sets how
   fine it is. Curves are shaded smooth, and textures run on along them
+- **Undo for selecting** — selecting and deselecting vertices, edges and faces can be undone and
+  redone, one step per click or drag. Undoing an edit also brings back what was selected
 - **Lasso select** — `Alt+Shift`+drag draws a line around vertices, edges or faces to add them
   to the selection, and `Alt+Ctrl`+drag to deselect them
 - **Box and lasso select touched faces** — a face is selected if any part of it is covered, and
