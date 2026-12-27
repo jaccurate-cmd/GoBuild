@@ -92,3 +92,27 @@ func test_a_lasso_adds_or_deselects_what_is_inside_its_shape() -> void:
 	assert_int(_node.selection.get_selected_vertices().size()).is_equal(6)
 	_draw_lasso(around, true)
 	assert_int(_node.selection.get_selected_vertices().size()).is_equal(1)
+
+
+func test_a_lasso_selects_the_faces_it_covers_partly() -> void:
+	_node.selection.set_mode(SelectionManager.Mode.FACE)
+	# Neither the centre nor a corner of the face is inside.
+	_draw_lasso([Vector2(0.2, 0.2), Vector2(0.6, 0.2), Vector2(0.2, 0.6)])
+	assert_int(_node.selection.get_selected_faces().size()).is_equal(1)
+	_draw_lasso([Vector2(0.2, 0.2), Vector2(-0.2, 0.2), Vector2(-0.2, 0.6)])
+	assert_int(_node.selection.get_selected_faces().size()).is_equal(2)
+	# In the bounds of the other two, but not over them.
+	_draw_lasso([Vector2(-1.8, 0.2), Vector2(1.8, 0.2), Vector2(1.8, -3.0), Vector2(3.0, -3.0),
+			Vector2(3.0, 0.4), Vector2(-1.8, 0.4)])
+	assert_int(_node.selection.get_selected_faces().size()).is_equal(3)
+
+
+func test_a_face_that_goes_on_behind_the_camera_is_selected_where_it_is_seen() -> void:
+	_node.selection.set_mode(SelectionManager.Mode.FACE)
+	_node.go_build_mesh = PlaneGenerator.generate(40.0, 40.0, 0, 0)
+	_camera.look_at_from_position(Vector3(0, 2, 0), Vector3(0, 0, -10))
+	for test: Array in [[-3.0, 1], [-60.0, 0]]:   # On the floor, and beyond its end.
+		_node.selection.clear()
+		var z: float = test[0]
+		_draw_lasso([Vector2(-0.3, z), Vector2(0.3, z), Vector2(0.3, z * 1.2)])
+		assert_int(_node.selection.get_selected_faces().size()).is_equal(test[1])

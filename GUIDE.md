@@ -118,7 +118,7 @@ Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to 
 3. Release — everything inside the rectangle is selected.
 
 > **Edges:** an edge is included if either of its two endpoints falls inside the box or lasso.
-> **Faces:** a face is included if its centre point falls inside the box or lasso.
+> **Faces:** a face is included if the box or lasso covers any part of it.
 
 ---
 

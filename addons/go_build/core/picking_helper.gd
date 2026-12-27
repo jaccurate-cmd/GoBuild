@@ -668,10 +668,9 @@ static func find_edges_in_area(
 	return result
 
 
-## Return indices of all faces whose screen-projected centroid falls inside
-## the polygon [param area].
+## Return indices of all faces that the polygon [param area] covers at least partly.
 ##
-## The centroid is the arithmetic mean of the face's vertex positions.
+## The part of a face that is behind the camera does not count.
 ## When [param cull_backfaces] is true, back-facing faces are skipped
 ## (matches X-ray-off behaviour).
 static func find_faces_in_area(
@@ -686,26 +685,34 @@ static func find_faces_in_area(
 	var inv_gt: Transform3D
 	if cull_backfaces:
 		inv_gt = gt.affine_inverse()
+	var near: Plane = camera.get_frustum()[0]
+	var area_bounds: Rect2 = _bounds(area)
 
 	for idx: int in gbm.faces.size():
 		var face: GoBuildFace = gbm.faces[idx]
 		if face.vertex_indices.is_empty() or face.hidden:
 			continue
-		var centroid: Vector3 = Vector3.ZERO
+		var corners := PackedVector3Array()
 		for vi: int in face.vertex_indices:
-			centroid += gbm.vertices[vi]
-		centroid /= float(face.vertex_indices.size())
-		var world_pos: Vector3 = gt * centroid
-		if not camera.is_position_in_frustum(world_pos):
-			continue
-		var screen_pos: Vector2 = camera.unproject_position(world_pos)
-		if not Geometry2D.is_point_in_polygon(screen_pos, area):
+			corners.append(gt * gbm.vertices[vi])
+		var on_screen := PackedVector2Array()
+		for corner: Vector3 in Geometry3D.clip_polygon(corners, near):
+			on_screen.append(camera.unproject_position(corner))
+		if on_screen.is_empty() or not area_bounds.intersects(_bounds(on_screen)):
 			continue
 		if cull_backfaces and gbm.compute_face_normal(face).dot(
-				inv_gt.basis * camera.project_ray_normal(screen_pos)) >= 0.0:
+				inv_gt.basis * camera.project_ray_normal(on_screen[0])) >= 0.0:
 			continue
-		result.append(idx)
+		if not Geometry2D.intersect_polygons(on_screen, area).is_empty():
+			result.append(idx)
 	return result
+
+
+static func _bounds(points: PackedVector2Array) -> Rect2:
+	var bounds := Rect2(points[0], Vector2.ZERO)
+	for point: Vector2 in points:
+		bounds = bounds.expand(point)
+	return bounds
 
 
 # ---------------------------------------------------------------------------
