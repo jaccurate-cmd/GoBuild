@@ -116,3 +116,36 @@ func test_a_face_that_goes_on_behind_the_camera_is_selected_where_it_is_seen() -
 		var z: float = test[0]
 		_draw_lasso([Vector2(-0.3, z), Vector2(0.3, z), Vector2(0.3, z * 1.2)])
 		assert_int(_node.selection.get_selected_faces().size()).is_equal(test[1])
+
+
+func test_faces_behind_others_are_only_found_with_x_ray() -> void:
+	_node.go_build_mesh = _stairs()
+	var all := PackedVector2Array([Vector2.ZERO, Vector2(200, 0), Vector2(200, 200), Vector2(0, 200)])
+	var find := func(area: PackedVector2Array, is_culled: bool) -> Array[int]:
+			return PickingHelper.find_faces_in_area(
+					_camera, area, _node, _node.go_build_mesh, is_culled)
+	# From above, the lower face is under the upper one except for a strip on the right.
+	assert_array(find.call(all, false)).contains_exactly([0, 1, 2])
+	assert_array(find.call(all, true)).contains_exactly([0, 1])
+	var left := PackedVector2Array(
+			[Vector2(80, 80), Vector2(100, 80), _CENTER, Vector2(80, 100)])
+	assert_array(find.call(left, false)).contains_exactly([0, 1, 2])
+	assert_array(find.call(left, true)).contains_exactly([1])
+
+
+## A floor, a smaller one above its left side, and one between them turned down.
+func _stairs() -> GoBuildMesh:
+	var mesh := PlaneGenerator.generate(4.0, 4.0, 0, 0)
+	for part: Array in [[Vector3(-0.5, 1, 0), false], [Vector3(-0.5, 0.5, 0), true]]:
+		var plane := PlaneGenerator.generate(3.0, 4.0, 0, 0)
+		var face: GoBuildFace = plane.faces[0]
+		var first: int = mesh.vertices.size()
+		for point: Vector3 in plane.vertices:
+			mesh.vertices.append(point + part[0])
+		for i: int in face.vertex_indices.size():
+			face.vertex_indices[i] += first
+		if part[1]:
+			face.vertex_indices.reverse()
+		mesh.faces.append(face)
+	mesh.rebuild_edges()
+	return mesh

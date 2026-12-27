@@ -24,6 +24,7 @@ const _FACE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_face
 const _EDGE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
+const _VISIBLE_FACES_SCRIPT := preload("res://addons/go_build/core/visible_faces.gd")
 
 ## Screen-space radius (px) within which a vertex handle is selectable.
 ## This constant is a fixed fallback used in headless / test contexts where
@@ -671,26 +672,27 @@ static func find_edges_in_area(
 ## Return indices of all faces that the polygon [param area] covers at least partly.
 ##
 ## The part of a face that is behind the camera does not count.
-## When [param cull_backfaces] is true, back-facing faces are skipped
-## (matches X-ray-off behaviour).
+## When [param cull_occluded] is true, faces that are turned away, or hidden behind others where
+## they are covered, are skipped (requires X-ray mode to be off).
 static func find_faces_in_area(
 		camera: Camera3D,
 		area: PackedVector2Array,
 		node: GoBuildMeshInstance,
 		gbm: GoBuildMesh,
-		cull_backfaces: bool = false,
+		cull_occluded: bool = false,
 ) -> Array[int]:
 	var result: Array[int] = []
 	var gt: Transform3D = node.global_transform
-	var inv_gt: Transform3D
-	if cull_backfaces:
-		inv_gt = gt.affine_inverse()
+	var visible_faces: _VISIBLE_FACES_SCRIPT = null
+	if cull_occluded:
+		visible_faces = _VISIBLE_FACES_SCRIPT.new(camera, node, gbm)
 	var near: Plane = camera.get_frustum()[0]
 	var area_bounds: Rect2 = _bounds(area)
 
 	for idx: int in gbm.faces.size():
 		var face: GoBuildFace = gbm.faces[idx]
-		if face.vertex_indices.is_empty() or face.hidden:
+		if face.vertex_indices.is_empty() or face.hidden \
+				or cull_occluded and not visible_faces.is_facing(idx):
 			continue
 		var corners := PackedVector3Array()
 		for vi: int in face.vertex_indices:
@@ -700,10 +702,8 @@ static func find_faces_in_area(
 			on_screen.append(camera.unproject_position(corner))
 		if on_screen.is_empty() or not area_bounds.intersects(_bounds(on_screen)):
 			continue
-		if cull_backfaces and gbm.compute_face_normal(face).dot(
-				inv_gt.basis * camera.project_ray_normal(on_screen[0])) >= 0.0:
-			continue
-		if not Geometry2D.intersect_polygons(on_screen, area).is_empty():
+		var covered: Array[PackedVector2Array] = Geometry2D.intersect_polygons(on_screen, area)
+		if not covered.is_empty() and (not cull_occluded or visible_faces.is_seen(idx, covered)):
 			result.append(idx)
 	return result
 

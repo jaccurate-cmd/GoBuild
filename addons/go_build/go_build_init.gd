@@ -115,6 +115,7 @@ const _UV_CANVAS      := preload("res://addons/go_build/uv/go_build_uv_canvas.gd
 const _SEL_MGR        := preload("res://addons/go_build/core/selection_manager.gd")
 const _SEL_HELPERS    := preload("res://addons/go_build/core/selection_helpers.gd")
 const _SEL_DIMS       := preload("res://addons/go_build/core/selection_dims_helper.gd")
+const _VISIBLE_FACES  := preload("res://addons/go_build/core/visible_faces.gd")
 const _PICKING        := preload("res://addons/go_build/core/picking_helper.gd")
 const _OVERLAY_HINT   := preload("res://addons/go_build/core/overlay_hint_helper.gd")
 const _PALETTE        := preload("res://addons/go_build/core/go_build_material_palette.gd")
