@@ -47,7 +47,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   behind this mesh or another GoBuild mesh are left out
 - **Walls on slopes** — Ground Offset, in the drawer or with `Shift`+wheel while drawing walls,
   raises or lowers the points that follow. A wall between points of different heights is a
-  ramp; the same place clicked at two heights makes a step
+  ramp; the same place clicked at two heights makes a step. Hold a placed point with the left
+  button and use `Shift`+wheel to change its height
 - **Resize handles** — in Object mode the selected mesh has a handle on each side of its
   bounding box. Drag one to resize the mesh; the opposite side and the node stay put.
   Sides snap to the world grid; hold `Ctrl` to turn that off

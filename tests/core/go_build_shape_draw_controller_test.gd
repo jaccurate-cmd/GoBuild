@@ -67,3 +67,29 @@ func test_a_right_click_cancels_every_step() -> void:
 		var controller := _make_controller(state)
 		_press(controller, MOUSE_BUTTON_RIGHT)
 		assert_bool(controller.is_active()).is_false()
+
+
+func test_the_wheel_raises_a_wall_point_that_is_held_and_not_the_next_ones() -> void:
+	var controller := _make_controller(GoBuildShapeDrawController.DrawState.PLAN)
+	controller._shape_name = "Wall"
+	controller._plan.add_point(Vector3(-9, 0, -9))
+	controller._plan.add_point(Vector3(1, 0, 0))
+	controller._held_places = controller._plan.find_point(Vector3(1, 0, 0))
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.shift_pressed = true
+	wheel.pressed = true
+	wheel.position = _camera.unproject_position(Vector3(1, 0, 0))
+	for i: int in 2:
+		controller.handle_input(_camera, wheel)
+	var raised := Vector3(1, controller.grid.size() * 2.0, 0)
+	assert_vector(controller._plan.last_point()).is_equal_approx(raised, Vector3.ONE * 1e-4)
+	assert_float(controller._ground_offset()).is_equal(0.0)
+	# The mouse is not on the point any more, but does not pull it back.
+	var motion := InputEventMouseMotion.new()
+	motion.position = wheel.position
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	controller._drag_plan(_camera, motion)
+	assert_vector(controller._plan.last_point()).is_equal_approx(raised, Vector3.ONE * 1e-4)
+	controller._plan.undo()
+	assert_vector(controller._plan.last_point()).is_equal(Vector3(1, 0, 0))

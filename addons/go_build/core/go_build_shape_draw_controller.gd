@@ -115,6 +115,8 @@ var _held_places: Array[Vector2i] = []
 # The wall of the plan whose middle the mouse is held down on.
 var _held_wall: Vector2i = _NO_WALL
 var _held_from: Vector2 = Vector2.ZERO
+# From the mouse to the held point, which leaves it when it is raised.
+var _held_offset: Vector2 = Vector2.ZERO
 # Whether what is held is being dragged.
 var _is_dragging: bool = false
 # The middles of the walls, which have a marker after those of the points.
@@ -284,7 +286,7 @@ func handle_input(camera: Camera3D, event: InputEvent) -> int:
 		return 1 if handle_key(event as InputEventKey) else 0
 	if _MAPPING_SCRIPT.needs_plan_step(_shape_name):
 		if _raises_points(event):
-			_raise_points(event as InputEventMouseButton)
+			_raise_points(camera, event as InputEventMouseButton)
 			return 1
 		if _moves_camera(event):
 			return 0
@@ -363,12 +365,21 @@ static func _raises_points(event: InputEvent) -> bool:
 			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]
 
 
-## Raise or lower the points that follow by one step of the grid.
-func _raise_points(event: InputEventMouseButton) -> void:
+## Raise or lower the held point, or else the points that follow, by one step of the grid.
+func _raise_points(camera: Camera3D, event: InputEventMouseButton) -> void:
 	if not event.pressed:
 		return
 	var step: float = grid.size()
 	var steps: int = 1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1
+	if not _held_places.is_empty():
+		if not _is_dragging:
+			_begin_plan_drag()
+		var point: Vector3 = _plan.lines[_held_places[0].x][_held_places[0].y]
+		point.y = _floor_y + snappedf(point.y - _floor_y + steps * step, step)
+		_plan.move_point(_held_places, point)
+		_held_offset = camera.unproject_position(point) - event.position
+		_on_plan_changed()
+		return
 	var offset: float = snappedf(_ground_offset() + steps * step, step)
 	set_extra_param("ground_offset", offset)
 	number_changed.emit("ground_offset", offset)
@@ -514,13 +525,17 @@ func _drag_plan(camera: Camera3D, event: InputEventMouseMotion) -> void:
 	if not _is_dragging:
 		if event.position.distance_to(_held_from) < _DRAG_START_PIXELS:
 			return
-		_is_dragging = true
-		_plan.begin_move()
+		_begin_plan_drag()
 	if _held_wall == _NO_WALL:
-		_plan.move_point(_held_places, _plan_point(camera, event.position))
+		_plan.move_point(_held_places, _plan_point(camera, event.position + _held_offset))
 	else:
 		_bend_wall(camera, event.position)
 	_on_plan_changed()
+
+
+func _begin_plan_drag() -> void:
+	_is_dragging = true
+	_plan.begin_move()
 
 
 ## Bend the held wall to the mouse, or make it straight close to where its middle was.
@@ -554,6 +569,7 @@ func _is_holding() -> bool:
 func _let_go() -> void:
 	_held_places = []
 	_held_wall = _NO_WALL
+	_held_offset = Vector2.ZERO
 	_is_dragging = false
 
 
@@ -1352,10 +1368,10 @@ func _show_ghost_at_anchor(mesh: GoBuildMesh) -> void:
 func _refresh_plan_ghost() -> void:
 	var cursor: Vector3 = _plan.last_point()
 	if _last_camera != null:
-		cursor = _plan_point(_last_camera, _last_screen_pos)
+		cursor = _plan_point(_last_camera, _last_screen_pos + _held_offset)
 	var goes_on: bool = _plan.is_drawing() and not _is_dragging
 	_drawn_width = _plan.last_point().distance_to(cursor) if goes_on else 0.0
-	_drawn_height = _ground_offset()
+	_drawn_height = snappedf(cursor.y - _floor_y, 0.0001)
 	_ensure_ghost()
 	if _ghost == null or not is_instance_valid(_ghost):
 		return
