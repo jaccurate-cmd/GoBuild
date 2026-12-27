@@ -27,6 +27,10 @@ const _SETTINGS_SCRIPT      := preload("res://addons/go_build/core/go_build_proj
 const _SEL_MGR_SCRIPT       := preload("res://addons/go_build/core/selection_manager.gd")
 const _OVERLAY_HINT_SCRIPT  := preload("res://addons/go_build/core/overlay_hint_helper.gd")
 const _SEL_DIMS_SCRIPT      := preload("res://addons/go_build/core/selection_dims_helper.gd")
+const _NUDGE_SCRIPT         := preload("res://addons/go_build/core/go_build_nudge.gd")
+const _ALIGN_SCRIPT         := preload("res://addons/go_build/core/go_build_align.gd")
+const _DROP_SCRIPT          := preload("res://addons/go_build/core/go_build_drop.gd")
+const _MEASURES_SCRIPT      := preload("res://addons/go_build/core/go_build_measures.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _GIZMO_PLUGIN_SCRIPT  := preload("res://addons/go_build/core/go_build_gizmo_plugin.gd")
 
@@ -41,6 +45,7 @@ const _CONTROLLER_SCRIPT    := preload(
 		"res://addons/go_build/core/selection_input_controller.gd")
 const _TOOL_PINNER_SCRIPT   := preload(
 		"res://addons/go_build/core/node3d_editor_tool_pinner.gd")
+const _PIVOT_SCRIPT := preload("res://addons/go_build/core/go_build_pivot.gd")
 const _SEL_HISTORY_SCRIPT  := preload(
 		"res://addons/go_build/core/go_build_selection_history.gd")
 const _DRAG_CTRL_SCRIPT    := preload(
@@ -74,6 +79,7 @@ const _SHORTCUT_FACE   := "gobuild/shortcuts/face_mode"
 
 ## Where the grid is remembered between sessions, per project and user.
 const _GRID_METADATA := "go_build_grid"
+const _VIEW_METADATA := "go_build_view"
 
 ## Rotation snap presets (degrees).
 const _ROT_SNAP_PRESETS: Array[float] = [1.0, 5.0, 15.0, 30.0, 45.0, 60.0, 90.0]
@@ -110,6 +116,9 @@ var _mirror_controller: GoBuildMirrorController = null
 ## Whichever of the two above was used last.  Only one is ever active.
 var _line_tool: GoBuildClipController = null
 var _draw_overlay: Control = null
+
+## [method GoBuildMeasures.view_state] of the last frame.
+var _measured_view: Array = []
 ## True while a Godot drag-and-drop is in progress over the viewport.
 ## Used to detect the end of a drag so we can apply the cached material.
 var _drag_was_active: bool = false
@@ -126,8 +135,11 @@ var _drag_snapshot: Dictionary = {}
 ## re-set an override (successful drop) or not (cancel / Escape / right-click).
 var _drag_awaiting_drop: bool = false
 var _toolbar: HBoxContainer                      = null
+var _lengths_toggle: CheckBox                    = null
 var _grid := GoBuildGrid.new()
 var _grid_view := GoBuildGridView.new()
+## Of the 3D view that was clicked last.
+var _clicked_camera: Camera3D = null
 var _snap_btn: OptionButton                      = null
 var _rot_snap_btn: OptionButton                  = null
 var _scale_snap_btn: OptionButton                = null
@@ -272,6 +284,17 @@ func _build_toolbar() -> void:
 	_snap_btn.select(maxi(GoBuildGrid.SIZES.find(_grid.chosen_size), 0))
 	_snap_btn.item_selected.connect(_on_snap_selected)
 	_toolbar.add_child(_snap_btn)
+
+	_toolbar.add_child(VSeparator.new())
+
+	_lengths_toggle = CheckBox.new()
+	_lengths_toggle.text = "Lengths"
+	_lengths_toggle.tooltip_text = "Show the length of selected edges\n" \
+			+ "and the size of the mesh."
+	_lengths_toggle.button_pressed = settings.get_project_metadata(
+			_VIEW_METADATA, "show_lengths", true)
+	_lengths_toggle.toggled.connect(_on_lengths_toggled)
+	_toolbar.add_child(_lengths_toggle)
 
 	_toolbar.add_child(VSeparator.new())
 
@@ -572,6 +595,11 @@ func _process(_delta: float) -> void:
 	if _shape_draw_controller != null and _shape_draw_controller.is_active():
 		_shape_draw_controller.tick()
 	_update_draw_overlay()
+	if is_instance_valid(_edited_node) and _edited_node.is_inside_tree():
+		var view: Array = GoBuildMeasures.view_state(_edited_node)
+		if view != _measured_view:
+			_measured_view = view
+			update_overlays()
 
 
 ## Queue a single deferred UV re-apply + bake for the active node in Object mode.
@@ -718,9 +746,10 @@ func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
 	var key := event as InputEventKey
-	if key.echo or not key.pressed:
+	if not key.pressed:
 		return
-	if _handle_global_key(key):
+	# Only arrows repeat while they are held.
+	if _handle_nudge_in_global(key) or (not key.echo and _handle_global_key(key)):
 		get_viewport().set_input_as_handled()
 
 
@@ -744,7 +773,8 @@ func _is_event_in_viewport(event: InputEvent, vp: SubViewport) -> bool:
 func _handle_global_key(key: InputEventKey) -> bool:
 	if _handle_delete_in_global(key) or _handle_grid_in_global(key) \
 			or _handle_preview_in_global(key) \
-			or _handle_face_in_global(key) or _handle_edge_in_global(key):
+			or _handle_face_in_global(key) or _handle_edge_in_global(key) \
+			or _handle_pivot_in_global(key) or _handle_align_in_global(key):
 		return true
 	return _handle_mode_switch_in_global(key)
 
@@ -814,6 +844,112 @@ func _handle_edge_in_global(key: InputEventKey) -> bool:
 	return true
 
 
+## Handle the keys of the pivot.  Global because T would otherwise switch the coordinates that
+## the editor's own handles follow.
+func _handle_pivot_in_global(key: InputEventKey) -> bool:
+	if _edited_node == null or _mode_takes_keys(SelectionManager.Mode.OBJECT) \
+			or not _mode_takes_keys(_edited_node.selection.get_mode()):
+		return false
+	match key.get_keycode_with_modifiers():
+		KEY_T:                    edit_pivot()
+		KEY_HOME:                 _edited_node.selection.place_pivot(Vector3.INF)
+		KEY_MASK_CTRL | KEY_HOME: GoBuildPivot.center(_edited_node)
+		KEY_MASK_CTRL | KEY_END:  GoBuildPivot.to_world_origin(_edited_node)
+		_:                        return false
+	return true
+
+
+## Handle the keys that select the rest and that line up the selection.  Global because PgDn
+## would otherwise go to the editor, which always drops the whole node, and by its collision.
+func _handle_align_in_global(key: InputEventKey) -> bool:
+	# With several nodes selected, none of them is edited.
+	if _edited_node == null and key.get_keycode_with_modifiers() == KEY_PAGEDOWN \
+			and _panel_takes_keys() and not _is_tool_active():
+		return _panel.trigger_drop()
+	if _edited_node == null or not _mode_takes_keys(_edited_node.selection.get_mode()):
+		return false
+	var is_object: bool = _edited_node.selection.get_mode() == SelectionManager.Mode.OBJECT
+	match key.get_keycode_with_modifiers():
+		KEY_PAGEDOWN when GoBuildDrop.can_drop():
+			drop_to_surface()
+		KEY_MASK_CTRL | KEY_I when not is_object:
+			_panel.trigger_invert()
+		KEY_MASK_CTRL | KEY_B when not is_object:
+			snap_to_grid()
+		_:
+			return false
+	return true
+
+
+## Move the selected vertices, edges or faces onto the grid.
+func snap_to_grid() -> void:
+	GoBuildAlign.snap_to_grid(_edited_node, _grid.size(), get_undo_redo())
+
+
+## Drop the selection, or in Object mode the node, onto what is below.
+func drop_to_surface() -> void:
+	var root: Node = EditorInterface.get_edited_scene_root()
+	if _edited_node.selection.get_mode() == SelectionManager.Mode.OBJECT:
+		GoBuildDrop.drop_nodes([_edited_node], root, get_undo_redo())
+	else:
+		GoBuildDrop.drop_selection(_edited_node, root, get_undo_redo())
+
+
+## Flatten the selection against its furthest vertex in the direction of [param arrow], steps
+## to the right and upwards in the view.
+func line_up(arrow: Vector2i) -> void:
+	var axes: Array[Vector3] = _view_axes()
+	GoBuildAlign.line_up(
+			_edited_node, axes[0] * arrow.x + axes[1] * arrow.y, get_undo_redo())
+
+
+## The axes that arrows go along, right and up in the 3D view that was used last.
+func _view_axes() -> Array[Vector3]:
+	var view: SubViewport = _focused_3d_view()
+	var camera: Camera3D = view.get_camera_3d() if view != null else _clicked_camera
+	if not is_instance_valid(camera):
+		camera = EditorInterface.get_editor_viewport_3d(0).get_camera_3d()
+	var is_world: bool = \
+			_gizmo_plugin.transform_space == GoBuildGizmoPlugin.TransformSpace.WORLD
+	return GoBuildNudge.view_axes(
+			Basis() if is_world else _edited_node.global_basis,
+			camera.global_basis)
+
+
+## Handle the arrows, which move the selection, with Shift extrude it, with Alt rotate it and
+## with Ctrl line it up.  Global because they would otherwise move the focus out of the 3D view.
+func _handle_nudge_in_global(key: InputEventKey) -> bool:
+	if not GoBuildNudge.ARROWS.has(key.keycode) or _edited_node == null \
+			or not _viewport_3d_has_focus() \
+			or not _mode_takes_keys(_edited_node.selection.get_mode()):
+		return false
+	var arrow: Vector2i = GoBuildNudge.ARROWS[key.keycode]
+	var axes: Array[Vector3] = _view_axes()
+	match key.get_modifiers_mask():
+		0, KEY_MASK_SHIFT:
+			# Each extrusion adds faces, so holding the key does not repeat it.
+			if not (key.echo and key.shift_pressed):
+				GoBuildNudge.move(_edited_node,
+						(axes[0] * arrow.x + axes[1] * arrow.y) * _grid.size(),
+						key.shift_pressed, get_undo_redo())
+		KEY_MASK_ALT:
+			# What is on top goes the way of the arrow, to the side or away from the viewer.
+			var axis: Vector3 = axes[0].cross(axes[1]) if arrow.x != 0 else axes[0]
+			GoBuildNudge.rotate(_edited_node, axis,
+					-deg_to_rad(_gizmo_plugin.rot_snap_override) * (arrow.x + arrow.y),
+					get_undo_redo())
+		KEY_MASK_CTRL when not _mode_takes_keys(SelectionManager.Mode.OBJECT):
+			line_up(arrow)
+		_:
+			return false
+	return true
+
+
+## Show the handle that moves the pivot of the selection.
+func edit_pivot() -> void:
+	_set_transform_mode(GoBuildGizmoPlugin.TransformMode.PIVOT)
+
+
 ## Whether keys are meant for the elements of the edited mesh, in [param mode].
 func _mode_takes_keys(mode: SelectionManager.Mode) -> bool:
 	return _edited_node != null and _panel_takes_keys() and not _is_tool_active() \
@@ -839,12 +975,17 @@ func _is_tool_active() -> bool:
 
 
 ## Return [code]true[/code] if keyboard focus currently sits inside one of the
-## 3D editor viewports (its input surface is a sibling of the SubViewport's
-## container, so the shared Node3DEditorViewport parent is what we test).
+## 3D editor viewports.
 func _viewport_3d_has_focus() -> bool:
+	return _focused_3d_view() != null
+
+
+## The 3D view with the keyboard focus, or [code]null[/code].  Its input surface is a sibling
+## of the SubViewport's container, so the shared Node3DEditorViewport parent is what we test.
+func _focused_3d_view() -> SubViewport:
 	var focus: Control = get_viewport().gui_get_focus_owner()
 	if focus == null:
-		return false
+		return null
 	for i: int in 4:
 		var vp: SubViewport = EditorInterface.get_editor_viewport_3d(i)
 		if vp == null:
@@ -854,8 +995,8 @@ func _viewport_3d_has_focus() -> bool:
 			continue
 		var editor_viewport: Node = container.get_parent()
 		if editor_viewport != null and editor_viewport.is_ancestor_of(focus):
-			return true
-	return false
+			return vp
+	return null
 
 
 ## Handle mode-switch shortcuts (1-4) and grow/shrink (Ctrl+=/Ctrl+-) in the
@@ -948,6 +1089,8 @@ func _handles(object: Object) -> bool:
 
 
 func _edit(object: Object) -> void:
+	if _selection_history == null:
+		return   # The editor is closing.
 	# The cut tool is bound to one node's edge indices; those mean nothing on
 	# the next node, so it never survives a selection change.
 	cancel_cut_tool()
@@ -1026,7 +1169,7 @@ func _force_gizmo_redraw_deferred(node: Node3D) -> void:
 
 
 func _make_visible(visible: bool) -> void:
-	if not visible:
+	if not visible and _selection_history != null:
 		cancel_cut_tool()
 		cancel_line_tool()
 		if _input_controller != null:
@@ -1053,6 +1196,8 @@ func _make_visible(visible: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
+	if event is InputEventMouseButton:
+		_clicked_camera = camera
 	if _input_controller != null and event is InputEventMouse:
 		_input_controller.forget_hovered_edge()  # Until the event turns out to be a hover.
 	if _shape_draw_controller != null and _shape_draw_controller.is_active():
@@ -1118,6 +1263,7 @@ func _forward_3d_draw_over_viewport(overlay: Control) -> void:
 	if _input_controller != null:
 		_input_controller.set_suppress_preview_indicator(controller_active)
 	if controller_active:
+		_drag_controller.draw_vertex_snap(overlay)
 		_draw_controller_overlay(overlay)
 	elif _input_controller != null and _input_controller.has_active_param_preview():
 		_draw_param_preview_hint(overlay)
@@ -1125,6 +1271,9 @@ func _forward_3d_draw_over_viewport(overlay: Control) -> void:
 		_draw_mode_hint(overlay)
 		_draw_edge_legend(overlay)
 	_draw_selection_dims(overlay)
+	if is_instance_valid(_edited_node) and _edited_node.is_visible_in_tree() \
+			and _lengths_toggle.button_pressed and not _shape_draw_controller.is_active():
+		GoBuildMeasures.draw(overlay, _edited_node)
 	_draw_shape_draw_overlay(overlay)
 	_draw_cut_overlay(overlay)
 	_draw_brush_cursor_overlay(overlay)
@@ -1900,6 +2049,12 @@ func _on_snap_selected(index: int) -> void:
 func _on_snap_toggled(is_on: bool) -> void:
 	_grid.is_on = is_on
 	EditorInterface.get_editor_settings().set_project_metadata(_GRID_METADATA, "is_on", is_on)
+	update_overlays()
+
+
+func _on_lengths_toggled(is_on: bool) -> void:
+	EditorInterface.get_editor_settings().set_project_metadata(
+			_VIEW_METADATA, "show_lengths", is_on)
 	update_overlays()
 
 

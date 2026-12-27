@@ -332,6 +332,9 @@ func trigger_clip() -> void:
 func trigger_mirror() -> void:
 	if _general_drawer != null: _general_drawer.trigger_mirror()
 
+func trigger_drop() -> bool:
+	return _object_drawer != null and _object_drawer.trigger_drop()
+
 func handle_preview_key(key: InputEventKey) -> bool:
 	return (_object_drawer != null and _object_drawer.handle_preview_key(key)) \
 			or (_face_drawer != null and _face_drawer.handle_preview_key(key))
@@ -464,6 +467,22 @@ func trigger_grow() -> void:
 			sel.set_selected_faces(
 					SelectionHelpers.grow_faces(mesh, sel.get_selected_faces()))
 	_target.update_gizmos()
+
+
+## Select everything that is not hidden.
+func trigger_select_all() -> void:
+	if _target != null and _target.go_build_mesh != null:
+		_target.selection.set_selected_elements(SelectionHelpers.all_elements(
+				_target.go_build_mesh, _target.selection.get_mode()))
+		_target.update_gizmos()
+
+
+## Select what is not selected instead.  Nothing if nothing is selected.
+func trigger_invert() -> void:
+	if _target != null and _target.go_build_mesh != null and not _target.selection.is_empty():
+		_target.selection.set_selected_elements(SelectionHelpers.unselected_elements(
+				_target.go_build_mesh, _target.selection))
+		_target.update_gizmos()
 
 
 ## Shrink the current selection by removing border elements.

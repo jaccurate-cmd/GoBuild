@@ -93,6 +93,10 @@ static func _change_frames(
 		ur.add_undo_property(node, "auto_uv_frame", node.auto_uv_frame)
 		_edit_mesh(ur, node, TransformOperation.apply.bind(change))
 	ur.commit_action()
+	# Undo brings the old one back, with the selection.
+	for node: GoBuildMeshInstance in changes:
+		if node.selection.has_pivot():
+			node.selection.pivot = changes[node] * node.selection.pivot
 
 
 # ---------------------------------------------------------------------------

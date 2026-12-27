@@ -40,6 +40,35 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Curved walls** — while drawing walls, drag the orange handle in the middle of one to bend
   it into a curve; drag it back to make it straight. Curve Segments in the drawer sets how
   fine it is. Curves are shaded smooth, and textures run on along them
+- **Invert selection** — `Ctrl`+`I` selects the vertices, edges or faces that are not selected
+- **Snap to grid** — `Ctrl`+`B` moves each selected vertex to the nearest corner of the grid
+- **Drop to surface** — `Page Down` drops the selected vertices onto what is below them, or in
+  Object mode the whole mesh, also with several selected. Works on everything that is drawn:
+  meshes, CSG shapes and Terrain3D. Needs Godot 4.5 or later
+- **Line up** — `Ctrl`+arrow flattens the selection against its furthest vertex in that
+  direction of the view
+- **Double-click selects flat areas** — double-click a face to select all connected faces that
+  lie flat with it, also across edges that only touch. `Shift` adds to the selection
+- **Double-click selects edges** — double-click an edge to select all edges in a straight line
+  with it, or `Ctrl`+double-click for its loop: around an opening, through the quads, or on a
+  box around the face that is clicked. `Shift` adds to the selection
+- **Arrow keys** — move the selection by one grid step, extrude it with `Shift`, or rotate it
+  around the pivot with `Alt`, by the Rot step. Arrows follow the view, along the axes of
+  the node or the world. In Object mode they move and rotate the node
+- **Lengths in the 3D view** — each selected edge shows its length, and the selected
+  mesh its width, height and depth along the sides of its box. They follow
+  while dragging. The box turns with the node. A label that would cover another is left out.
+  Lengths in the toolbar turns them off
+- **Vertex snap** — hold `Alt` while dragging a move handle or the pivot, and it goes to the
+  vertex under the mouse, on any visible GoBuild mesh. An arrow or a square goes level with
+  it. This had stopped working when the drags were unified, though the hints still showed it.
+  The mark shows the vertex, and the cross the hidden mouse
+- **Movable pivot** — `T` (or Pivot in the General drawer) shows a handle that moves the point
+  the selection is rotated and scaled around. Hold `Space` and click to put it on a vertex or
+  a surface of any GoBuild mesh. `Shift`+wheel goes through the corners of the selection,
+  `Ctrl+Home` centers it, `Ctrl+End` puts it at the world origin and `Home` resets it. It
+  follows when the selection is moved, resets when something else is selected, and can be
+  undone. Origin to Sel. moves the node's origin to it
 - **Undo for selecting** — selecting and deselecting vertices, edges and faces can be undone and
   redone, one step per click or drag. Undoing an edit also brings back what was selected
 - **Lasso select** — `Alt+Shift`+drag draws a line around vertices, edges or faces to add them

@@ -16,6 +16,7 @@ const _SEL_MGR_SCRIPT        := preload("res://addons/go_build/core/selection_ma
 const _PICKING_HELPER_SCRIPT := preload("res://addons/go_build/core/picking_helper.gd")
 const _MESH_INSTANCE_SCRIPT  := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _GIZMO_PLUGIN_SCRIPT   := preload("res://addons/go_build/core/go_build_gizmo_plugin.gd")
+const _DROP_SCRIPT           := preload("res://addons/go_build/core/go_build_drop.gd")
 const _SHAPE_PLACEMENT_SCRIPT := preload("res://addons/go_build/core/shape_placement.gd")
 const _SHAPE_CATALOG_SCRIPT  := preload(
 		"res://addons/go_build/mesh/generators/shape_creation_catalog.gd")
@@ -42,6 +43,7 @@ const _DRAG_CTRL_SCRIPT := preload(
 const _DRAG_OP_SCRIPT    := preload(
 		"res://addons/go_build/core/go_build_drag_operation.gd")
 const _EDGE_HOVER_SCRIPT := preload("res://addons/go_build/core/go_build_edge_hover.gd")
+const _PIVOT_SCRIPT := preload("res://addons/go_build/core/go_build_pivot.gd")
 const _SEEN_SCRIPT := preload("res://addons/go_build/core/visible_faces.gd")
 const _SEL_HELPERS_SCRIPT := preload("res://addons/go_build/core/selection_helpers.gd")
 
@@ -99,6 +101,8 @@ var _box_select_current: Vector2 = Vector2.ZERO
 
 ## The line drawn so far if the selection is a lasso, which works like a box of any shape.
 var _lasso := PackedVector2Array()
+## Whether the left button went down for the second time in a row.
+var _is_double_click: bool = false
 var _lasso_deselects: bool = false
 
 ## A drag that began on the mesh selects what the mouse passes over, or deselects it.
@@ -133,6 +137,8 @@ var _context_camera:        Camera3D = null
 
 ## Ctrl+right-drag.
 var _painter := GoBuildMaterialPainter.new()
+
+var _pivot := GoBuildPivot.new()
 
 # ── Loop cycling state ─────────────────────────────────────────────────
 ## When the user Alt+Clicks the same edge repeatedly, cycle through loop
@@ -218,6 +224,12 @@ func process_input(
 		else:
 			finish_painting()
 		return 1
+	if _takes_pivot(edited_node) and event is InputEventMouse and _pivot.handle_input(
+			edited_node, camera, event,
+			GoBuildObjectTools.meshes_in_scene(EditorInterface.get_edited_scene_root()),
+			_gizmo_plugin.grid.step(event.ctrl_pressed)):
+		_editor_plugin.update_overlays()
+		return 1
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if _context_menu_open:
@@ -234,6 +246,14 @@ func process_input(
 	return 0
 
 
+## Whether the mouse can place the pivot now.
+func _takes_pivot(edited_node: GoBuildMeshInstance) -> bool:
+	return _gizmo_plugin != null and edited_node != null \
+			and _gizmo_plugin.transform_mode == GoBuildGizmoPlugin.TransformMode.PIVOT \
+			and not edited_node.selection.is_empty() and not _context_menu_open \
+			and not has_active_drag() and not has_active_press()
+
+
 ## Draw the hovered edge of [param edited_node], the box-select rectangle and the
 ## param-preview indicator.
 ## Call from [method EditorPlugin._forward_3d_draw_over_viewport].
@@ -242,6 +262,8 @@ func process_input(
 func draw_overlay(overlay: Control, edited_node: GoBuildMeshInstance) -> void:
 	if _gizmo_plugin != null and _gizmo_plugin._hovered_handle_id == -1 and not _context_menu_open:
 		_edge_hover.draw_over(overlay, edited_node, _pick_element)
+	if _takes_pivot(edited_node):
+		_pivot.draw_over(overlay, _gizmo_plugin.get_editor_camera())
 	if _box_select_active and not _lasso.is_empty():
 		var line: PackedVector2Array = _get_select_area()
 		line.append(line[0])
@@ -576,6 +598,7 @@ func _handle_mouse_press(
 	if mode == SelectionManager.Mode.OBJECT:
 		return 0
 	var hit_id: int = _find_hovered_handle_id(edited_node, camera, mb.position)
+	_is_double_click = mb.double_click
 	if hit_id != -1:
 		_pressed_handle_id = hit_id
 		_handle_press_pos  = mb.position
@@ -603,6 +626,10 @@ func _handle_mouse_release(
 		return 1
 	if _pressed_handle_id != -1:
 		_pressed_handle_id = -1
+		# The first click puts the handles there, so the second one often hits them.
+		if _is_double_click and not mb.alt_pressed:
+			_select_connected(edited_node, camera, _handle_press_pos,
+					mb.shift_pressed, mb.ctrl_pressed)
 		return 1
 	if not _box_select_started:
 		return 0
@@ -621,8 +648,36 @@ func _handle_mouse_release(
 		return _handle_loop_ring_pick(
 				edited_node, camera, _box_select_start,
 				mb.shift_pressed, mb.ctrl_pressed)
+	if _is_double_click and _select_connected(
+			edited_node, camera, _box_select_start, mb.shift_pressed, mb.ctrl_pressed):
+		return 1
 	return _handle_pick(edited_node, camera, _box_select_start,
 			mb.shift_pressed, mb.ctrl_pressed)
+
+
+## Select the edges in a line with the one at [param at], or with [param is_ctrl] its loop, or
+## the flat area around the face there.  Returns [code]false[/code] if there is nothing to do.
+func _select_connected(
+		edited_node: GoBuildMeshInstance, camera: Camera3D, at: Vector2,
+		additive: bool, is_ctrl: bool) -> bool:
+	var sel: SelectionManager = edited_node.selection
+	var mesh: GoBuildMesh = edited_node.go_build_mesh
+	var is_face: bool = sel.get_mode() == SelectionManager.Mode.FACE
+	if mesh == null or (is_face and is_ctrl) \
+			or not (is_face or sel.get_mode() == SelectionManager.Mode.EDGE):
+		return false
+	var clicked: int = _pick_element(edited_node, camera, at)
+	if clicked == -1:
+		return false
+	var found: Array[int] = SelectionHelpers.flat_area(mesh, clicked) if is_face \
+			else SelectionHelpers.edge_line(mesh, clicked) if not is_ctrl \
+			else SelectionHelpers.whole_edge_loop(mesh, clicked,
+					PickingHelper.find_nearest_face(camera, at, edited_node, mesh, true))
+	if not additive:
+		sel.clear()
+	for index: int in found:
+		sel.set_selected(index, true)
+	return true
 
 
 func _handle_mouse_motion(
@@ -638,7 +693,9 @@ func _handle_mouse_motion(
 	if _pressed_handle_id != -1:
 		if _handle_press_pos.distance_squared_to(mm.position) > BOX_SELECT_DRAG_THRESHOLD_SQ:
 			var started := false
-			if _should_inset_drag(edited_node):
+			if _gizmo_plugin.transform_mode == GoBuildGizmoPlugin.TransformMode.PIVOT:
+				started = _start_pivot_drag(edited_node, _pressed_handle_id)
+			elif _should_inset_drag(edited_node):
 				started = _begin_inset_drag(edited_node, _pressed_handle_id)
 			elif _should_extrude_drag(edited_node):
 				started = _begin_extrude_drag(edited_node, _pressed_handle_id)
@@ -748,11 +805,8 @@ func _begin_extrude_drag(
 	edited_node.bake()
 
 	# Collect top-ring vertex indices from the selected faces AFTER the extrude.
-	var top_ring: Array[int] = []
-	for fidx: int in faces:
-		for vidx: int in gbm.faces[fidx].vertex_indices:
-			if not top_ring.has(vidx):
-				top_ring.append(vidx)
+	var top_ring: Array[int] = GoBuildTransformHelpers.vertices_of(
+			gbm, SelectionManager.Mode.FACE, faces)
 
 	# Build initial_verts dict from only the top-ring (moving) vertices.
 	var initial_verts: Dictionary = {}
@@ -811,31 +865,11 @@ func _begin_inset_drag(
 	for idx: int in affected:
 		initial_verts[idx] = gbm.vertices[idx]
 
-	var preview_mode: bool = edited_node.auto_uv_mode != GoBuildFace.UvMode.NONE
-	var op := GoBuildDragOperation.create_for_gizmo_handle(
-			edited_node,
-			handle_id,
-			initial_verts,
-			pre_snap,
-			"Inset Face",
-			_gizmo_plugin.grid.size(),
-			_gizmo_plugin.rot_snap_override,
-			_gizmo_plugin.scale_snap_override,
-			_gizmo_plugin.snap_mode_override,
-			centroids_out,
-			0.0,
-			true,
-			preview_mode,
-			_gizmo_plugin.transform_space)
-	if op == null:
+	var started: bool = _start_gizmo_drag_with_verts(
+			edited_node, handle_id, initial_verts, pre_snap, "Inset Face", centroids_out)
+	if not started:
 		edited_node.restore_and_bake(pre_snap)
-		return false
-	op.press_position = _handle_press_pos
-	op.is_shift_taken = Input.is_key_pressed(KEY_SHIFT)
-	op.snap_to_grid = _gizmo_plugin.grid.is_on
-	_drag_controller.begin(op, false)
-	_seed_drag_controller_viewport()
-	return true
+	return started
 
 
 # ---------------------------------------------------------------------------
@@ -897,13 +931,8 @@ func _begin_edge_extrude_drag(
 	# Collect the vertex indices for the new boundary edge endpoints.
 	_pending_edge_selection.clear()
 	_pending_edge_selection.assign(new_edge_indices)
-	var new_verts: Array[int] = []
-	for ei: int in new_edge_indices:
-		var edge: GoBuildEdge = gbm.edges[ei]
-		if not new_verts.has(edge.vertex_a):
-			new_verts.append(edge.vertex_a)
-		if not new_verts.has(edge.vertex_b):
-			new_verts.append(edge.vertex_b)
+	var new_verts: Array[int] = GoBuildTransformHelpers.vertices_of(
+			gbm, SelectionManager.Mode.EDGE, new_edge_indices)
 
 	# Build initial_verts dict from only the new edge vertices.
 	var initial_verts: Dictionary = {}
@@ -1324,49 +1353,24 @@ func _handle_edge_loop_ring(
 			sel.select_edge(ei)
 		_loop_cycle_seed = -1
 		return
-	# Loop / path mode.
-	if not pre_edges.is_empty():
-		var start_ei: int = pre_edges[pre_edges.size() - 1]
-		if start_ei == seed_ei:
-			# Clicked same edge as last selected — cycle loop options.
-			if _loop_cycle_seed == seed_ei and not _loop_cycle_options.is_empty():
-				_loop_cycle_index = (_loop_cycle_index + 1) % _loop_cycle_options.size()
-				var option: Dictionary = _loop_cycle_options[_loop_cycle_index]
-				var edges: Array[int] = option["edges"]
-				sel.set_selected_edges(edges)
-				return
-			# First click on this edge — compute and store options for cycling.
-			_loop_cycle_options = SelectionHelpers.edge_loop_options(gbm, seed_ei)
-			_loop_cycle_seed = seed_ei
-			_loop_cycle_index = 0
-			var first_option: Dictionary = _loop_cycle_options[0]
-			var edges: Array[int] = first_option["edges"]
-			sel.set_selected_edges(edges)
-			return
-		# Check if seed_ei is in the current selection — if so, this is a cycle
-		# request on the original loop edge, not a path request.
-		if pre_edges.has(seed_ei) and _loop_cycle_seed == seed_ei \
-				and not _loop_cycle_options.is_empty():
-			_loop_cycle_index = (_loop_cycle_index + 1) % _loop_cycle_options.size()
-			var option: Dictionary = _loop_cycle_options[_loop_cycle_index]
-			var cycle_edges: Array[int] = option["edges"]
-			sel.set_selected_edges(cycle_edges)
-			return
+	# Loop / path mode.  Clicking an edge of the last loop again shows its next option.
+	if pre_edges.has(seed_ei) and _loop_cycle_seed == seed_ei and not _loop_cycle_options.is_empty():
+		_loop_cycle_index = (_loop_cycle_index + 1) % _loop_cycle_options.size()
+	elif not pre_edges.is_empty() and pre_edges[-1] != seed_ei:
 		_loop_cycle_seed = -1
-		var path: Array[int] = SelectionHelpers.edge_path(gbm, start_ei, seed_ei)
+		var path: Array[int] = SelectionHelpers.edge_path(gbm, pre_edges[-1], seed_ei)
 		if path.is_empty():
 			sel.select_edge(seed_ei)
-		else:
-			for ei: int in path:
-				sel.select_edge(ei)
+		for ei: int in path:
+			sel.select_edge(ei)
+		return
 	else:
-		# No prior selection — compute loop options and select first.
 		_loop_cycle_options = SelectionHelpers.edge_loop_options(gbm, seed_ei)
 		_loop_cycle_seed = seed_ei
 		_loop_cycle_index = 0
-		var first_option: Dictionary = _loop_cycle_options[0]
-		var edges: Array[int] = first_option["edges"]
-		sel.set_selected_edges(edges)
+	var edges: Array[int] = []
+	edges.assign(_loop_cycle_options[_loop_cycle_index]["edges"])
+	sel.set_selected_edges(edges)
 
 
 func _handle_face_loop_ring(
@@ -1693,33 +1697,23 @@ func _start_normal_gizmo_drag(
 	var initial_verts: Dictionary = {}
 	for idx: int in affected:
 		initial_verts[idx] = gbm.vertices[idx]
-	var snapshot: Dictionary = edited_node.begin_edit()
-	var action_name: String = GoBuildDragOperation.action_name_for_handle(handle_id)
-	var vertex_update_mode: bool = true
-	var preview_mode: bool = edited_node.auto_uv_mode != GoBuildFace.UvMode.NONE
-	var op := GoBuildDragOperation.create_for_gizmo_handle(
-			edited_node,
-			handle_id,
-			initial_verts,
-			snapshot,
-			action_name,
-			_gizmo_plugin.grid.size(),
-			_gizmo_plugin.rot_snap_override,
-			_gizmo_plugin.scale_snap_override,
-			_gizmo_plugin.snap_mode_override,
-			{},  # no inset centroids
-			0.0,  # no inset offset
-			vertex_update_mode,
-			preview_mode,
-			_gizmo_plugin.transform_space)
-	if op == null:
+	return _start_gizmo_drag_with_verts(
+			edited_node, handle_id, initial_verts, edited_node.begin_edit(),
+			GoBuildDragOperation.action_name_for_handle(handle_id))
+
+
+## Start dragging the pivot instead of what is selected.
+func _start_pivot_drag(edited_node: GoBuildMeshInstance, handle_id: int) -> bool:
+	var before: Vector3 = edited_node.selection.pivot
+	var center: Vector3 = GoBuildTransformHelpers.selection_center(edited_node)
+	if not center.is_finite():
 		return false
-	op.press_position = _handle_press_pos
-	op.is_shift_taken = Input.is_key_pressed(KEY_SHIFT)
-	op.snap_to_grid = _gizmo_plugin.grid.is_on
-	_drag_controller.begin(op, false)
-	_seed_drag_controller_viewport()
-	return true
+	edited_node.selection.pivot = center
+	var started: bool = _start_gizmo_drag_with_verts(
+			edited_node, handle_id, {0: center}, {}, "Move Pivot", {}, true)
+	if started:
+		_drag_controller.get_operation().pivot_before = before
+	return started
 
 
 ## Start a gizmo drag with a custom set of initial vertex positions and
@@ -1733,6 +1727,8 @@ func _start_gizmo_drag_with_verts(
 		initial_verts: Dictionary,
 		snapshot: Dictionary,
 		action_name: String,
+		inset_centroids: Dictionary = {},
+		moves_only_pivot: bool = false,
 ) -> bool:
 	if edited_node == null or edited_node.go_build_mesh == null:
 		return false
@@ -1749,13 +1745,15 @@ func _start_gizmo_drag_with_verts(
 			_gizmo_plugin.rot_snap_override,
 			_gizmo_plugin.scale_snap_override,
 			_gizmo_plugin.snap_mode_override,
-			{},  # no inset centroids
+			inset_centroids,
 			0.0,  # no inset offset
 			true,  # vertex_update_mode
 			preview_mode,
 			_gizmo_plugin.transform_space)
 	if op == null:
 		return false
+	op.moves_only_pivot = moves_only_pivot
+	op.snap_meshes = GoBuildObjectTools.meshes_in_scene(EditorInterface.get_edited_scene_root())
 	op.press_position = _handle_press_pos
 	op.is_shift_taken = Input.is_key_pressed(KEY_SHIFT)
 	op.snap_to_grid = _gizmo_plugin.grid.is_on
@@ -1822,8 +1820,11 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 		popup.add_item("Select All", 1)
 		if not sel.is_empty():
 			popup.add_item("Grow Selection  (Ctrl+=)", 2)
-		if not sel.is_empty():
 			popup.add_item("Shrink Selection  (Ctrl+-)", 3)
+			popup.add_item("Invert Selection  (Ctrl+I)", 70)
+			popup.add_item("Snap to Grid  (Ctrl+B)", 71)
+			if GoBuildDrop.can_drop():
+				popup.add_item("Drop to Surface  (Page Down)", 72)
 		if mode == SelectionManager.Mode.EDGE:
 			if not sel.is_empty():
 				popup.add_item("Select Loop  (Alt+Click)", 40)
@@ -1948,18 +1949,13 @@ func _on_context_menu_pressed(
 		return
 	match id:
 		1:  # Select All
-			if gbm == null:
-				return
-			match mode_int:
-				SelectionManager.Mode.VERTEX:
-					for i: int in gbm.vertices.size():
-						sel.select_vertex(i)
-				SelectionManager.Mode.EDGE:
-					for i: int in gbm.edges.size():
-						sel.select_edge(i)
-				SelectionManager.Mode.FACE:
-					for i: int in gbm.faces.size():
-						sel.select_face(i)
+			_panel.trigger_select_all()
+		70:  # Invert Selection
+			_panel.trigger_invert()
+		71:  # Snap to Grid
+			_editor_plugin.snap_to_grid()
+		72:  # Drop to Surface
+			_editor_plugin.drop_to_surface()
 		2:  # Grow Selection
 			if _panel != null:
 				_panel.trigger_grow()

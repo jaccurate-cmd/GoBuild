@@ -160,6 +160,87 @@ static func ray_plane_intersect(
 	return ray_origin + ray_dir * t
 
 
+## The point that the selection of [param node] is transformed around, where the handles are:
+## its pivot, or the average of the corners of what is selected.  In mesh space.
+## [constant Vector3.INF] if nothing is selected.
+static func selection_center(node: GoBuildMeshInstance) -> Vector3:
+	var sel: SelectionManager = node.selection
+	if sel.has_pivot():
+		return sel.pivot
+	var gbm: GoBuildMesh = node.go_build_mesh
+	if gbm == null:
+		return Vector3.INF
+	var corners: Array[int] = []
+	match sel.get_mode():
+		SelectionManager.Mode.VERTEX:
+			corners = sel.get_selected_vertices()
+		SelectionManager.Mode.EDGE:
+			for ei: int in sel.get_selected_edges():
+				if ei >= 0 and ei < gbm.edges.size():
+					corners.append_array([gbm.edges[ei].vertex_a, gbm.edges[ei].vertex_b])
+		SelectionManager.Mode.FACE:
+			for fi: int in sel.get_selected_faces():
+				if fi >= 0 and fi < gbm.faces.size():
+					corners.append_array(gbm.faces[fi].vertex_indices)
+	var sum := Vector3.ZERO
+	var count: int = 0
+	for vi: int in corners:
+		if vi >= 0 and vi < gbm.vertices.size():
+			sum += gbm.vertices[vi]
+			count += 1
+	return sum / count if count > 0 else Vector3.INF
+
+
+## The vertices that the [param elements] of a mesh consist of, each once.  They are vertices,
+## edges or faces, as [param mode] tells.  Indices that do not exist are left out.
+static func vertices_of(
+		mesh: GoBuildMesh, mode: SelectionManager.Mode, elements: Array[int]) -> Array[int]:
+	var found: Dictionary = {}
+	for index: int in elements:
+		match mode:
+			SelectionManager.Mode.VERTEX:
+				found[index] = true
+			SelectionManager.Mode.EDGE:
+				if index >= 0 and index < mesh.edges.size():
+					found[mesh.edges[index].vertex_a] = true
+					found[mesh.edges[index].vertex_b] = true
+			SelectionManager.Mode.FACE:
+				if index >= 0 and index < mesh.faces.size():
+					for vertex: int in mesh.faces[index].vertex_indices:
+						found[vertex] = true
+	var result: Array[int] = []
+	result.assign(found.keys())
+	return result
+
+
+## Put each vertex of the selection of [param node] where [param place] tells, both in mesh
+## space.  Does nothing if that is where they all are.
+static func place_selection(
+		node: GoBuildMeshInstance, title: String, ur: Object, place: Callable) -> void:
+	var places: Dictionary = {}
+	for index: int in get_affected_vertex_indices(node):
+		var from: Vector3 = node.go_build_mesh.vertices[index]
+		var to: Vector3 = place.call(from)
+		if to.distance_to(from) > 1e-5:
+			places[index] = to
+	if places.is_empty():
+		return
+	node.apply_operation(title, func() -> void:
+			var mesh: GoBuildMesh = node.go_build_mesh
+			for index: int in places:
+				mesh.vertices[index] = places[index]
+			mesh.rebuild_coincident_groups(), ur)
+
+
+## Like [method place_selection], and puts a pivot that the user placed where it belongs too.
+static func place_selection_and_pivot(
+		node: GoBuildMeshInstance, title: String, ur: Object, place: Callable) -> void:
+	place_selection(node, title, ur, place)
+	if node.selection.has_pivot():
+		node.selection.pivot = place.call(node.selection.pivot)
+		node.update_gizmos()
+
+
 ## Collect unique vertex indices affected by the current selection on [param node],
 ## then expand each to include all coincident partners from
 ## [member GoBuildMesh.coincident_groups].
@@ -170,26 +251,12 @@ static func get_affected_vertex_indices(node: GoBuildMeshInstance) -> Array[int]
 		return []
 
 	# Step 1: collect directly selected / implied vertex indices.
-	var result: Array[int] = []
+	var elements: Array[int] = []
 	match sel.get_mode():
-		SelectionManager.Mode.VERTEX:
-			result.assign(sel.get_selected_vertices())
-		SelectionManager.Mode.EDGE:
-			for eidx: int in sel.get_selected_edges():
-				if eidx < 0 or eidx >= gbm.edges.size():
-					continue
-				var edge: GoBuildEdge = gbm.edges[eidx]
-				if not result.has(edge.vertex_a):
-					result.append(edge.vertex_a)
-				if not result.has(edge.vertex_b):
-					result.append(edge.vertex_b)
-		SelectionManager.Mode.FACE:
-			for fidx: int in sel.get_selected_faces():
-				if fidx < 0 or fidx >= gbm.faces.size():
-					continue
-				for vidx: int in gbm.faces[fidx].vertex_indices:
-					if not result.has(vidx):
-						result.append(vidx)
+		SelectionManager.Mode.VERTEX: elements = sel.get_selected_vertices()
+		SelectionManager.Mode.EDGE:   elements = sel.get_selected_edges()
+		SelectionManager.Mode.FACE:   elements = sel.get_selected_faces()
+	var result: Array[int] = vertices_of(gbm, sel.get_mode(), elements)
 
 	# Step 2: expand to coincident partners.
 	if gbm.coincident_groups.size() == gbm.vertices.size():

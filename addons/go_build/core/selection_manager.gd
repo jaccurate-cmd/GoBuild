@@ -32,6 +32,11 @@ var mode: Mode = Mode.OBJECT:
 ## everything can be.  [GoBuildMeshInstance] uses it to keep hidden elements out.
 var can_select: Callable = Callable()
 
+## The point that the selection is rotated and scaled around, in mesh space, or
+## [constant Vector3.INF] for the middle.  Goes back to that when other elements are selected.
+## Set with [method place_pivot], except while it is dragged.
+var pivot: Vector3 = Vector3.INF
+
 var _mode: Mode = Mode.OBJECT
 
 var _selected_vertices: Array[int] = []
@@ -60,6 +65,7 @@ func set_mode(new_mode: Mode) -> void:
 	_vertex_set.clear()
 	_edge_set.clear()
 	_face_set.clear()
+	pivot = Vector3.INF
 	mode_changed.emit(_mode)
 	selection_changed.emit()
 
@@ -79,7 +85,7 @@ func select_vertex(index: int) -> void:
 		return
 	_vertex_set[index] = true
 	_selected_vertices.append(index)
-	selection_changed.emit()
+	_on_elements_changed()
 
 
 ## Remove [param index] from the vertex selection. No-op if not selected.
@@ -88,7 +94,7 @@ func deselect_vertex(index: int) -> void:
 		return
 	_vertex_set.erase(index)
 	_selected_vertices.remove_at(_selected_vertices.find(index))
-	selection_changed.emit()
+	_on_elements_changed()
 
 
 ## Toggle the vertex at [param index] in / out of the selection.
@@ -121,7 +127,7 @@ func select_edge(index: int) -> void:
 		return
 	_edge_set[index] = true
 	_selected_edges.append(index)
-	selection_changed.emit()
+	_on_elements_changed()
 
 
 ## Remove [param index] from the edge selection. No-op if not selected.
@@ -130,7 +136,7 @@ func deselect_edge(index: int) -> void:
 		return
 	_edge_set.erase(index)
 	_selected_edges.remove_at(_selected_edges.find(index))
-	selection_changed.emit()
+	_on_elements_changed()
 
 
 ## Toggle the edge at [param index] in / out of the selection.
@@ -163,7 +169,7 @@ func select_face(index: int) -> void:
 		return
 	_face_set[index] = true
 	_selected_faces.append(index)
-	selection_changed.emit()
+	_on_elements_changed()
 
 
 ## Remove [param index] from the face selection. No-op if not selected.
@@ -172,7 +178,7 @@ func deselect_face(index: int) -> void:
 		return
 	_face_set.erase(index)
 	_selected_faces.remove_at(_selected_faces.find(index))
-	selection_changed.emit()
+	_on_elements_changed()
 
 
 ## Toggle the face at [param index] in / out of the selection.
@@ -227,7 +233,7 @@ func clear() -> void:
 	_vertex_set.clear()
 	_edge_set.clear()
 	_face_set.clear()
-	selection_changed.emit()
+	_on_elements_changed()
 
 
 ## Returns [code]true[/code] if nothing is selected in any element set.
@@ -241,7 +247,10 @@ func is_empty() -> bool:
 
 ## Replace the current vertex selection with [param indices] (bulk assign).
 func set_selected_vertices(indices: Array[int]) -> void:
-	_selected_vertices = _allowed(Mode.VERTEX, indices)
+	var allowed: Array[int] = _allowed(Mode.VERTEX, indices)
+	if allowed != _selected_vertices:
+		pivot = Vector3.INF
+	_selected_vertices = allowed
 	_vertex_set.clear()
 	for vi: int in _selected_vertices:
 		_vertex_set[vi] = true
@@ -250,7 +259,10 @@ func set_selected_vertices(indices: Array[int]) -> void:
 
 ## Replace the current edge selection with [param indices] (bulk assign).
 func set_selected_edges(indices: Array[int]) -> void:
-	_selected_edges = _allowed(Mode.EDGE, indices)
+	var allowed: Array[int] = _allowed(Mode.EDGE, indices)
+	if allowed != _selected_edges:
+		pivot = Vector3.INF
+	_selected_edges = allowed
 	_edge_set.clear()
 	for ei: int in _selected_edges:
 		_edge_set[ei] = true
@@ -259,20 +271,42 @@ func set_selected_edges(indices: Array[int]) -> void:
 
 ## Replace the current face selection with [param indices] (bulk assign).
 func set_selected_faces(indices: Array[int]) -> void:
-	_selected_faces = _allowed(Mode.FACE, indices)
+	var allowed: Array[int] = _allowed(Mode.FACE, indices)
+	if allowed != _selected_faces:
+		pivot = Vector3.INF
+	_selected_faces = allowed
 	_face_set.clear()
 	for fi: int in _selected_faces:
 		_face_set[fi] = true
 	selection_changed.emit()
 
 
-## The mode and everything selected, for [method restore].
+## Put the pivot at [param point], in mesh space, or back with [constant Vector3.INF].
+func place_pivot(point: Vector3) -> void:
+	pivot = point
+	selection_changed.emit()
+
+
+## Select the elements at [param indices] instead, whatever the mode.
+func set_selected_elements(indices: Array[int]) -> void:
+	match _mode:
+		Mode.VERTEX: set_selected_vertices(indices)
+		Mode.EDGE:   set_selected_edges(indices)
+		Mode.FACE:   set_selected_faces(indices)
+
+
+func has_pivot() -> bool:
+	return pivot.is_finite()
+
+
+## The mode, everything selected and the pivot, for [method restore].
 func get_state() -> Dictionary:
 	return {
 		"mode": _mode,
 		"vertices": get_selected_vertices(),
 		"edges": get_selected_edges(),
 		"faces": get_selected_faces(),
+		"pivot": pivot,
 	}
 
 
@@ -282,6 +316,7 @@ func restore(state: Dictionary) -> void:
 	set_selected_vertices(state["vertices"])
 	set_selected_edges(state["edges"])
 	set_selected_faces(state["faces"])
+	place_pivot(state["pivot"])
 
 
 ## Deselect elements that can no longer be selected, such as faces that were hidden.
@@ -292,6 +327,11 @@ func drop_unselectable() -> void:
 		set_selected_edges(_selected_edges)
 	if _allowed(Mode.FACE, _selected_faces).size() < _selected_faces.size():
 		set_selected_faces(_selected_faces)
+
+
+func _on_elements_changed() -> void:
+	pivot = Vector3.INF
+	selection_changed.emit()
 
 
 func _allows(element: Mode, index: int) -> bool:

@@ -418,7 +418,8 @@ static func find_nearest_face(
 
 
 ## Return the face seen at [param click_pos] among all [param nodes], as
-## [code]{"node": GoBuildMeshInstance, "face": int}[/code], or an empty dictionary.
+## [code]{"node": GoBuildMeshInstance, "face": int, "point": Vector3}[/code], with the point in
+## the mesh space of the node, or an empty dictionary.
 static func find_visible_face(
 		camera: Camera3D, click_pos: Vector2, nodes: Array[GoBuildMeshInstance]) -> Dictionary:
 	var from: Vector3 = camera.project_ray_origin(click_pos)
@@ -437,7 +438,7 @@ static func find_visible_face(
 		var distance: float = from.distance_to(node.global_transform * hit["point"])
 		if distance < nearest:
 			nearest = distance
-			result = {"node": node, "face": hit["face"]}
+			result = {"node": node, "face": hit["face"], "point": hit["point"]}
 	return result
 
 

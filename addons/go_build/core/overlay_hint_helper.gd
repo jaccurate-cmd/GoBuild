@@ -5,7 +5,7 @@
 ## mode, transform mode) and passes it in as plain values.
 ##
 ## Transform-mode integers match [enum GoBuildGizmoPlugin.TransformMode]:
-##   TRANSLATE = 0, ROTATE = 1, SCALE = 2.
+##   TRANSLATE = 0, ROTATE = 1, SCALE = 2, PIVOT = 3.
 ## They are kept as plain ints here so this helper has no dependency on the
 ## editor-only GoBuildGizmoPlugin class and can run in headless test contexts.
 @tool
@@ -27,6 +27,7 @@ const _SEL_MGR_SCRIPT := preload("res://addons/go_build/core/selection_manager.g
 const TRANSLATE: int = 0
 const ROTATE:    int = 1
 const SCALE:     int = 2
+const PIVOT:     int = 3
 
 
 # ---------------------------------------------------------------------------
@@ -60,6 +61,8 @@ static func build_hint(
 	match tmode:
 		ROTATE:
 			op = "Rotate"
+		PIVOT:
+			op = "Pivot"
 		SCALE:
 			if shift and mode == SelectionManager.Mode.FACE:
 				op = "■ INSET"
@@ -90,17 +93,24 @@ static func build_hint(
 				hints.append("Alt: Vertex Snap")
 				hints.append("Ctrl+=: Grow  Ctrl+-: Shrink")
 				if mode == SelectionManager.Mode.EDGE:
+					hints.append("Double-click: Line  Ctrl+Double-click: Loop")
 					hints.append("Alt+Click: Loop (cycle)  Ctrl+Alt+Click: Ring")
 				elif mode == SelectionManager.Mode.FACE:
+					hints.append("Double-click: Flat Area")
 					hints.append("Alt+Click: Path  Shift+Alt: Add to path  Ctrl+Alt+Click: Ring")
+			PIVOT:
+				hints.append("Space: Pick a point  Alt: Vertex Snap  "
+						+ "Shift+Wheel: Corners  Home: Reset")
 			SCALE:
 				if mode == SelectionManager.Mode.FACE:
 					hints.append("Shift: Inset")
 				hints.append("Ctrl+Click: Toggle  Ctrl+Drag: %s" % ctrl_drag)
 				hints.append("Ctrl+=: Grow  Ctrl+-: Shrink")
 				if mode == SelectionManager.Mode.EDGE:
+					hints.append("Double-click: Line  Ctrl+Double-click: Loop")
 					hints.append("Alt+Click: Loop (cycle)  Ctrl+Alt+Click: Ring")
 				elif mode == SelectionManager.Mode.FACE:
+					hints.append("Double-click: Flat Area")
 					hints.append("Alt+Click: Path  Shift+Alt: Add to path  Ctrl+Alt+Click: Ring")
 	elif shift:
 		hints.append("+Ctrl: %s" % ctrl_drag)
@@ -133,6 +143,8 @@ static func build_panel_context(
 	match tmode:
 		ROTATE:
 			result = snap_label if ctrl else "Rotate"
+		PIVOT:
+			result = "■ Alt Vertex Snap" if alt_key else snap_label if ctrl else "Pivot"
 		SCALE:
 			if shift and mode == SelectionManager.Mode.FACE:
 				result = "■ Inset"

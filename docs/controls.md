@@ -44,6 +44,7 @@ Switches the active gizmo drawn on the selected mesh. These follow Godot's own e
 | `W` | Translate (Move) | ✅ |
 | `E` | Rotate | ✅ |
 | `R` | Scale | ✅ |
+| `T` | Pivot: the point that the selection is rotated and scaled around | ✅ |
 
 > **Note:** `Q` is Godot's built-in "select" gizmo suppressor. GoBuild relies on this — we set
 > the gizmo tool to SELECT to hide Godot's default Move/Rotate/Scale handles and draw our own.
@@ -62,6 +63,9 @@ Switches the active gizmo drawn on the selected mesh. These follow Godot's own e
 | `Alt+Shift` / `Alt+Ctrl` + left-drag | Lasso: draw around elements to add them / deselect them | ✅ |
 | `Ctrl+A` | Select all elements in current mode | 📋 |
 | `Escape` | Deselect all | 📋 |
+| Double-click (face) | Select the connected faces in the same plane; `Shift` adds | ✅ |
+| Double-click (edge) | Select the edges in a straight line; `Shift` adds | ✅ |
+| `Ctrl` + double-click (edge) | Select the edge loop; `Shift` adds | ✅ |
 | `Alt` + Left-click (edge) | Edge-loop select | 📋 |
 | `Alt` + Left-click (face) | Face-loop select (connected coplanar ring) | 📋 |
 | `Ctrl` + Left-click (edge) | Shortest-path select | 📋 |
@@ -81,18 +85,18 @@ you work, and hides while nothing snaps.
 |---|---|---|---|
 | Plain drag on handle | Snapped move | Snapped scale | Snapped rotate |
 | `Ctrl` + drag | Free move | Free scale | Free rotate |
-| `V` + drag | Vertex-snapped move | — | — |
+| `Alt` + drag | Move to the vertex under the mouse, on any mesh | — | — |
 | `Shift` + drag (Face mode) | **Extrude face** along normal | **Inset face** inward | — |
 | `Shift` + drag (Edge mode) | **Extrude edge** → new quad | — | — |
 | `Shift+Ctrl` + drag | Extrude / Inset without snap | — | — |
 
-Status: plain drag/Ctrl/V on Translate = ✅; all Shift+drag variants = 📋 Planned.
+Status: plain drag/Ctrl/Alt on Translate = ✅; all Shift+drag variants = 📋 Planned.
 
 > **Why Scale → Inset?** Inset shrinks a face proportionally inward — this maps naturally onto
 > the Scale gesture. Holding `Shift` while scaling signals "operate on this face's boundary"
 > rather than the whole selection's bounding box.
 
-> **Alt is reserved for loop/path selection** (edge-loop select, face-loop select, shortest-path
+> **Alt + click is reserved for loop/path selection** (edge-loop select, face-loop select, shortest-path
 > select). These are planned for a later stage and must not conflict with the drag modifiers above.
 
 > **Shift+drag vs panel button:** Both trigger the same operation. The panel button uses
@@ -129,6 +133,15 @@ needing to click a panel button.
 | `Alt+H` | Face mode | Unhide all | ✅ |
 | `Shift` + right-click | Any | Pick the material of the face under the cursor, on any mesh | ✅ |
 | `Ctrl` + right-drag | Any | Paint the picked material onto faces, on any mesh | ✅ |
+| Arrows | Any | Move by one grid step along the axis nearest to that direction in the view | ✅ |
+| `Shift` + arrows | Face or Edge mode | Extrude by one grid step | ✅ |
+| `Alt` + arrows | Any | Rotate by the Rot step around the pivot; in Object mode around the node's origin | ✅ |
+| `Ctrl` + arrows | Vertex, Edge or Face mode | Line up the selection with its furthest vertex in that direction of the view | ✅ |
+| `Ctrl` + `B` | Vertex, Edge or Face mode | Snap the selected vertices to the grid | ✅ |
+| `Ctrl` + `I` | Vertex, Edge or Face mode | Invert the selection | ✅ |
+| `Page Down` | Any | Drop the selected vertices, or in Object mode the node, onto what is below | ✅ |
+| `Space` + click, `Shift`+wheel | Pivot tool (`T`) | Put the pivot on a vertex or surface; go through the corners of the selection | ✅ |
+| `Home` / `Ctrl+Home` / `Ctrl+End` | Any sub-element mode | Reset the pivot / center it / put it at the world origin | ✅ |
 | `N` | Any | Toggle panel visibility (Blender-style side panel) | 📋 |
 
 > **Why no `E` for extrude?** `E` is already claimed by the Rotate gizmo (QWER convention).
@@ -152,8 +165,7 @@ This teaches shortcuts while you work — you see what the modifier will do befo
 | `Shift` held (edge, translate) | **"Extrude Edge"** | — | "Shift+drag to extrude edge" |
 | `Shift` held (face, scale) | **"Inset"** | Inset button | "Shift+drag to inset face" |
 | `Ctrl` held | "No Snap", or "Snap" if Snap is off | — | "Ctrl+drag: no snap" |
-| `V` held | "Vertex Snap" | — | "V+drag to snap to vertex" |
-| `Alt` held | — | — | *(reserved for loop select — future)* |
+| `Alt` held | "Alt Vertex Snap" | — | "Alt: Vertex Snap" |
 
 ### Implementation notes
 
@@ -219,7 +231,7 @@ This keeps keyboard+drag fast and still allows precision without a panel popup.
 | Mode switching (1/2/3/4) | ✅ 4/4 | — |
 | Gizmo tools (W/E/R) | ✅ 3/3 | — |
 | Selection (click, box, Shift, Ctrl) | ✅ | Loop select, Select All, Escape |
-| Drag modifiers (Ctrl snap, V snap) | ✅ | Shift+drag extrude, Alt+drag inset |
+| Drag modifiers (Ctrl snap, Alt vertex snap) | ✅ | Shift+drag extrude, Alt+drag inset |
 | Operation keyboard shortcuts | — | Delete, F, M, Ctrl+B, Ctrl+R |
 | Modifier-aware toolbar | — | Full implementation |
 | Right-click context menu | — | Stage 8 |

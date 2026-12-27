@@ -36,9 +36,40 @@ Owns:
 - Shared materials for all gizmo elements
 - Canonical cone / plane-quad / scale-cube `ArrayMesh` objects (built once in `setup()`)
 - All drag math: `_apply_translate_drag`, `_apply_rotate_drag`, `_apply_plane_drag`, `_apply_scale_drag`, `_apply_viewport_plane_drag`
-- Vertex snap: `_find_vertex_snap_world_pos` (V modifier)
 - Deferred bake and gizmo-redraw throttling
 - Public drag API: `begin_drag / update_drag / commit_drag`
+
+### `core/go_build_pivot.gd` — where to rotate and scale around
+
+- `SelectionManager.pivot` holds the pivot in mesh space, or `Vector3.INF` for the middle.
+  Every change of what is selected resets it
+- `GoBuildPivot` puts it in set places, and handles the mouse while the pivot tool is on
+- `GoBuildTransformHelpers.selection_center` returns the pivot or the middle. The gizmo, the
+  hit tests of its handles and the drags all use that point
+
+### `core/go_build_nudge.gd` — arrow keys
+
+- `GoBuildNudge.view_axes` tells which axes are right and up in the view; `move` and `rotate`
+  change the selection, or the node in Object mode, as one undo step each
+- `plugin.gd` claims the arrows only while a 3D view has the focus
+
+### `core/go_build_align.gd` and `core/go_build_drop.gd` — lining up and dropping
+
+- Both work out where vertices go and hand that to `GoBuildTransformHelpers.place_selection`,
+  which makes the undo step
+- `GoBuildDrop.fall_of` compares two `Shape`s, triangles in the world: corners on faces both
+  ways, and edges across edges. It needs `TriangleMesh.intersect_ray` (Godot 4.5)
+
+### `core/go_build_measures.gd` — lengths in the 3D view
+
+- `GoBuildMeasures.find` tells which lines get a length: the selected edges, and one
+  side of the mesh's box per axis. `draw` puts them on the overlay of any of the four views
+- `plugin.gd` compares `view_state` each frame, to draw again when the camera or node moves
+
+### `core/go_build_vertex_snap.gd` — vertex under the mouse
+
+- `GoBuildVertexSnap.find` looks through all given meshes. Used by `GoBuildDragController`
+  while `Alt` is held, with the meshes in `GoBuildDragOperation.snap_meshes`, and by `GoBuildPivot`
 
 ### `core/go_build_gizmo.gd` — per-node gizmo
 

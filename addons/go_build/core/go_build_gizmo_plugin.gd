@@ -7,9 +7,9 @@ class_name GoBuildGizmoPlugin
 extends EditorNode3DGizmoPlugin
 
 ## Transform mode enum — controls which handles are drawn and which drag is applied.
-## Switched by W (Translate), E (Rotate), R (Scale) intercepted in plugin.gd.
+## Switched by W (Translate), E (Rotate), R (Scale), T (Pivot) intercepted in plugin.gd.
 ## Declared before all const to satisfy gdlint class-definitions-order (enum < const).
-enum TransformMode { TRANSLATE = 0, ROTATE = 1, SCALE = 2 }
+enum TransformMode { TRANSLATE = 0, ROTATE = 1, SCALE = 2, PIVOT = 3 }
 
 ## Transform coordinate space — controls whether gizmo handles follow the
 ## object's local rotation (LOCAL) or stay aligned to world axes (WORLD).
@@ -28,6 +28,8 @@ const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh
 const _SEL_MGR_SCRIPT       := preload("res://addons/go_build/core/selection_manager.gd")
 const _MESH_INSTANCE_SCRIPT  := preload(_MESH_INSTANCE_SCRIPT_PATH)
 const _DRAG_OP_SCRIPT        := preload("res://addons/go_build/core/go_build_drag_operation.gd")
+const _HELPERS_SCRIPT        := preload(
+		"res://addons/go_build/core/go_build_transform_helpers.gd")
 const _GRID_SCRIPT           := preload("res://addons/go_build/core/go_build_grid.gd")
 
 ## Must match [constant GoBuildGizmo.AXIS_HANDLE_OFFSET].
@@ -137,6 +139,8 @@ var mat_plane_z: StandardMaterial3D
 var mat_view_plane: StandardMaterial3D
 ## Handles that resize the mesh in Object mode, in Godot's own handle style.
 var mat_resize_handle: StandardMaterial3D
+## The rings that mark the handle of the pivot.
+var mat_pivot: StandardMaterial3D
 ## Solid mesh material for selected-edge ribbon quads (flat quad per edge).
 ## Used instead of add_lines for selected edges to achieve a visually thicker
 ## appearance; Godot 4 / Vulkan does not support line width > 1 px via add_lines.
@@ -284,6 +288,7 @@ func setup(plugin: EditorPlugin) -> void:
 	mat_view_plane = _plane_mat(Color(0.9, 0.9, 0.9, 0.5))
 	create_handle_material("resize")
 	mat_resize_handle = get_material("resize")
+	mat_pivot = _line_mat_nodepth(Color(1.0, 0.85, 0.2))
 	# Selected-edge ribbon material — solid orange, same as vertex/face selected colour.
 	# Used for flat quad ribbons that give selected edges a visually thicker appearance.
 	mat_edge_selected_ribbon = _cone_mat(COLOR_SELECTED)
@@ -466,39 +471,9 @@ func get_transform_handle_world_positions(node: GoBuildMeshInstance) -> Array[Ve
 	if gbm == null:
 		return []
 
-	# Compute local-space centroid (mirrors GoBuildGizmo._compute_selection_centroid).
-	var sum := Vector3.ZERO
-	var count := 0
-	var vcount: int = gbm.vertices.size()
-	match sel.get_mode():
-		SelectionManager.Mode.VERTEX:
-			for idx: int in sel.get_selected_vertices():
-				if idx >= 0 and idx < vcount:
-					sum += gbm.vertices[idx]
-					count += 1
-		SelectionManager.Mode.EDGE:
-			for eidx: int in sel.get_selected_edges():
-				if eidx < 0 or eidx >= gbm.edges.size():
-					continue
-				var edge: GoBuildEdge = gbm.edges[eidx]
-				if edge.vertex_a >= 0 and edge.vertex_a < vcount:
-					sum += gbm.vertices[edge.vertex_a]
-					count += 1
-				if edge.vertex_b >= 0 and edge.vertex_b < vcount:
-					sum += gbm.vertices[edge.vertex_b]
-					count += 1
-		SelectionManager.Mode.FACE:
-			for fidx: int in sel.get_selected_faces():
-				if fidx < 0 or fidx >= gbm.faces.size():
-					continue
-				for vidx: int in gbm.faces[fidx].vertex_indices:
-					if vidx >= 0 and vidx < vcount:
-						sum += gbm.vertices[vidx]
-						count += 1
-	if count == 0:
+	var lc: Vector3 = GoBuildTransformHelpers.selection_center(node)
+	if not lc.is_finite():
 		return []
-
-	var lc: Vector3 = sum / count
 	var gt: Transform3D = node.global_transform
 	var s: float = compute_world_gizmo_scale(gt * lc)
 	var arr: float = ARROW_LENGTH * s
@@ -556,44 +531,12 @@ func compute_node_gizmo_scale(node: GoBuildMeshInstance) -> float:
 
 
 
-## Return the local-space centroid of the current selection on [param node].
-## Returns [code]Vector3.ZERO[/code] when the selection is empty or no mesh exists.
-## Used by [code]plugin.gd[/code] to compute planar-handle pick positions without
-## duplicating the centroid calculation.
+## Where the transform handles of [param node] are, in mesh space, or
+## [code]Vector3.ZERO[/code] when nothing is selected.
 func get_selection_local_centroid(node: GoBuildMeshInstance) -> Vector3:
-	var sel: SelectionManager = node.selection
-	var gbm: GoBuildMesh = node.go_build_mesh
-	if gbm == null or sel.is_empty():
-		return Vector3.ZERO
-	var sum := Vector3.ZERO
-	var count := 0
-	var vcount: int = gbm.vertices.size()
-	match sel.get_mode():
-		SelectionManager.Mode.VERTEX:
-			for idx: int in sel.get_selected_vertices():
-				if idx >= 0 and idx < vcount:
-					sum += gbm.vertices[idx]
-					count += 1
-		SelectionManager.Mode.EDGE:
-			for eidx: int in sel.get_selected_edges():
-				if eidx < 0 or eidx >= gbm.edges.size():
-					continue
-				var edge: GoBuildEdge = gbm.edges[eidx]
-				if edge.vertex_a >= 0 and edge.vertex_a < vcount:
-					sum += gbm.vertices[edge.vertex_a]
-					count += 1
-				if edge.vertex_b >= 0 and edge.vertex_b < vcount:
-					sum += gbm.vertices[edge.vertex_b]
-					count += 1
-		SelectionManager.Mode.FACE:
-			for fidx: int in sel.get_selected_faces():
-				if fidx < 0 or fidx >= gbm.faces.size():
-					continue
-				for vidx: int in gbm.faces[fidx].vertex_indices:
-					if vidx >= 0 and vidx < vcount:
-						sum += gbm.vertices[vidx]
-						count += 1
-	return sum / count if count > 0 else Vector3.ZERO
+	var center: Vector3 = GoBuildTransformHelpers.selection_center(node)
+	return center if center.is_finite() else Vector3.ZERO
+
 
 ## Build a canonical unit-scale cone [ArrayMesh] for [param axis_dir].
 #### Canonical layout: base centre at the local origin, apex at

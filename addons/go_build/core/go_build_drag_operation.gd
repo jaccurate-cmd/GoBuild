@@ -89,6 +89,11 @@ var initial_vertex_positions: Dictionary = {}
 
 var drag_centroid: Vector3 = Vector3.ZERO
 
+## Whether only the pivot is dragged, and the mesh stays as it is.
+var moves_only_pivot: bool = false
+## [member SelectionManager.pivot] before the drag, to go back to.
+var pivot_before: Vector3 = Vector3.INF
+
 ## Optional callback invoked after a successful commit (LMB accept).
 ## Signature: [code]() -> void[/code].
 ## Used to update the selection (e.g. select the new edges after extrude).
@@ -99,6 +104,9 @@ var handle_id: int = -1
 ## How far what is scaled reaches from the centroid in world space at drag start, along
 ## [member world_axis] if it is scaled along one.
 var scale_reach: float = 1.0
+
+## Moves can snap to the vertices of these.
+var snap_meshes: Array[GoBuildMeshInstance] = []
 
 ## Where the handle was pressed, in the viewport.
 var press_position: Vector2 = Vector2.INF
@@ -217,7 +225,9 @@ static func create_for_gizmo_handle(
 		op.snap_directions = [op.world_axis]
 		op.axis_index = axis_idx
 
-	op.drag_centroid = _compute_centroid_from_verts(initial_verts)
+	op.pivot_before = node.selection.pivot
+	op.drag_centroid = op.pivot_before if node.selection.has_pivot() \
+			else _compute_centroid_from_verts(initial_verts)
 	op.snap_start = Vector3.INF
 	for vertex: Vector3 in initial_verts.values():
 		op.snap_start = op.snap_start.min(node.global_transform * vertex)

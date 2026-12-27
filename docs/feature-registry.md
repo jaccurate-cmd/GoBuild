@@ -68,7 +68,7 @@ Status legend: ✅ Complete · 🔧 In Progress · 📋 Planned · ❌ Removed /
 | Transform mode switch (W / E / R) | ✅ Complete | W=Translate, E=Rotate, R=Scale; intercepted in `_forward_3d_gui_input`; `GoBuildGizmoPlugin.transform_mode` drives gizmo drawing; stays in SELECT mode to suppress Godot's own widget |
 | Grid snap | ✅ Complete | One `GoBuildGrid` shared by drags, shapes, walls, clip, mirror and resize; on by default, `Ctrl` does the opposite; sizes halve from 4 m to 1.6 cm (`[` / `]`), or Godot's Translate Snap on "Editor"; remembered per project; moves only snap along the dragged directions (`GoBuildTransformHelpers.snap_move`) |
 | Visible snap grid | ✅ Complete | `GoBuildGridView` draws the grid with a shader on one plane, without a node; `grid_spot()` of the active tool says where, otherwise under the edited mesh; all viewports share the plane |
-| Vertex snap | ✅ Complete | `V` held during any translate drag (axis, plane, viewport-plane); snaps selection centroid to nearest non-dragged mesh vertex; `_find_vertex_snap_world_pos` picks closest screen-space vertex |
+| Vertex snap | ✅ Complete | `Alt` held during a translate or pivot drag; `GoBuildVertexSnap.find` picks the vertex under the mouse on any visible GoBuild mesh, `GoBuildDragController._move_to_vertex` moves the handle to it, or level with it on an axis or plane |
 | Unified drag pipeline | ✅ Complete | `GoBuildDragController` + `GoBuildDragOperation`: single pipeline for all drag types (gizmo translate/rotate/scale, param-preview extrude/inset/bevel/loop-cut/edge-extrude); precision mode (Shift), snap (Ctrl), vertex snap (Alt); offset-folding for clamp bounds; `post_commit_fn` callback hook; GoBuildDragHandler retired |
 | Infinite scroll (param-preview) | ✅ Complete | MOUSE_MODE_CAPTURED provides infinite relative deltas; events captured globally via EditorPlugin._input(); context menu uses call_deferred to avoid cursor jump |
 | Infinite scroll (gizmo drags) | ✅ Complete | All gizmo drags use MOUSE_MODE_CAPTURED with per-frame pixel delta accumulation matching param-preview responsiveness |
@@ -100,6 +100,14 @@ Status legend: ✅ Complete · 🔧 In Progress · 📋 Planned · ❌ Removed /
 | Resize handles | ✅ Complete | A handle on each side of the bounding box in Object mode; `GoBuildResizeDrag` + `ResizeOperation.apply(mesh, from, to)`; the opposite side and the node stay put; snaps to the world grid (`Ctrl`: off); one mesh at a time |
 | Merge / Separate meshes | ✅ Complete | Object drawer; `GoBuildObjectTools` handles the nodes and undo, `MergeMeshesOperation.apply(mesh, source, transform)` and `SeparateOperation.find_parts/keep_only` the meshes; works on all selected nodes; stitches open edges that meet; merges material slots, per-vertex data and hard edges; Separate takes the selected faces in Face mode |
 | Union / Subtract / Intersect | ✅ Complete | Object drawer, with two meshes selected; `GoBuildObjectTools.combine` handles the nodes and undo, `BooleanOperation.apply(mesh, other, transform, mode)` the meshes, cutting with `ClipOperation.split_face`; the result replaces the first node, or the parent if one is above the other; refuses when nothing would be left; both meshes should be closed; `GoBuildBooleanPreview` shows the result live until it is applied, with Swap (`X`) / Apply (`Enter`) / Cancel (`Esc`) |
+| Invert selection | ✅ Complete | `SelectionHelpers.unselected_elements`; `Ctrl`+`I` |
+| Snap to grid / Line up | ✅ Complete | `GoBuildAlign`; `Ctrl`+`B`, `Ctrl`+arrows |
+| Drop to surface | ✅ Complete | `GoBuildDrop`; `Page Down`. By what is drawn: meshes, CSG, Terrain3D. Needs Godot 4.5+ |
+| Double-click face select | ✅ Complete | `SelectionHelpers.flat_area`: connected faces in the same plane; `Shift` adds |
+| Double-click edge select | ✅ Complete | `SelectionHelpers.edge_line` / `whole_edge_loop`; double-click for the line, `Ctrl` for the loop, `Shift` adds |
+| Arrow-key nudge | ✅ Complete | `GoBuildNudge`: arrows move, `Shift` extrudes, `Alt` rotates, by one step each |
+| Lengths in the 3D view | ✅ Complete | `GoBuildMeasures`: length of each selected edge, and the width, height and depth of the selected mesh; **Lengths** in the toolbar hides them |
+| Movable pivot | ✅ Complete | `T`; `GoBuildPivot` places it, `SelectionManager.pivot` holds it in mesh space, so `GoBuildSelectionHistory` makes it undoable; `GoBuildTransformHelpers.selection_center` tells where the handles are |
 | Center Origin / Origin to Sel. / Bake Scale | ✅ Complete | Object drawer; `GoBuildObjectTools` + `TransformOperation.apply(mesh, transform)`; all selected nodes in one undo step; children and textures stay where they are in the world (`GoBuildMeshInstance.auto_uv_frame`) |
 | Delete geometry | ✅ Complete | `DeleteOperation.apply_faces/edges/vertices(mesh, indices)`; orphaned-vertex compaction + index remapping; panel button; `Delete`/`X` keyboard shortcut; right-click context menu (all sub-element modes); full undo/redo via `apply_operation` |
 | Directional extrude | ✅ Complete | New faces created by Extrude Face / Extrude Edge orient their outward normal toward the camera; negative extrude (drag inward) supported |
@@ -182,8 +190,6 @@ Status legend: ✅ Complete · 🔧 In Progress · 📋 Planned · ❌ Removed /
 | Mirror tool | 📋 Planned | X/Y/Z axis |
 | Array / duplicate along path | 📋 Planned | |
 | Surface snap | 📋 Planned | Snap to other mesh surfaces |
-| World vertex snap | 📋 Planned | Snap selected elements to vertices on other meshes in the scene (extends V-modifier snap which targets the active mesh only) |
-| Pivot tool | 📋 Planned | Reposition mesh origin |
 | Mesh split / separate | 📋 Planned | Extract selected faces into a new GoBuildMeshInstance; original loses those faces; full undo/redo |
 | Mesh cut / seam split | 📋 Planned | Split mesh at seam edges so disconnected geometry becomes separate objects |
 

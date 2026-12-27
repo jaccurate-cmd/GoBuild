@@ -24,6 +24,7 @@ const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh
 const _FACE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _TRANSFORM_HELPERS_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
+const _VERTEX_SNAP_SCRIPT := preload("res://addons/go_build/core/go_build_vertex_snap.gd")
 const _PICKING_SCRIPT := preload("res://addons/go_build/core/picking_helper.gd")
 
 ## Precision multiplier applied when Shift is held during a drag.
@@ -57,6 +58,13 @@ var _raw_inset: float = 0.0
 ## Vector3.INF] before the first motion.  That point stays under the mouse.
 var _grab: Vector3 = Vector3.INF
 
+## Where the mouse would be in the viewport.  It is captured and hidden during a drag.
+var _mouse: Vector2 = Vector2.INF
+
+## The vertex that the move snaps to while Alt is held, in world space, or
+## [constant Vector3.INF].
+var _vertex_target: Vector3 = Vector3.INF
+
 var _overlay_anchor: Vector2 = Vector2.ZERO
 var _overlay_vp_size: Vector2 = Vector2.ZERO
 
@@ -81,11 +89,13 @@ func begin(op: GoBuildDragOperation, overlay_only: bool = false) -> void:
 	_raw_scale = 1.0
 	_raw_inset = 0.0
 	_grab = Vector3.INF
+	_mouse = op.press_position
+	_vertex_target = Vector3.INF
 
 	_compute_scale_reach(op)
 
 	if _is_gizmo_mode():
-		if op.node != null and is_instance_valid(op.node):
+		if op.node != null and is_instance_valid(op.node) and not op.moves_only_pivot:
 			op.node.begin_preview()
 			op.preview_mode = true
 
@@ -180,7 +190,9 @@ func commit() -> void:
 		_end()
 		return
 
-	if op.node != null and is_instance_valid(op.node):
+	if op.moves_only_pivot and is_instance_valid(op.node):
+		op.node.selection.place_pivot(op.node.selection.pivot)
+	elif op.node != null and is_instance_valid(op.node):
 		GoBuildDebug.log("[DC] commit: action=%s param=%.4f" % [op.action_name, op.param])
 		if not _is_gizmo_mode():
 			_flush_param_apply_sync(op.node, op.param)
@@ -230,7 +242,12 @@ func cancel() -> void:
 		if op.node != null and is_instance_valid(op.node):
 			if op.preview_mode:
 				op.node.end_preview()
-			op.node.restore_and_bake(op.snapshot)
+			if _is_gizmo_mode():
+				op.node.selection.pivot = op.pivot_before
+			if op.moves_only_pivot:
+				op.node.update_gizmos()
+			else:
+				op.node.restore_and_bake(op.snapshot)
 
 	_clear_deferred_state()
 	_end()
@@ -247,7 +264,7 @@ func is_overlay_only() -> bool:
 ## Where to show the grid during a move, as a point and the normal of the plane.  Empty if
 ## what is dragged does not end on lines of the grid.
 func grid_spot(view: Vector3) -> Array[Vector3]:
-	if _op == null or _op.snap_directions.is_empty() \
+	if _op == null or _op.snap_directions.is_empty() or _vertex_target.is_finite() \
 			or _op.snap_mode != GoBuildDragOperation.SnapMode.WORLD_GRID \
 			or not _op.snap_directions.all(GoBuildTransformHelpers.is_along_grid):
 		return []
@@ -401,6 +418,10 @@ func _update_gizmo_drag(
 	if gbm == null:
 		return
 
+	_mouse += frame_delta
+	_vertex_target = GoBuildVertexSnap.find(camera, _mouse, op.snap_meshes, node,
+			{} if op.moves_only_pivot else op.initial_vertex_positions) \
+			if _is_vertex_snapping() else Vector3.INF
 	op.is_shift_taken = op.is_shift_taken and shift_pressed
 	var is_precise: bool = shift_pressed and not op.is_shift_taken
 	var precision_mult: float = _PRECISION_MULTIPLIER_VAL if is_precise else 1.0
@@ -458,7 +479,9 @@ func _compute_frame_result(
 					world_axis, node_xform, precision_mult)
 			_raw_translate += frame_result.vec_value
 			var result_val: Vector3 = _raw_translate
-			if snap_enabled:
+			if _vertex_target.is_finite():
+				result_val = _move_to_vertex(node_xform, op)
+			elif snap_enabled:
 				result_val = _snap_translate(result_val, node_xform, op)
 			var total_result := GoBuildDeltaStrategy.StrategyResult.new()
 			total_result.vec_value = result_val
@@ -470,7 +493,9 @@ func _compute_frame_result(
 					world_axis, node_xform, precision_mult)
 			_raw_translate += frame_result.vec_value
 			var result_val: Vector3 = _raw_translate
-			if snap_enabled:
+			if _vertex_target.is_finite():
+				result_val = _move_to_vertex(node_xform, op)
+			elif snap_enabled:
 				result_val = _snap_translate(result_val, node_xform, op)
 			var total_result := GoBuildDeltaStrategy.StrategyResult.new()
 			total_result.vec_value = result_val
@@ -482,7 +507,9 @@ func _compute_frame_result(
 					node_xform, precision_mult)
 			_raw_translate += frame_result.vec_value
 			var result_val: Vector3 = _raw_translate
-			if snap_enabled:
+			if _vertex_target.is_finite():
+				result_val = _move_to_vertex(node_xform, op)
+			elif snap_enabled:
 				result_val = _snap_translate(result_val, node_xform, op)
 			var total_result := GoBuildDeltaStrategy.StrategyResult.new()
 			total_result.vec_value = result_val
@@ -598,6 +625,33 @@ static func _snap_translate(
 			start, node_xform.basis * raw_delta, op.snap_directions, op.snap_step)
 
 
+## Whether the drag looks for vertices to snap to: a move while Alt is held.
+func _is_vertex_snapping() -> bool:
+	return _op != null and not _op.snap_directions.is_empty() and _mouse.is_finite() \
+			and Input.is_key_pressed(KEY_ALT)
+
+
+## The move, in mesh space, that takes the handle to [member _vertex_target], or level with it
+## if the handle only moves along an axis or a plane.
+func _move_to_vertex(node_xform: Transform3D, op: GoBuildDragOperation) -> Vector3:
+	var move: Vector3 = _vertex_target - node_xform * op.drag_centroid
+	match op.delta_mode:
+		GoBuildDragOperation.DeltaMode.AXIS_PROJECT:
+			move = move.project(op.world_axis)
+		GoBuildDragOperation.DeltaMode.PLANE_PROJECT:
+			move = move.slide(op.world_axis)
+	return node_xform.basis.inverse() * move
+
+
+## Show the hidden mouse and the vertex it found, while vertices are looked for.
+func draw_vertex_snap(overlay: Control) -> void:
+	if not _is_vertex_snapping():
+		return
+	for arm: Vector2 in [Vector2(6.0, 0.0), Vector2(0.0, 6.0)]:
+		overlay.draw_line(_mouse - arm, _mouse + arm, Color.WHITE, 1.5)
+	GoBuildVertexSnap.draw_mark(overlay, _cached_camera, _vertex_target)
+
+
 func _apply_strategy_result(
 		op: GoBuildDragOperation,
 		result: GoBuildDeltaStrategy.StrategyResult,
@@ -652,6 +706,10 @@ func _apply_vertex_translate(
 		op: GoBuildDragOperation,
 		delta_local: Vector3,
 ) -> void:
+	if node.selection.has_pivot():
+		node.selection.pivot = op.drag_centroid + delta_local
+	if op.moves_only_pivot:
+		return
 	var gbm: GoBuildMesh = node.go_build_mesh
 	for idx: int in op.initial_vertex_positions:
 		gbm.vertices[idx] = op.initial_vertex_positions[idx] + delta_local
@@ -724,7 +782,9 @@ func _flush_gizmo_apply_deferred() -> void:
 		return
 	var node: GoBuildMeshInstance = _apply_node
 	_apply_node = null
-	if _op.preview_mode:
+	if _op.moves_only_pivot:
+		pass
+	elif _op.preview_mode:
 		if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
 			node._apply_auto_uv()
 		node.bake_preview()

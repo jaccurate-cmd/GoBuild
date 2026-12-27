@@ -36,6 +36,8 @@ const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _DEBUG_SCRIPT := preload("res://addons/go_build/core/go_build_debug.gd")
+const _EDGE_MERGE_SCRIPT := preload(
+		"res://addons/go_build/mesh/operations/edge_merge_operation.gd")
 
 # Select Similar — tolerance thresholds.
 # Area and length use relative tolerance: two values match if their
@@ -484,6 +486,115 @@ static func edge_loop(mesh: GoBuildMesh, seed_edge: int) -> Array[int]:
 		return _boundary_edge_loop(mesh, seed_edge)
 	# Interior edge with no topology continuation — just the seed.
 	return topo_result
+
+
+## All vertices, edges or faces of [param mesh], as [param mode] tells.
+static func all_elements(mesh: GoBuildMesh, mode: SelectionManager.Mode) -> Array[int]:
+	var result: Array[int] = []
+	match mode:
+		SelectionManager.Mode.VERTEX: result.assign(range(mesh.vertices.size()))
+		SelectionManager.Mode.EDGE:   result.assign(range(mesh.edges.size()))
+		SelectionManager.Mode.FACE:   result.assign(range(mesh.faces.size()))
+	return result
+
+
+## What is not in [param selection].  Vertices in the same place as a selected one are left out,
+## because they move together.
+static func unselected_elements(mesh: GoBuildMesh, selection: SelectionManager) -> Array[int]:
+	var taken: Dictionary = {}
+	if selection.get_mode() == SelectionManager.Mode.VERTEX:
+		for vertex: int in selection.get_selected_vertices():
+			taken[mesh.coincident_groups[vertex]] = true
+		return all_elements(mesh, selection.get_mode()).filter(
+				func(vertex: int) -> bool: return not taken.has(mesh.coincident_groups[vertex]))
+	return all_elements(mesh, selection.get_mode()).filter(
+			func(index: int) -> bool: return not selection.is_selected(index))
+
+
+## The edges in a straight line with [param seed_edge], in both directions, up to where the
+## line turns or ends.  It goes on over vertices that only touch.  Hidden edges end it.
+static func edge_line(mesh: GoBuildMesh, seed_edge: int) -> Array[int]:
+	var line: Array[int] = [seed_edge]
+	var seed_ed: GoBuildEdge = mesh.edges[seed_edge]
+	# Compared with the first edge, so that a fine curve does not count as a line.
+	var along: Vector3 = mesh.vertices[seed_ed.vertex_a].direction_to(
+			mesh.vertices[seed_ed.vertex_b])
+	var tolerance: float = deg_to_rad(EdgeMergeOperation.DEFAULT_COLLINEAR_ANGLE)
+	var groups: Dictionary = {}
+	for vertex: int in mesh.vertices.size():
+		groups.get_or_add(mesh.coincident_groups[vertex], []).append(vertex)
+	for is_forward: bool in [true, false]:
+		var way: Vector3 = along if is_forward else -along
+		var end: int = seed_ed.vertex_b if is_forward else seed_ed.vertex_a
+		while end != -1:
+			var vertices: Array[int] = [end]
+			vertices.append_array(groups[mesh.coincident_groups[end]])
+			end = -1
+			for vertex: int in vertices:
+				for edge: int in mesh.edges_of_vertex(vertex):
+					var ed: GoBuildEdge = mesh.edges[edge]
+					var far: int = ed.vertex_b if ed.vertex_a == vertex else ed.vertex_a
+					if not line.has(edge) and not mesh.is_edge_hidden(edge) \
+							and (mesh.vertices[far] - mesh.vertices[vertex]).angle_to(way) \
+							< tolerance:
+						line.append(edge)
+						end = far
+						break
+				if end != -1:
+					break
+	return line
+
+
+## The whole loop that [param seed_edge] is part of: around the opening if it is open, or
+## else through the quads.  Where no loop goes through it, as on a box, it is the outline of
+## [param face] if the edge is part of it, or else of its face with the most edges.
+static func whole_edge_loop(mesh: GoBuildMesh, seed_edge: int, face: int = -1) -> Array[int]:
+	var faces: Array[int] = []
+	faces.assign(mesh.edges[seed_edge].face_indices)
+	if faces.size() == 1:
+		return _boundary_edge_loop(mesh, seed_edge)
+	var loop: Array[int] = _topology_edge_loop(mesh, seed_edge)
+	if loop.size() > 1 or faces.is_empty():
+		return loop
+	if not faces.has(face):
+		face = faces[0]
+		for other: int in faces:
+			if mesh.faces[other].vertex_indices.size() > mesh.faces[face].vertex_indices.size():
+				face = other
+	for vertex: int in mesh.faces[face].vertex_indices:
+		for edge: int in mesh.edges_of_vertex(vertex):
+			if mesh.edges[edge].face_indices.has(face) and not loop.has(edge):
+				loop.append(edge)
+	return loop
+
+
+## The faces that make up a flat area with [param seed_face]: those that lie in the same plane
+## and are connected to it over edges, also where these only touch.  Without hidden faces.
+static func flat_area(mesh: GoBuildMesh, seed_face: int) -> Array[int]:
+	# The faces at each edge, by where the edge is.
+	var faces_at: Dictionary = {}
+	var places: Array[Vector2i] = []
+	for edge: GoBuildEdge in mesh.edges:
+		var a: int = mesh.coincident_groups[edge.vertex_a]
+		var b: int = mesh.coincident_groups[edge.vertex_b]
+		places.append(Vector2i(mini(a, b), maxi(a, b)))
+		faces_at.get_or_add(places[-1], []).append_array(edge.face_indices)
+	# Compared with the first face, so that a fine curve does not count as flat.
+	var normal: Vector3 = mesh.compute_face_normal(mesh.faces[seed_face])
+	var tolerance: float = deg_to_rad(EdgeMergeOperation.DEFAULT_COLLINEAR_ANGLE)
+	var area: Array[int] = [seed_face]
+	var visited: Dictionary = {seed_face: true}
+	# Grows while it is gone through.
+	for face: int in area:
+		for edge: int in mesh._face_to_edges[face]:
+			for other: int in faces_at[places[edge]]:
+				if visited.has(other):
+					continue
+				visited[other] = true
+				if not mesh.is_face_hidden(other) and mesh.compute_face_normal(
+						mesh.faces[other]).angle_to(normal) < tolerance:
+					area.append(other)
+	return area
 
 
 ## Return all loop/ring selections for [param seed_edge], in order of

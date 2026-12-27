@@ -38,6 +38,7 @@ const _EDGE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_edge
 const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 # SelectionManager: same scan-order issue within core/ ('go' < 'se').
 const _SEL_MGR_SCRIPT := preload("res://addons/go_build/core/selection_manager.gd")
+const _HELPERS_SCRIPT := preload("res://addons/go_build/core/go_build_transform_helpers.gd")
 const _RESIZE_SCRIPT := preload("res://addons/go_build/core/go_build_resize_drag.gd")
 
 ## Handle ID base for the 3-axis transform handles.
@@ -231,7 +232,9 @@ func _redraw() -> void:
 
 	# Draw the 3-axis translate handle whenever any sub-element is selected.
 	if sel.get_mode() != SelectionManager.Mode.OBJECT and not sel.is_empty():
-		var centroid: Vector3 = _compute_selection_centroid(gbm, sel)
+		var centroid: Vector3 = GoBuildTransformHelpers.selection_center(node)
+		if not centroid.is_finite():
+			return
 		var world_centroid: Vector3 = node.global_transform * centroid
 		# Dynamic call — avoids a circular preload dependency with GoBuildGizmoPlugin.
 		var s: float = plugin.call("compute_world_gizmo_scale", world_centroid)
@@ -687,44 +690,12 @@ func _draw_vertex_normals(gbm: GoBuildMesh, mat: Material, gizmo_s: float) -> vo
 # Transform handle helpers
 # ---------------------------------------------------------------------------
 
-## Compute the mean position of all vertices implied by the current selection.
-func _compute_selection_centroid(gbm: GoBuildMesh, sel: SelectionManager) -> Vector3:
-	var sum := Vector3.ZERO
-	var count := 0
-	var vcount: int = gbm.vertices.size()
-	match sel.get_mode():
-		SelectionManager.Mode.VERTEX:
-			for idx: int in sel.get_selected_vertices():
-				if idx >= 0 and idx < vcount:
-					sum += gbm.vertices[idx]
-					count += 1
-		SelectionManager.Mode.EDGE:
-			for eidx: int in sel.get_selected_edges():
-				if eidx < 0 or eidx >= gbm.edges.size():
-					continue
-				var edge: GoBuildEdge = gbm.edges[eidx]
-				if edge.vertex_a >= 0 and edge.vertex_a < vcount:
-					sum += gbm.vertices[edge.vertex_a]
-					count += 1
-				if edge.vertex_b >= 0 and edge.vertex_b < vcount:
-					sum += gbm.vertices[edge.vertex_b]
-					count += 1
-		SelectionManager.Mode.FACE:
-			for fidx: int in sel.get_selected_faces():
-				if fidx < 0 or fidx >= gbm.faces.size():
-					continue
-				for vidx: int in gbm.faces[fidx].vertex_indices:
-					if vidx >= 0 and vidx < vcount:
-						sum += gbm.vertices[vidx]
-						count += 1
-	return sum / count if count > 0 else Vector3.ZERO
-
-
 ## Dispatch transform handle drawing based on [member GoBuildGizmoPlugin.transform_mode].
 ##
 ## - TRANSLATE (0): axis arrows + planar squares + viewport-plane square.
 ## - ROTATE    (1): rotation rings only.
 ## - SCALE     (2): axis arrows with cube tips.
+## - PIVOT     (3): like TRANSLATE, in rings that tell it is the pivot that moves.
 ##
 ## The mode is read via [method Object.get] to avoid a circular preload dependency
 ## with [GoBuildGizmoPlugin].
@@ -740,6 +711,11 @@ func _draw_transform_handles(centroid: Vector3, s: float, plugin: EditorNode3DGi
 	if tmode == 2:   # GoBuildGizmoPlugin.TransformMode.SCALE
 		_draw_scale_handles(centroid, s, plugin, world_basis)
 		return
+	if tmode == 3:   # GoBuildGizmoPlugin.TransformMode.PIVOT
+		var radius: float = ARROW_LENGTH * 0.5 * s
+		for axis: int in 3:
+			add_lines(_ring_lines(centroid, world_basis[axis], world_basis[(axis + 1) % 3], radius),
+					plugin.get("mat_pivot"))
 	# TRANSLATE (default = 0)
 	_draw_translate_handles(centroid, s, plugin, world_basis)
 	_draw_plane_handles(centroid, s, plugin, world_basis)
@@ -983,6 +959,14 @@ func _draw_rotate_ring(
 		handle_id: int,
 		mat_dot: Variant,
 ) -> void:
+	add_lines(_ring_lines(centre, tangent, bitangent, radius), mat_line)
+	# Handle dot at angle = 0 (tangent direction).
+	add_handles(PackedVector3Array([centre + tangent * radius]),
+			mat_dot, PackedInt32Array([handle_id]), true)
+
+
+static func _ring_lines(
+		centre: Vector3, tangent: Vector3, bitangent: Vector3, radius: float) -> PackedVector3Array:
 	var lines := PackedVector3Array()
 	lines.resize(_ROT_RING_SEGMENTS * 2)
 	for i: int in _ROT_RING_SEGMENTS:
@@ -990,7 +974,4 @@ func _draw_rotate_ring(
 		var a1: float = float(i + 1)   / _ROT_RING_SEGMENTS * TAU
 		lines[i * 2]     = centre + (tangent * cos(a0) + bitangent * sin(a0)) * radius
 		lines[i * 2 + 1] = centre + (tangent * cos(a1) + bitangent * sin(a1)) * radius
-	add_lines(lines, mat_line)
-	# Handle dot at angle = 0 (tangent direction).
-	add_handles(PackedVector3Array([centre + tangent * radius]),
-			mat_dot, PackedInt32Array([handle_id]), true)
+	return lines

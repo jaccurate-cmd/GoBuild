@@ -101,6 +101,10 @@ Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to 
 | **Select one** | Left-click on a vertex / edge / face. |
 | **Add to selection** | Hold **Shift** and left-click. |
 | **Toggle in/out** | Hold **Ctrl** and left-click. |
+| **Select a flat area** | **Double-click** a face. Add **Shift** to keep what is selected. |
+| **Select edges in a line** | **Double-click** an edge. |
+| **Select an edge loop** | **Ctrl + double-click** an edge. On a box, it selects the outline of the face you click on. Add **Shift** to either to keep what is selected. |
+| **Invert the selection** | **Ctrl + I** selects everything that is not selected. |
 | **Clear selection** | Left-click on empty space (no modifier). |
 | **Drag select** | Left-click on the mesh and **drag** over elements. Everything the cursor passes over is selected. |
 | **Drag select additive** | Hold **Shift** while dragging. |
@@ -141,7 +145,31 @@ When at least one element is selected, three **coloured arrow handles** appear a
 4. Release to confirm. The mesh is updated and the action is added to the undo history.
 5. Press **Ctrl+Z** to undo if needed.
 
+**To snap to a vertex**, hold **Alt** while you drag, and move the mouse over a vertex of any GoBuild mesh. The handle goes to it, or level with it if you drag an arrow. To line up a corner of what you move, first put the pivot on that corner (see below).
+
 > The move is always constrained to a single axis. To move freely on all axes, you currently need to drag each axis separately.
+
+---
+
+### Moving with the arrow keys
+
+Click in the 3D view, then press an arrow key to move the selection by one grid step. It goes along the axis closest to that direction in your view. Hold **Shift** to extrude faces or edges by one step instead, or **Alt** to rotate by the **Rot** step in the toolbar. In Object mode the arrows move and rotate the whole mesh.
+
+### Lining things up
+
+These work on the selected vertices, edges or faces. The buttons are in the **General** drawer.
+
+- **Snap to grid** (**Ctrl + B**) moves each selected vertex to the nearest corner of the grid, using the grid size in the toolbar. Vertices closer together than one grid step can end up in the same place.
+- **Line up** (**Ctrl + arrow** in the 3D view) flattens the selection against its furthest vertex in that direction, for example to make an uneven edge straight.
+- **Drop** (**Page Down**) drops each selected vertex straight down onto what is below it. Use it to fit the bottom of a wall to uneven ground. Vertices with nothing below them stay where they are.
+
+In **Object mode**, **Page Down** drops the whole mesh with its children until it lies on something. If it is partly sunk into the ground, it is raised. This also works with several meshes selected, and there is a **Drop to Surface** button in the **Object** drawer.
+
+Dropping goes by what you see, not by collision, and works on meshes, CSG shapes and Terrain3D. It needs Godot 4.5 or later.
+
+### Reading lengths
+
+Each selected edge shows its length beside it. The selected mesh shows its width (**W**), height (**H**) and depth (**D**) along the sides of its box. The lengths are in world units and follow while you drag. Untick **Lengths** in the toolbar to hide them.
 
 ---
 
@@ -162,7 +190,17 @@ Alongside the move arrows, three **coloured rings** appear around the selection 
 3. Move your mouse — the selected elements rotate around the selection centre along that axis.
 4. Release to confirm. Undo works here too.
 
-> Rotation always happens around the **centroid** (average centre point) of the selected elements, in local mesh space.
+> Rotation and scaling happen around the **centroid** (average centre point) of the selected elements, unless you place a pivot.
+
+### Placing the pivot
+
+Place the pivot to turn a door around its hinge, or to scale from one side:
+
+1. Select what you want to rotate or scale, and press **T**. Yellow rings mark the pivot.
+2. Drag its handles, or hold **Space** and click a corner or a point on any GoBuild mesh. **Shift + wheel** goes through the corners of the selection.
+3. Press **E** to rotate or **R** to scale around it.
+
+The pivot follows when you move the selection, and goes back to the middle when you select something else or press **Home**. The same actions are buttons in the **General** drawer. To rotate the whole object around it in Object mode, first press **Origin to Sel.** in the **Object** drawer.
 
 ---
 
@@ -188,6 +226,18 @@ vertices, edges and faces. Undoing an edit also brings back what was selected be
 | **2** | Switch to Vertex mode |
 | **3** | Switch to Edge mode |
 | **4** | Switch to Face mode |
+| **T** | Move the pivot |
+| **Arrows** | Move by one grid step |
+| **Shift + arrows** | Extrude faces or edges by one grid step |
+| **Alt + arrows** | Rotate by the Rot step |
+| **Ctrl + arrows** | Line up with the furthest vertex |
+| **Ctrl + B** | Snap the selection to the grid |
+| **Ctrl + I** | Invert the selection |
+| **Page Down** | Drop onto what is below |
+| **Double-click** a face | Select the flat area around it |
+| **Double-click**, **Ctrl + double-click** an edge | Select the edges in a line, select the loop |
+| **Alt + drag** a move handle | Snap to a vertex, on any mesh |
+| **Home**, **Ctrl + Home**, **Ctrl + End** | Reset the pivot, center it, put it at the world origin |
 | **Shift + click** | Add element to selection |
 | **Ctrl + click** | Toggle element in/out of selection |
 | **Left-drag** on the mesh | Select what the cursor passes over |

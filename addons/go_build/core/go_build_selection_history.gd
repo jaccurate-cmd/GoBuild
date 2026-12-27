@@ -1,4 +1,4 @@
-## Makes selecting vertices, edges and faces undoable.
+## Makes selecting vertices, edges and faces undoable, and placing their pivot.
 ##
 ## Remembers what was selected at each version of the undo history.  Undo and redo bring that
 ## back, also for operations, which change the selection along with the mesh.  A selection that
@@ -118,6 +118,8 @@ func _add_action(state: Dictionary) -> void:
 	for element: String in _ELEMENTS:
 		if not state[element].is_empty():
 			title = "Select " + element.capitalize()
+	if _ELEMENTS.all(func(element: String) -> bool: return state[element] == _settled[element]):
+		title = "Move Pivot"
 	var arguments: Array = [title, UndoRedo.MERGE_DISABLE, _node, false, false]
 	# Since Godot 4.5 the last one keeps the scene from counting as changed.
 	arguments.resize(mini(arguments.size(), _undo_redo.get_method_argument_count("create_action")))

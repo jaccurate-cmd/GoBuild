@@ -14,6 +14,8 @@ class_name GoBuildGeneralDrawer
 extends GoBuildDrawer
 
 # Self-preloads — dependency order.
+const _PIVOT_SCRIPT := preload("res://addons/go_build/core/go_build_pivot.gd")
+const _DROP_SCRIPT_G := preload("res://addons/go_build/core/go_build_drop.gd")
 const _SEL_MGR_SCRIPT_G     := preload("res://addons/go_build/core/selection_manager.gd")
 const _MESH_INST_SCRIPT_G   := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _DRAWER_SCRIPT_G      := preload("res://addons/go_build/core/go_build_drawer.gd")
@@ -95,6 +97,9 @@ func _ready() -> void:
 	_mirror_btn.pressed.connect(_on_mirror_pressed)
 	general_grid.add_child(_mirror_btn)
 	_register_op(_mirror_btn, _cond_has_mesh)
+
+	_add_pivot_controls()
+	_add_align_controls()
 
 	# ── Debug logging toggle ─────────────────────────────────────────────
 	var dbg_toggle := CheckBox.new()
@@ -258,6 +263,60 @@ func _ready() -> void:
 	_auto_uv_commit_timer.wait_time = 2.0
 	_auto_uv_commit_timer.timeout.connect(commit_auto_uv_params)
 	add_child(_auto_uv_commit_timer)
+
+
+## A row of buttons that place the point that the selection is rotated and scaled around.
+func _add_pivot_controls() -> void:
+	var row := HFlowContainer.new()
+	_content.add_child(row)
+	var buttons: Array[Array] = [
+		["Pivot", "Show the handle that moves the pivot (T), the point that the selection is\n"
+			+ "rotated and scaled around.  Hold Space to pick a point in the view, such as\n"
+			+ "a vertex.  Selecting something else puts it back in the middle.",
+			func() -> void: _plugin.call("edit_pivot")],
+		["<", "To the previous corner of the selection (Shift+Wheel with the handle shown)",
+			func() -> void: GoBuildPivot.cycle(_target, -1)],
+		[">", "To the next corner of the selection (Shift+Wheel with the handle shown)",
+			func() -> void: GoBuildPivot.cycle(_target, 1)],
+		["Center", "To the middle of the box around the selection (Ctrl+Home)",
+			func() -> void: GoBuildPivot.center(_target)],
+		["World", "To the origin of the world (Ctrl+End)",
+			func() -> void: GoBuildPivot.to_world_origin(_target)],
+		["Reset", "Back to following the selection (Home)",
+			func() -> void: _target.selection.place_pivot(Vector3.INF)],
+	]
+	_add_selection_buttons(row, buttons)
+
+
+## Add buttons to [param row] that need a selection, each as text, tooltip and what it does.
+func _add_selection_buttons(row: Container, buttons: Array[Array]) -> void:
+	for entry: Array in buttons:
+		var button: Button = _op_button(entry[0], entry[1])
+		button.pressed.connect(entry[2])
+		row.add_child(button)
+		_register_op(button, _cond_any_selection)
+
+
+## A row of buttons that line up what is selected.
+func _add_align_controls() -> void:
+	var row := HFlowContainer.new()
+	_content.add_child(row)
+	var buttons: Array[Array] = [
+		["Snap to Grid", "Move each selected vertex to the nearest corner of the grid (Ctrl+B).\n"
+			+ "Uses the grid size in the toolbar.",
+			func() -> void: _plugin.call("snap_to_grid")],
+	]
+	if GoBuildDrop.can_drop():
+		buttons.append(["Drop", "Drop each selected vertex onto what is below it (Page Down).",
+				func() -> void: _plugin.call("drop_to_surface")])
+	var arrows: Dictionary = {
+		"\u2190": Vector2i.LEFT, "\u2192": Vector2i.RIGHT,
+		"\u2191": Vector2i(0, 1), "\u2193": Vector2i(0, -1)}
+	for text: String in arrows:
+		buttons.append([text, "Line up the selection with its furthest vertex in this direction\n"
+				+ "in the view (Ctrl+arrow in the 3D view).",
+				func() -> void: _plugin.call("line_up", arrows[text])])
+	_add_selection_buttons(row, buttons)
 
 
 # ---------------------------------------------------------------------------

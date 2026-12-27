@@ -14,6 +14,7 @@ const _HELPERS_SCRIPT_O   := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
 const _BOOLEAN_SCRIPT_O   := preload(
 		"res://addons/go_build/mesh/operations/boolean_operation.gd")
+const _DROP_SCRIPT_O      := preload("res://addons/go_build/core/go_build_drop.gd")
 const _TOOLS_SCRIPT_O     := preload("res://addons/go_build/core/go_build_object_tools.gd")
 const _BAR_SCRIPT_O       := preload("res://addons/go_build/core/go_build_preview_bar.gd")
 const _PREVIEW_SCRIPT_O   := preload(
@@ -52,12 +53,18 @@ func _ready() -> void:
 		_on_center_pressed, _cond_any_node)
 	_origin_btn = _add_button(grid, "Origin to Sel.",
 		"Move the node's origin to the middle of the selected vertices,\n"
-		+ "edges or faces.  Nothing else moves.",
+		+ "edges or faces, or to their pivot (T) if you placed it.\n"
+		+ "Nothing else moves.",
 		_on_origin_pressed, _cond_any_selection)
 	_bake_scale_btn = _add_button(grid, "Bake Scale",
 		"Put the scale of the selected nodes into their meshes,\n"
 		+ "so that the nodes have a scale of 1.",
 		_on_bake_scale_pressed, _cond_any_node)
+	if GoBuildDrop.can_drop():
+		_add_button(grid, "Drop to Surface",
+			"Drop the selected nodes onto what is below them (Page Down).\n"
+			+ "They are raised if they are partly sunk into it.",
+			_on_drop_pressed, _cond_any_node)
 	_add_boolean_controls(grid)
 
 	if Engine.is_editor_hint():
@@ -79,6 +86,15 @@ func refresh_buttons() -> void:
 	if _preview.is_active() and not _preview.is_for(_nodes()):
 		_preview.stop()
 	_sync_preview_controls()
+
+
+## Drop the selected nodes, if all of them are meshes of GoBuild.  Returns whether they are.
+func trigger_drop() -> bool:
+	if not GoBuildDrop.can_drop() or not _cond_any_node() \
+			or _nodes().size() < EditorInterface.get_selection().get_selected_nodes().size():
+		return false
+	_on_drop_pressed()
+	return true
 
 
 ## Apply, cancel or swap the boolean preview.  Returns whether [param key], a key press,
@@ -226,9 +242,18 @@ func _on_origin_pressed() -> void:
 		return
 	var selected: Array[int] = GoBuildTransformHelpers.get_affected_vertex_indices(_target)
 	GoBuildObjectTools.move_origin(_target,
-			_target.go_build_mesh.compute_centroid(selected), _plugin.get_undo_redo())
+			_target.selection.pivot if _target.selection.has_pivot()
+			else _target.go_build_mesh.compute_centroid(selected), _plugin.get_undo_redo())
 
 
 func _on_bake_scale_pressed() -> void:
 	if _plugin != null:
 		GoBuildObjectTools.bake_scales(_nodes(), _plugin.get_undo_redo())
+
+
+func _on_drop_pressed() -> void:
+	if _plugin != null:
+		# While a boolean is previewed, the nodes do not show their own meshes.
+		_on_cancel_pressed()
+		GoBuildDrop.drop_nodes(
+				_nodes(), EditorInterface.get_edited_scene_root(), _plugin.get_undo_redo())

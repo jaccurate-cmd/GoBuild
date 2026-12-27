@@ -244,6 +244,82 @@ func test_edge_loop_interior_on_grid() -> void:
 	assert_bool(result.has(ei)).is_true()
 
 
+func test_edge_line_goes_straight_in_both_directions() -> void:
+	var m := _make_3x3_grid()
+	# From the middle of a row inside, and of a row at the border.
+	for row: Array in [[4, 5, 6, 7], [0, 1, 2, 3]]:
+		var line: Array[int] = SelectionHelpers.edge_line(m, m.find_edge(row[1], row[2]))
+		line.sort()
+		var wanted: Array[int] = [m.find_edge(row[0], row[1]),
+				m.find_edge(row[1], row[2]), m.find_edge(row[2], row[3])]
+		wanted.sort()
+		assert_array(line).is_equal(wanted)
+
+
+func test_edge_line_stops_at_a_bend_and_crosses_unjoined_vertices() -> void:
+	var m := _make_3x3_grid()
+	m.vertices[7].z = 0.5
+	assert_int(SelectionHelpers.edge_line(m, m.find_edge(4, 5)).size()).is_equal(2)
+	# The last column gets vertices of its own.
+	m = _make_3x3_grid()
+	for face: int in [2, 5, 8]:
+		for i: int in 4:
+			m.vertices.append(m.vertices[m.faces[face].vertex_indices[i]])
+			m.faces[face].vertex_indices[i] = m.vertices.size() - 1
+	m.rebuild_edges()
+	assert_int(SelectionHelpers.edge_line(m, m.find_edge(4, 5)).size()).is_equal(3)
+
+
+func test_flat_area_stops_at_bends_and_hidden_faces() -> void:
+	var m := _make_3x3_grid()
+	assert_int(SelectionHelpers.flat_area(m, 4).size()).is_equal(9)
+	# Lifting the last column bends the faces there.
+	for vertex: int in [3, 7, 11, 15]:
+		m.vertices[vertex].z = 0.5
+	var area: Array[int] = SelectionHelpers.flat_area(m, 0)
+	area.sort()
+	assert_array(area).is_equal([0, 1, 3, 4, 6, 7] as Array[int])
+	assert_int(SelectionHelpers.flat_area(m, 5).size()).is_equal(3)
+	m = _make_3x3_grid()
+	for face: int in [1, 4, 7]:
+		m.faces[face].hidden = true
+	assert_int(SelectionHelpers.flat_area(m, 0).size()).is_equal(3)
+
+
+func test_flat_area_crosses_unjoined_edges_but_not_gaps() -> void:
+	var m := _make_3x3_grid()
+	for face: int in [2, 5, 8]:
+		for i: int in 4:
+			m.vertices.append(m.vertices[m.faces[face].vertex_indices[i]])
+			m.faces[face].vertex_indices[i] = m.vertices.size() - 1
+	m.rebuild_edges()
+	assert_int(SelectionHelpers.flat_area(m, 0).size()).is_equal(9)
+	for vertex: int in range(16, m.vertices.size()):
+		m.vertices[vertex].x += 1.0
+	m.rebuild_edges()
+	assert_int(SelectionHelpers.flat_area(m, 0).size()).is_equal(6)
+
+
+func test_flat_area_on_a_box_is_one_side() -> void:
+	var box: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	for face: int in box.faces.size():
+		assert_array(SelectionHelpers.flat_area(box, face)).is_equal([face] as Array[int])
+
+
+func test_whole_edge_loop() -> void:
+	var m := _make_3x3_grid()
+	# Around the border, or straight through the quads.
+	assert_int(SelectionHelpers.whole_edge_loop(m, m.find_edge(1, 2)).size()).is_equal(12)
+	assert_int(SelectionHelpers.whole_edge_loop(m, m.find_edge(1, 5)).size()).is_equal(3)
+	# No loop goes through the corners of a box, so the face that is clicked counts.
+	var box: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0, 0)
+	for face: int in box.edges[0].face_indices:
+		var loop: Array[int] = SelectionHelpers.whole_edge_loop(box, 0, face)
+		assert_int(loop.size()).is_equal(4)
+		for edge: int in loop:
+			assert_bool(box.edges[edge].face_indices.has(face)).is_true()
+
+
 func test_edge_loop_boundary_on_staircase() -> void:
 	# With its first tread removed, the staircase has a hole with 4 edges.
 	var m: GoBuildMesh = StaircaseGenerator.generate(4, 1.0, 0.25, 0.3)

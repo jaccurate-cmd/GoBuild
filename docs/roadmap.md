@@ -53,7 +53,7 @@ Core editing model. Users can switch between modes and move geometry.
 | Rotate handle | Rotate around selection pivot |
 | Scale handle | Scale around selection pivot |
 | Grid snap | Configurable snap increment; `Ctrl` modifier to toggle |
-| Vertex snap | Drag-to-snap to nearest vertex (`V` modifier) |
+| Vertex snap | Drag-to-snap to nearest vertex (`Alt` modifier), on any mesh |
 
 ---
 
@@ -123,8 +123,6 @@ Power tools for complex geometry.
 | Mirror tool | Mirror selected geometry or the whole mesh across X/Y/Z |
 | Array / duplicate | Duplicate mesh along a path or with a fixed offset/count |
 | Surface snap | Snap vertices/objects to the surface of other meshes |
-| World vertex snap | Snap selected elements to vertices on *other* meshes in the scene (extends the existing V-modifier snap which only targets the active mesh) |
-| Pivot tool | Reposition the mesh origin to selection centre / bounding box |
 
 ---
 
