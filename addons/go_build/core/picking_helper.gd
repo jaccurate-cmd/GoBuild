@@ -575,14 +575,14 @@ static func find_occluding_mesh(
 # ---------------------------------------------------------------------------
 
 ## Return indices of all vertices whose projected screen position falls inside
-## [param rect] (a normalised [Rect2] in viewport pixels).
+## the polygon [param area] (in viewport pixels).
 ##
 ## Vertices behind the camera are skipped via [method Camera3D.is_position_in_frustum].
 ## When [param cull_occluded] is true, vertices hidden behind the mesh surface
 ## are skipped (requires X-ray mode to be off).
-static func find_vertices_in_rect(
+static func find_vertices_in_area(
 		camera: Camera3D,
-		rect: Rect2,
+		area: PackedVector2Array,
 		node: GoBuildMeshInstance,
 		gbm: GoBuildMesh,
 		cull_occluded: bool = false,
@@ -600,7 +600,8 @@ static func find_vertices_in_rect(
 		var world_pos: Vector3 = gt * local_pos
 		if not camera.is_position_in_frustum(world_pos):
 			continue
-		if not rect.has_point(camera.unproject_position(world_pos)) or gbm.is_vertex_hidden(idx):
+		if gbm.is_vertex_hidden(idx) or not Geometry2D.is_point_in_polygon(
+				camera.unproject_position(world_pos), area):
 			continue
 		if cull_occluded:
 			var screen_pos: Vector2 = camera.unproject_position(world_pos)
@@ -619,14 +620,14 @@ static func find_vertices_in_rect(
 	return result
 
 
-## Return indices of all edges where at least one endpoint projects into [param rect].
+## Return indices of all edges where at least one endpoint projects into the polygon [param area].
 ##
 ## This matches Blender's "touch" box-select behaviour for edges.
 ## When [param cull_occluded] is true, edges whose midpoint is hidden behind
 ## the mesh surface are skipped (requires X-ray mode to be off).
-static func find_edges_in_rect(
+static func find_edges_in_area(
 		camera: Camera3D,
-		rect: Rect2,
+		area: PackedVector2Array,
 		node: GoBuildMeshInstance,
 		gbm: GoBuildMesh,
 		cull_occluded: bool = false,
@@ -642,9 +643,9 @@ static func find_edges_in_rect(
 		var wa: Vector3 = gt * gbm.vertices[edge.vertex_a]
 		var wb: Vector3 = gt * gbm.vertices[edge.vertex_b]
 		var in_a: bool = camera.is_position_in_frustum(wa) \
-				and rect.has_point(camera.unproject_position(wa))
+				and Geometry2D.is_point_in_polygon(camera.unproject_position(wa), area)
 		var in_b: bool = camera.is_position_in_frustum(wb) \
-				and rect.has_point(camera.unproject_position(wb))
+				and Geometry2D.is_point_in_polygon(camera.unproject_position(wb), area)
 		if not in_a and not in_b or gbm.is_edge_hidden(idx):
 			continue
 		if cull_occluded:
@@ -667,14 +668,15 @@ static func find_edges_in_rect(
 	return result
 
 
-## Return indices of all faces whose screen-projected centroid falls inside [param rect].
+## Return indices of all faces whose screen-projected centroid falls inside
+## the polygon [param area].
 ##
 ## The centroid is the arithmetic mean of the face's vertex positions.
 ## When [param cull_backfaces] is true, back-facing faces are skipped
 ## (matches X-ray-off behaviour).
-static func find_faces_in_rect(
+static func find_faces_in_area(
 		camera: Camera3D,
-		rect: Rect2,
+		area: PackedVector2Array,
 		node: GoBuildMeshInstance,
 		gbm: GoBuildMesh,
 		cull_backfaces: bool = false,
@@ -682,22 +684,13 @@ static func find_faces_in_rect(
 	var result: Array[int] = []
 	var gt: Transform3D = node.global_transform
 	var inv_gt: Transform3D
-	var ray_dir: Vector3
 	if cull_backfaces:
-		inv_gt = node.global_transform.affine_inverse()
-		# Use the rect centre as a representative camera direction for backface culling.
-		# All faces share the same camera direction, so we compute it once.
-		var rect_centre: Vector2 = rect.position + rect.size * 0.5
-		ray_dir = (inv_gt.basis * camera.project_ray_normal(rect_centre)).normalized()
+		inv_gt = gt.affine_inverse()
 
 	for idx: int in gbm.faces.size():
 		var face: GoBuildFace = gbm.faces[idx]
 		if face.vertex_indices.is_empty() or face.hidden:
 			continue
-		if cull_backfaces:
-			var face_normal: Vector3 = gbm.compute_face_normal(face)
-			if ray_dir.dot(face_normal) >= 0.0:
-				continue
 		var centroid: Vector3 = Vector3.ZERO
 		for vi: int in face.vertex_indices:
 			centroid += gbm.vertices[vi]
@@ -705,8 +698,13 @@ static func find_faces_in_rect(
 		var world_pos: Vector3 = gt * centroid
 		if not camera.is_position_in_frustum(world_pos):
 			continue
-		if rect.has_point(camera.unproject_position(world_pos)):
-			result.append(idx)
+		var screen_pos: Vector2 = camera.unproject_position(world_pos)
+		if not Geometry2D.is_point_in_polygon(screen_pos, area):
+			continue
+		if cull_backfaces and gbm.compute_face_normal(face).dot(
+				inv_gt.basis * camera.project_ray_normal(screen_pos)) >= 0.0:
+			continue
+		result.append(idx)
 	return result
 
 

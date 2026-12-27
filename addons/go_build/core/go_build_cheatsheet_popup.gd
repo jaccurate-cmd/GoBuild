@@ -119,6 +119,8 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "LMB Drag on mesh", desc = "Select what you pass over"},
 			{key = "LMB Drag beside it", desc = "Box select"},
 			{key = "Alt + LMB Drag", desc = "Box select from anywhere"},
+			{key = "Alt+Shift + LMB Drag", desc = "Lasso: add to selection"},
+			{key = "Alt+Ctrl + LMB Drag", desc = "Lasso: deselect"},
 			{key = "Ctrl + =", desc = "Grow selection"},
 			{key = "Ctrl + -", desc = "Shrink selection"},
 		{key = "Alt + Click (Edge)", desc = "Cycle Loop / Path to edge"},

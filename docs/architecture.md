@@ -56,7 +56,7 @@ Owns:
 
 Static utilities:
 - `find_nearest_vertex / find_nearest_edge / find_nearest_face` — single-click pick
-- `find_vertices/edges/faces_in_rect` — box-select pick
+- `find_vertices/edges/faces_in_area` — box and lasso select pick
 - `ray_triangle_intersect` (Möller–Trumbore), `point_to_segment_dist`
 
 ### `core/selection_manager.gd` — selection state

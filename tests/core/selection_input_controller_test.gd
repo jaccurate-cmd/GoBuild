@@ -69,3 +69,26 @@ func test_ctrl_deselects_but_selects_from_an_edge_that_was_not_selected() -> voi
 	assert_int(_selected()).is_equal(1)
 	_drag(Vector2(0, 1), [Vector2(1, 0), Vector2(0, -1)], false, true)
 	assert_int(_selected()).is_equal(3)
+
+
+## Draw a lasso along [param line], in metres on the plane, and let go.
+func _draw_lasso(line: Array[Vector2], deselects := false) -> void:
+	_input._lasso.clear()
+	for spot: Vector2 in line:
+		_input._box_select_current = _camera.unproject_position(Vector3(spot.x, 0, spot.y))
+		_input._lasso.append(_input._box_select_current)
+	_input._lasso_deselects = deselects
+	_input._finish_box_select(_node, _camera, false, false)
+
+
+func test_a_lasso_adds_or_deselects_what_is_inside_its_shape() -> void:
+	_node.selection.set_mode(SelectionManager.Mode.VERTEX)
+	# An L around three corners, whose bounds also hold the centre and the fourth corner.
+	var around: Array[Vector2] = [Vector2(-2.2, -2.2), Vector2(-1.8, -2.2), Vector2(-1.8, 1.8),
+			Vector2(2.2, 1.8), Vector2(2.2, 2.2), Vector2(-2.2, 2.2)]
+	_draw_lasso(around)
+	assert_int(_node.selection.get_selected_vertices().size()).is_equal(5)
+	_draw_lasso([Vector2(-0.2, -0.2), Vector2(0.2, -0.2), Vector2(0, 0.2)])
+	assert_int(_node.selection.get_selected_vertices().size()).is_equal(6)
+	_draw_lasso(around, true)
+	assert_int(_node.selection.get_selected_vertices().size()).is_equal(1)

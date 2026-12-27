@@ -108,6 +108,8 @@ Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to 
 | **Box select** | Left-click **beside the mesh** and drag to draw a selection rectangle. Hold **Alt** to draw it from anywhere. |
 | **Box select additive** | Hold **Shift** while dragging. |
 | **Box select toggle** | Hold **Ctrl** while dragging. |
+| **Lasso select** | Hold **Alt + Shift** and drag a line around elements to add them to the selection. |
+| **Lasso deselect** | Hold **Alt + Ctrl** and drag a line around elements to deselect them. |
 
 **Box select in detail:**
 
@@ -115,8 +117,8 @@ Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to 
 2. Keep dragging until it covers the elements you want.
 3. Release — everything inside the rectangle is selected.
 
-> **Edges:** an edge is included if either of its two endpoints falls inside the box.
-> **Faces:** a face is included if its centre point falls inside the box.
+> **Edges:** an edge is included if either of its two endpoints falls inside the box or lasso.
+> **Faces:** a face is included if its centre point falls inside the box or lasso.
 
 ---
 
@@ -188,6 +190,7 @@ This includes: inserting shapes, moving elements, and rotating elements.
 | **Ctrl + click** | Toggle element in/out of selection |
 | **Left-drag** on the mesh | Select what the cursor passes over |
 | **Left-drag** beside the mesh, or **Alt + left-drag** | Box select |
+| **Alt + Shift + left-drag**, **Alt + Ctrl + left-drag** | Lasso select, lasso deselect |
 | **Ctrl+Z** | Undo |
 | **Ctrl+Shift+Z** | Redo |
 

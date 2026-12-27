@@ -48,6 +48,9 @@ const _SEL_HELPERS_SCRIPT := preload("res://addons/go_build/core/selection_helpe
 # Constants (were in plugin.gd)
 # ---------------------------------------------------------------------------
 
+const _LASSO_ADD := Color(0.35, 0.85, 0.4)
+const _LASSO_REMOVE := Color(0.95, 0.35, 0.3)
+
 ## Squared pixel distance a left-drag must travel before it becomes a box select.
 const BOX_SELECT_DRAG_THRESHOLD_SQ: float = 25.0  # 5 px
 
@@ -92,6 +95,10 @@ var _box_select_started: bool    = false
 var _box_select_active:  bool    = false
 var _box_select_start:   Vector2 = Vector2.ZERO
 var _box_select_current: Vector2 = Vector2.ZERO
+
+## The line drawn so far if the selection is a lasso, which works like a box of any shape.
+var _lasso := PackedVector2Array()
+var _lasso_deselects: bool = false
 
 ## A drag that began on the mesh selects what the mouse passes over, or deselects it.
 var _drag_select_active: bool = false
@@ -234,7 +241,11 @@ func process_input(
 func draw_overlay(overlay: Control, edited_node: GoBuildMeshInstance) -> void:
 	if _gizmo_plugin != null and _gizmo_plugin._hovered_handle_id == -1 and not _context_menu_open:
 		_edge_hover.draw_over(overlay, edited_node, _pick_element)
-	if _box_select_active:
+	if _box_select_active and not _lasso.is_empty():
+		var line: PackedVector2Array = _get_select_area()
+		line.append(line[0])
+		overlay.draw_polyline(line, _LASSO_REMOVE if _lasso_deselects else _LASSO_ADD, 2.0)
+	elif _box_select_active:
 		var rect: Rect2 = _get_box_select_rect()
 		overlay.draw_rect(rect, Color(0.25, 0.45, 0.8, 0.15), true)
 		overlay.draw_rect(rect, Color(0.5, 0.7, 1.0, 0.85), false)
@@ -668,6 +679,10 @@ func _handle_mouse_motion(
 			_drag_select_active = not mm.alt_pressed and _begin_drag_select(
 					edited_node, camera, mm.shift_pressed, mm.ctrl_pressed)
 			_box_select_active = not _drag_select_active
+			_lasso.clear()
+			if mm.alt_pressed and (mm.shift_pressed or mm.ctrl_pressed):
+				_lasso.append(_box_select_start)
+				_lasso_deselects = mm.ctrl_pressed
 	if _drag_select_active:
 		# Between two events a fast mouse jumps over thin edges and small faces.
 		# ponytail: at most 8 picks, as each looks at the whole mesh; very fast drags skip.
@@ -675,6 +690,8 @@ func _handle_mouse_motion(
 		for i: int in range(1, steps + 1):
 			_drag_select_at(edited_node, camera, previous.lerp(mm.position, float(i) / steps))
 	if _box_select_active:
+		if not _lasso.is_empty() and _lasso[-1].distance_to(mm.position) > 5.0:
+			_lasso.append(mm.position)
 		_editor_plugin.update_overlays()
 	# Always consume motion while a box-select is pending (threshold not crossed).
 	# Without this, the event passes to Godot's native W-mode gizmo which can
@@ -1520,6 +1537,15 @@ func _get_box_select_rect() -> Rect2:
 	return Rect2(_box_select_start, _box_select_current - _box_select_start).abs()
 
 
+## What the box or lasso encloses, as a polygon.
+func _get_select_area() -> PackedVector2Array:
+	if not _lasso.is_empty():
+		return _lasso + PackedVector2Array([_box_select_current])
+	var rect: Rect2 = _get_box_select_rect()
+	return [rect.position, Vector2(rect.end.x, rect.position.y),
+			rect.end, Vector2(rect.position.x, rect.end.y)]
+
+
 func _finish_box_select(
 		edited_node: GoBuildMeshInstance,
 		camera: Camera3D,
@@ -1531,24 +1557,26 @@ func _finish_box_select(
 	if gbm == null:
 		return
 
-	var rect: Rect2 = _get_box_select_rect()
+	var area: PackedVector2Array = _get_select_area()
 	var hit_indices: Array[int] = []
 	match sel.get_mode():
 		SelectionManager.Mode.VERTEX:
-			hit_indices = PickingHelper.find_vertices_in_rect(
-					camera, rect, edited_node, gbm, _is_xray_off())
+			hit_indices = PickingHelper.find_vertices_in_area(
+					camera, area, edited_node, gbm, _is_xray_off())
 		SelectionManager.Mode.EDGE:
-			hit_indices = PickingHelper.find_edges_in_rect(
-					camera, rect, edited_node, gbm, _is_xray_off())
+			hit_indices = PickingHelper.find_edges_in_area(
+					camera, area, edited_node, gbm, _is_xray_off())
 		SelectionManager.Mode.FACE:
-			hit_indices = PickingHelper.find_faces_in_rect(
-					camera, rect, edited_node, gbm, _is_xray_off())
+			hit_indices = PickingHelper.find_faces_in_area(
+					camera, area, edited_node, gbm, _is_xray_off())
 
-	if not additive and not toggle:
+	var is_lasso: bool = not _lasso.is_empty()
+	if not additive and not toggle and not is_lasso:
 		sel.clear()
 
 	for idx: int in hit_indices:
-		sel.set_selected(idx, not (toggle and sel.is_selected(idx)))
+		sel.set_selected(idx, not (_lasso_deselects if is_lasso \
+				else toggle and sel.is_selected(idx)))
 
 
 # ---------------------------------------------------------------------------
