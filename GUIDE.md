@@ -155,6 +155,15 @@ When at least one element is selected, three **coloured arrow handles** appear a
 
 Click in the 3D view, then press an arrow key to move the selection by one grid step. It goes along the axis closest to that direction in your view. Hold **Shift** to extrude faces or edges by one step instead, or **Alt** to rotate by the **Rot** step in the toolbar. In Object mode the arrows move and rotate the whole mesh.
 
+### Sliding edges
+
+In **Edge** mode, select edges that form a line or a loop and press **G**, or **Slide** in the **Edge** drawer. Move the mouse and the edges slide along the faces beside them, such as a loop cut along a wall. The texture stays where it is.
+
+- Hold **Ctrl** to snap to tenths of the way, or **Shift** to go slower.
+- Click to accept, or press **Esc** or right-click to cancel.
+- Edges can go as far as the next edge. There they lie on top of each other and move together from then on; stop a little earlier to keep them apart.
+- At most two of the selected edges may meet in one place.
+
 ### Lining things up
 
 These work on the selected vertices, edges or faces. The buttons are in the **General** drawer.

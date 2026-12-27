@@ -837,10 +837,12 @@ func _handle_face_in_global(key: InputEventKey) -> bool:
 ## Handle the shortcuts that only exist in Edge mode.  Global because Y would otherwise
 ## switch the editor's own snapping.
 func _handle_edge_in_global(key: InputEventKey) -> bool:
-	if key.get_keycode_with_modifiers() != KEY_Y \
-			or not _mode_takes_keys(SelectionManager.Mode.EDGE):
+	if not _mode_takes_keys(SelectionManager.Mode.EDGE):
 		return false
-	_panel.trigger_arch()
+	match key.get_keycode_with_modifiers():
+		KEY_Y: _panel.trigger_arch()
+		KEY_G: _panel.trigger_slide()
+		_:     return false
 	return true
 
 
@@ -903,17 +905,22 @@ func line_up(arrow: Vector2i) -> void:
 			_edited_node, axes[0] * arrow.x + axes[1] * arrow.y, get_undo_redo())
 
 
-## The axes that arrows go along, right and up in the 3D view that was used last.
-func _view_axes() -> Array[Vector3]:
+## The camera of the 3D view that was used last.
+func view_camera() -> Camera3D:
 	var view: SubViewport = _focused_3d_view()
 	var camera: Camera3D = view.get_camera_3d() if view != null else _clicked_camera
 	if not is_instance_valid(camera):
 		camera = EditorInterface.get_editor_viewport_3d(0).get_camera_3d()
+	return camera
+
+
+## The axes that arrows go along, right and up in the 3D view that was used last.
+func _view_axes() -> Array[Vector3]:
 	var is_world: bool = \
 			_gizmo_plugin.transform_space == GoBuildGizmoPlugin.TransformSpace.WORLD
 	return GoBuildNudge.view_axes(
 			Basis() if is_world else _edited_node.global_basis,
-			camera.global_basis)
+			view_camera().global_basis)
 
 
 ## Handle the arrows, which move the selection, with Shift extrude it, with Alt rotate it and

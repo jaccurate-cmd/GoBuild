@@ -40,6 +40,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Curved walls** — while drawing walls, drag the orange handle in the middle of one to bend
   it into a curve; drag it back to make it straight. Curve Segments in the drawer sets how
   fine it is. Curves are shaded smooth, and textures run on along them
+- **Slide edges** — `G` in Edge mode moves the selected edges along the faces beside them, for
+  example to shift a loop cut along a wall. The edges follow the mouse, `Ctrl` snaps to
+  tenths of the way, and textures stay still. Works on lines and loops, also several at once
 - **Invert selection** — `Ctrl`+`I` selects the vertices, edges or faces that are not selected
 - **Snap to grid** — `Ctrl`+`B` moves each selected vertex to the nearest corner of the grid
 - **Drop to surface** — `Page Down` drops the selected vertices onto what is below them, or in

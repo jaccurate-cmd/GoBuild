@@ -209,13 +209,19 @@ func _run_op(
 ## The direction on screen from [param from] to [param to], which are in the space of the
 ## mesh.  Rightwards if they are in the same place on screen.
 func _screen_direction(from: Vector3, to: Vector3) -> Vector2:
-	var sv: SubViewport = EditorInterface.get_editor_viewport_3d(0)
-	var cam: Camera3D = sv.get_camera_3d() if sv != null else null
-	if cam == null:
-		return Vector2.RIGHT
-	var direction: Vector2 = cam.unproject_position(_target.global_transform * to) \
-			- cam.unproject_position(_target.global_transform * from)
-	return direction.normalized() if direction.length() > 1.0 else Vector2.RIGHT
+	var span: Vector2 = _screen_span(from, to)
+	return span.normalized() if span.length() > 1.0 else Vector2.RIGHT
+
+
+## How far and which way it is on screen from [param from] to [param to], in pixels of the
+## 3D view that was used last.  Zero if one of them is behind the camera.
+func _screen_span(from: Vector3, to: Vector3) -> Vector2:
+	var camera: Camera3D = _plugin.call("view_camera")
+	var start: Vector3 = _target.global_transform * from
+	var end: Vector3 = _target.global_transform * to
+	if camera == null or camera.is_position_behind(start) or camera.is_position_behind(end):
+		return Vector2.ZERO
+	return camera.unproject_position(end) - camera.unproject_position(start)
 
 
 ## Make [param nodes] what is selected in the editor.

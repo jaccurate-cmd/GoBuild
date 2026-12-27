@@ -1,6 +1,6 @@
 ## Edge-mode operations drawer for the GoBuild editor panel.
 ##
-## Hosts Extrude, Bevel, Bridge/Fill, Loop Cut, Cut, Hard, Soft, Rip,
+## Hosts Extrude, Bevel, Bridge/Fill, Loop Cut, Slide, Cut, Hard, Soft, Rip,
 ## Dissolve, Merge, and Merge Line buttons.
 ##
 ## Drop into any [VBoxContainer] with [method Node.add_child].  After adding:
@@ -29,6 +29,8 @@ const _BRIDGE_SCRIPT_E        := \
 		preload("res://addons/go_build/mesh/operations/bridge_operation.gd")
 const _LOOP_CUT_SCRIPT_E      := \
 		preload("res://addons/go_build/mesh/operations/loop_cut_operation.gd")
+const _SLIDE_SCRIPT_E         := \
+		preload("res://addons/go_build/mesh/operations/slide_operation.gd")
 const _CUT_SCRIPT_E           := \
 		preload("res://addons/go_build/mesh/operations/cut_operation.gd")
 const _HARD_EDGE_SCRIPT_E     := \
@@ -43,6 +45,8 @@ const _EDGE_MERGE_SCRIPT_E    := \
 const _EDGE_EXTRUDE_DEFAULT_WIDTH: float = 0.5
 const _BEVEL_DEFAULT_WIDTH: float = 0.01
 const _ARCH_DEFAULT_HEIGHT: float = 0.5
+## Below this many pixels, a slide would jump at the slightest motion.
+const _SLIDE_MIN_SPAN: float = 20.0
 
 # Buttons — exposed for tests.
 var _extrude_edge_btn: Button = null
@@ -50,6 +54,7 @@ var _bevel_btn:        Button = null
 var _bevel_segments_spin: SpinBox = null
 var _bridge_btn:       Button = null
 var _loop_cut_btn:     Button = null
+var _slide_btn:        Button = null
 var _cut_btn:          Button = null
 var _hard_edge_btn:    Button = null
 var _soft_edge_btn:    Button = null
@@ -97,6 +102,15 @@ func _ready() -> void:
 	_loop_cut_btn.pressed.connect(_on_loop_cut_pressed)
 	grid.add_child(_loop_cut_btn)
 	_register_op(_loop_cut_btn, _cond_edge_any)
+
+	_slide_btn = _op_button("Slide",
+		"Slide selected edges along the faces beside them (G), such as a loop cut\n"
+		+ "along a wall.  Textures stay still.  Ctrl snaps to tenths of the way.\n"
+		+ "Requires Edge mode with \u22651 edge selected; at most two of them may\n"
+		+ "meet in one place.")
+	_slide_btn.pressed.connect(_on_slide_pressed)
+	grid.add_child(_slide_btn)
+	_register_op(_slide_btn, _cond_edge_any)
 
 	_cut_btn = _op_button("Cut",
 		"Draw a cut line from a point on one edge to a point on another edge\n"
@@ -214,6 +228,11 @@ func trigger_bridge() -> void:
 ## Equivalent to pressing the Loop Cut button.
 func trigger_loop_cut() -> void:
 	_on_loop_cut_pressed()
+
+
+## Equivalent to pressing the Slide button.
+func trigger_slide() -> void:
+	_on_slide_pressed()
 
 
 ## Equivalent to pressing the Cut button — arms the interactive cut tool.
@@ -429,6 +448,83 @@ func _on_loop_cut_pressed() -> void:
 	preview.apply_fn         = func(p: float) -> void: \
 			LoopCutOperation.apply(_target.go_build_mesh, edges_to_cut, p)
 	_plugin.call("begin_param_preview", preview)
+
+
+func _on_slide_pressed() -> void:
+	if _plugin == null or not _cond_edge_any():
+		return
+	var node: GoBuildMeshInstance = _target
+	var gbm: GoBuildMesh = node.go_build_mesh
+	var rails: Array[SlideOperation.Rail] = SlideOperation.find_rails(
+			gbm, node.selection.get_selected_edges())
+	if rails.is_empty():
+		push_warning("GoBuild: cannot slide, because more than two of the selected edges meet "
+				+ "in one place")
+		return
+	var goes_left: bool = false
+	var goes_right: bool = false
+	for rail: SlideOperation.Rail in rails:
+		goes_left = goes_left or not rail.left.move.is_zero_approx()
+		goes_right = goes_right or not rail.right.move.is_zero_approx()
+	if not goes_left and not goes_right:
+		push_warning("GoBuild: cannot slide, because no edges lead away from the selected ones")
+		return
+	var span: Vector2 = _slide_span(gbm, rails)
+
+	var preview := GoBuildParamPreview.new()
+	preview.action_name      = "Slide Edges"
+	preview.param_label      = "Slide"
+	preview.param_min        = -1.0 if goes_left else 0.0
+	preview.param_max        = 1.0 if goes_right else 0.0
+	preview.units_per_pixel  = 1.0 / maxf(span.length(), _SLIDE_MIN_SPAN)
+	preview.screen_direction = span.normalized() if span.length() > 1.0 else Vector2.RIGHT
+	preview.scale_by_gizmo   = false
+	preview.snap_step        = 0.1
+	preview.radial           = false
+	preview.apply_fn         = func(amount: float) -> void:
+		SlideOperation.apply(node.go_build_mesh, rails, amount)
+		node.update_gizmos()
+	_plugin.call("begin_param_preview", preview)
+
+
+## How far, and which way, the mouse has to go to slide all the way to the right.  Edges follow
+## the mouse where they move fastest on screen, on a side that can be seen if there is one.
+func _slide_span(gbm: GoBuildMesh, rails: Array[SlideOperation.Rail]) -> Vector2:
+	var camera: Camera3D = _plugin.call("view_camera")
+	var to_mesh: Transform3D = _target.global_transform.affine_inverse()
+	var by_place: Dictionary = {}
+	for rail: SlideOperation.Rail in rails:
+		by_place[rail.place] = rail
+	var span: Vector2 = Vector2.ZERO
+	var best_rank: int = -1
+	for rail: SlideOperation.Rail in rails:
+		if rail.next == -1:
+			continue
+		var next: SlideOperation.Rail = by_place[rail.next]
+		var along: Vector3 = gbm.vertices[next.place] - gbm.vertices[rail.place]
+		var middle: Vector3 = gbm.vertices[rail.place] + along / 2.0
+		var to_camera: Vector3 = to_mesh * camera.global_position - middle
+		if camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+			to_camera = to_mesh.basis * camera.global_basis.z
+		var is_in_view: bool = camera.is_position_in_frustum(_target.global_transform * middle)
+		for direction: int in [-1, 1]:
+			var move: Vector3 = rail.right.move + next.right.move if direction == 1 \
+					else rail.left.move + next.left.move
+			# Measured as far as it can be seen: the far end can be behind the camera.
+			var part: float = 1.0
+			while part > 0.01 and not camera.is_position_in_frustum(
+					_target.global_transform * (middle + move / 2.0 * part)):
+				part /= 2.0
+			var way: Vector2 = _screen_span(middle, middle + move / 2.0 * part) \
+					/ part * direction
+			if way.is_zero_approx():
+				continue
+			var normal: Vector3 = move.cross(along) * direction
+			var rank: int = (2 if is_in_view else 0) + (1 if normal.dot(to_camera) > 0.0 else 0)
+			if rank > best_rank or (rank == best_rank and way.length() > span.length()):
+				best_rank = rank
+				span = way
+	return span
 
 
 ## Arm the interactive cut tool.  Each confirmed cut comes back through this

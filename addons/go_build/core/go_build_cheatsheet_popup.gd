@@ -172,6 +172,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "Shift + Wheel (Walls)", desc = "Raise / lower the next points"},
 			{key = "Hold Point + Shift + Wheel", desc = "Raise / lower that point"},
 			{key = "LMB Drag (Walls)", desc = "Move a point / bend a wall by its middle"},
+			{key = "G (Edge)", desc = "Slide edges along the faces beside them"},
 			{key = "Y (Edge)", desc = "Bend edges into an arch"},
 			{key = "F", desc = "Bridge / Fill edges"},
 			{key = "V", desc = "Rip vertices / edges"},

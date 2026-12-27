@@ -1851,6 +1851,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Bevel", 20)
 				popup.add_item("Loop Cut", 23)
 				popup.add_item("Bridge/Fill  (F)", 22)
+				popup.add_item("Slide  (G)", 73)
 				popup.add_item("Arch  (Y)", 68)
 				popup.add_item("Extrude Edge", 21)
 				popup.add_item("Rip  (V)", 26)
@@ -2119,6 +2120,7 @@ func _deferred_context_op(id: int) -> void:
 		62:  _panel.trigger_thicken()
 		67:  _panel.trigger_extrude_along_path()
 		68:  _panel.trigger_arch()
+		73:  _panel.trigger_slide()
 
 
 # ---------------------------------------------------------------------------

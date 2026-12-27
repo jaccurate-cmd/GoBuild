@@ -55,6 +55,7 @@ const _INSET_OP       := preload("res://addons/go_build/mesh/operations/inset_op
 const _LOOP_CUT_OP    := preload("res://addons/go_build/mesh/operations/loop_cut_operation.gd")
 const _CUT_OP         := preload("res://addons/go_build/mesh/operations/cut_operation.gd")
 const _EDGE_ARCH_OP   := preload("res://addons/go_build/mesh/operations/edge_arch_operation.gd")
+const _SLIDE_OP       := preload("res://addons/go_build/mesh/operations/slide_operation.gd")
 const _RESIZE_OP      := preload(
 		"res://addons/go_build/mesh/operations/resize_operation.gd")
 const _CLIP_OP        := preload("res://addons/go_build/mesh/operations/clip_operation.gd")

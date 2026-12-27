@@ -354,6 +354,9 @@ func trigger_merge_line() -> void:
 func trigger_arch() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_arch()
 
+func trigger_slide() -> void:
+	if _edge_drawer != null: _edge_drawer.trigger_slide()
+
 func trigger_rip() -> void:
 	if _target == null:
 		return
