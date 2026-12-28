@@ -156,6 +156,14 @@ When at least one element is selected, three **coloured arrow handles** appear a
 
 ---
 
+### Merging vertices
+
+In **Vertex** mode, **Merge** (**M**) turns the selected vertices into one, in the middle between them.
+
+**Weld** merges only vertices that are close to each other. Set how close with **Weld distance** in the **Vertex** drawer; at 0 they have to be in the same place. It works on the selected vertices, or on the whole mesh if none are selected. If the distance is larger than small details, those details collapse, so select only what you want to join.
+
+---
+
 ### Moving with the arrow keys
 
 Click in the 3D view, then press an arrow key to move the selection by one grid step. It goes along the axis closest to that direction in your view. Hold **Shift** to extrude faces or edges by one step instead, or **Alt** to rotate by the **Rot** step in the toolbar. In Object mode the arrows move and rotate the whole mesh.

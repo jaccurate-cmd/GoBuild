@@ -28,6 +28,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Texture lock** — **Lock moving** and **Lock scaling** in the Face Texture drawer. Faces take
   their textures along when they are moved, rotated or scaled with the handles or the arrow
   keys. Off by default; textures then keep their place and size, as before
+- **Weld distance** — in the Vertex drawer. Weld merges vertices up to this far apart, measured
+  in the scene. A row of close vertices does not collapse into one. Weld now keeps to the
+  selected vertices, if there are any. At 0, the default, it merges those in the same place
 - **Soft vertex paint brush** — **Hardness** sets how much of the brush paints at full
   strength before it fades out to the edge. The inner circle of the cursor shows it. 0.5 by
   default; 1 is a hard edge, as before

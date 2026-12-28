@@ -1,6 +1,6 @@
 ## Vertex-mode operations drawer for the GoBuild editor panel.
 ##
-## Hosts the Merge, Weld, and Rip buttons.
+## Hosts the Merge, Weld, Rip and Dissolve buttons, and the distance for Weld.
 ##
 ## Drop into any [VBoxContainer] with [method Node.add_child].  After adding:
 ##   - Call [method GoBuildDrawer.set_plugin] once.
@@ -20,14 +20,19 @@ const _MESH_INST_SCRIPT_V  := preload("res://addons/go_build/core/go_build_mesh_
 const _DRAWER_SCRIPT       := preload("res://addons/go_build/core/go_build_drawer.gd")
 const _WELD_SCRIPT         := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
 const _RIP_SCRIPT          := preload("res://addons/go_build/mesh/operations/rip_operation.gd")
+const _HELPERS_SCRIPT_V    := preload("res://addons/go_build/core/go_build_transform_helpers.gd")
 const _DISSOLVE_SCRIPT_V  := preload("res://addons/go_build/mesh/operations/dissolve_operation.gd")
 const _PARAM_PREVIEW_SCRIPT_V := preload("res://addons/go_build/core/go_build_param_preview.gd")
+
+## Vertices this close count as being in the same place.
+const _SAME_PLACE := 0.0001
 
 # Buttons — exposed for tests.
 var _merge_btn: Button = null
 var _weld_btn:  Button = null
 var _rip_btn:   Button = null
 var _dissolve_btn: Button = null
+var _weld_distance_spin: SpinBox = null
 
 
 func _ready() -> void:
@@ -45,7 +50,8 @@ func _ready() -> void:
 	_register_op(_merge_btn, _cond_vertex_merge)
 
 	_weld_btn = _op_button("Weld",
-		"Weld all vertices within 0.0001 units (Merge by Distance).\n"
+		"Merge vertices that are within the Weld distance of each other.\n"
+		+ "Only the selected ones, or those of the whole mesh if none are selected.\n"
 		+ "Requires Vertex mode.")
 	_weld_btn.pressed.connect(_on_weld_pressed)
 	grid.add_child(_weld_btn)
@@ -64,6 +70,12 @@ func _ready() -> void:
 	_dissolve_btn.pressed.connect(_on_dissolve_pressed)
 	grid.add_child(_dissolve_btn)
 	_register_op(_dissolve_btn, _cond_vertex_any)
+
+	_weld_distance_spin = _add_spin_box(grid, "Weld distance:", 0.0, 100.0, 0.001,
+			"How far apart vertices can be for Weld to merge them, in the scene.\n"
+			+ "0 merges only vertices in the same place.")
+	_weld_distance_spin.custom_arrow_step = 0.01
+	_weld_distance_spin.suffix = "m"
 
 
 # ---------------------------------------------------------------------------
@@ -146,8 +158,12 @@ func _on_weld_pressed() -> void:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.VERTEX:
 		return
-	_run_op("Weld Vertices",
-			func(mesh: GoBuildMesh): WeldOperation.apply_weld_by_threshold(mesh))
+	# With the ones in the same place, as a click selects only one of them.
+	var chosen: Array[int] = GoBuildTransformHelpers.get_affected_vertex_indices(_target)
+	var distance: float = maxf(_weld_distance_spin.value, _SAME_PLACE)
+	var to_world: Basis = _target.global_transform.basis
+	_run_op("Weld Vertices", func(mesh: GoBuildMesh) -> void:
+			WeldOperation.apply_merge_by_distance(mesh, distance, chosen, to_world))
 
 
 func _on_rip_pressed() -> void:

@@ -296,3 +296,62 @@ func test_joined_corners_get_the_average_colour() -> void:
 			assert_bool(color.is_equal_approx(red)).is_true()
 	assert_bool(CubeGenerator.generate(1.0, 1.0, 1.0).vertex_colors.all(
 			func(color: Color) -> bool: return color == Color.WHITE)).is_true()
+
+
+# ---------------------------------------------------------------------------
+# apply_merge_by_distance
+# ---------------------------------------------------------------------------
+
+## A row of [param count] quads that are [param width] wide.
+func _make_strip(count: int, width: float) -> GoBuildMesh:
+	var mesh := GoBuildMesh.new()
+	for i: int in count + 1:
+		mesh.vertices.append_array([Vector3(i * width, 0, 0), Vector3(i * width, 0, 1)])
+	for i: int in count:
+		var face := GoBuildFace.new()
+		face.vertex_indices = [2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2]
+		face.uvs = [Vector2(0, 0), Vector2(0, 1), Vector2(1, 1), Vector2(1, 0)]
+		mesh.faces.append(face)
+	mesh.rebuild_edges()
+	return mesh
+
+
+func test_merge_by_distance_does_not_collapse_a_row() -> void:
+	var mesh := _make_strip(8, 0.1)
+	WeldOperation.apply_merge_by_distance(mesh, 0.1)   # Exactly as far apart as they are.
+	assert_int(mesh.vertices.size()).is_equal(10)   # Two by two, and one left over.
+	assert_int(mesh.faces.size()).is_equal(4)
+
+
+func test_merge_by_distance_leaves_other_vertices_alone() -> void:
+	var mesh := _make_strip(3, 0.1)
+	var chosen: Array[int] = [0, 1, 2, 3]
+	WeldOperation.apply_merge_by_distance(mesh, 0.15, chosen)
+	assert_int(mesh.vertices.size()).is_equal(6)
+	assert_vector(mesh.vertices[0]).is_equal_approx(Vector3(0.05, 0, 0), Vector3.ONE * 1e-5)
+	assert_array(chosen).is_equal([0, 1, 2, 3])
+
+
+func test_merge_by_distance_measures_in_the_given_space() -> void:
+	for case: Array in [[Vector3(2, 1, 1), 8], [Vector3(-1, 1, 1), 4], [Vector3(1, 1, 5), 4]]:
+		var mesh := _make_strip(3, 0.1)
+		WeldOperation.apply_merge_by_distance(mesh, 0.15, [], Basis.from_scale(case[0]))
+		assert_int(mesh.vertices.size()).is_equal(case[1])
+
+
+## Whatever is merged, what is left has to be a mesh that can be drawn.
+func test_merge_by_distance_leaves_valid_faces() -> void:
+	var random := RandomNumberGenerator.new()
+	random.seed = 7
+	for run: int in 60:
+		var mesh := _make_strip(random.randi_range(1, 9), random.randf_range(0.05, 0.6))
+		for vi: int in mesh.vertices.size():
+			mesh.vertices[vi] += Vector3(random.randf(), random.randf(), random.randf()) * 0.3
+		WeldOperation.apply_merge_by_distance(mesh, random.randf_range(0.0, 1.5))
+		for fi: int in mesh.faces.size():
+			var ring: Array[int] = mesh.faces[fi].vertex_indices
+			assert_int(mesh.faces[fi].uvs.size()).is_equal(ring.size())
+			assert_int(mesh.face_triangles(fi).size()).is_equal(ring.size() - 2)
+			assert_int(ring.max()).is_less(mesh.vertices.size())
+			for k: int in ring.size():
+				assert_bool(ring[k] != ring[k - 1]).is_true()

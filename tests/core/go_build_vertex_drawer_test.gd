@@ -133,3 +133,10 @@ func test_weld_disabled_in_edge_mode() -> void:
 	node.selection.set_mode(SelectionManager.Mode.EDGE)
 	d.refresh_buttons()
 	assert_bool(d._weld_btn.disabled).is_true()
+
+
+func test_weld_distance_starts_at_the_same_place_only() -> void:
+	var d := _make_drawer()
+	assert_float(d._weld_distance_spin.value).is_equal(0.0)
+	d._weld_distance_spin.value = 0.125   # Finer than what the arrows step by.
+	assert_float(d._weld_distance_spin.value).is_equal_approx(0.125, 1e-6)

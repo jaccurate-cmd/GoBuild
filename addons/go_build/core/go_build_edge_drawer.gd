@@ -205,23 +205,6 @@ func _ready() -> void:
 	_arch_offset_spin.value = 0
 
 
-func _add_spin_box(
-		grid: GridContainer, text: String,
-		low: float, high: float, step: float, tooltip: String) -> SpinBox:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", 11)
-	grid.add_child(label)
-	var spin_box := SpinBox.new()
-	spin_box.min_value = low
-	spin_box.max_value = high
-	spin_box.step = step
-	spin_box.tooltip_text = tooltip
-	spin_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_child(spin_box)
-	return spin_box
-
-
 # ---------------------------------------------------------------------------
 # External trigger entry points
 # ---------------------------------------------------------------------------

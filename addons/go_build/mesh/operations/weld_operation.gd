@@ -1,6 +1,6 @@
 ## Weld / Merge vertices operation for [GoBuildMesh].
 ##
-## Two entry points cover the two common workflows:
+## Three entry points cover the common workflows:
 ##
 ##   [method apply_merge]          — collapse a explicit set of selected vertices
 ##                                   to their geometric centroid (Blender "Merge at
@@ -9,9 +9,12 @@
 ##   [method apply_weld_by_threshold] — scan every pair of vertices in the mesh;
 ##                                   any pair closer than [param threshold] is
 ##                                   merged to the midpoint of the group centroid.
-##                                   Equivalent to Blender "Merge by Distance".
+##                                   For closing seams.
 ##
-## Both paths share the same post-merge clean-up:
+##   [method apply_merge_by_distance] — the same for a distance of any size, for
+##                                   some or all vertices.
+##
+## All paths share the same post-merge clean-up:
 ##   1. Build a remap table (old vertex index → canonical survivor index).
 ##   2. Rewrite every [member GoBuildFace.vertex_indices] through the map.
 ##   3. Remove faces that became degenerate (< 3 distinct vertex indices).
@@ -42,37 +45,7 @@ static func apply_merge(mesh: GoBuildMesh, vertex_indices: Array[int]) -> void:
 	if valid.size() < 2:
 		return
 
-	# Compute centroid of the group.
-	var centroid := Vector3.ZERO
-	for vi: int in valid:
-		centroid += mesh.vertices[vi]
-	centroid /= float(valid.size())
-
-	# The canonical survivor is the lowest index in the set.
-	var canonical: int = valid[0]
-	mesh.vertices[canonical] = centroid
-
-	# Average vertex colours across the merge group.
-	var has_colors: bool = mesh.vertex_colors.size() == mesh.vertices.size()
-	if has_colors:
-		var avg_color := Color(0.0, 0.0, 0.0, 0.0)
-		for vi: int in valid:
-			avg_color += mesh.vertex_colors[vi]
-		mesh.vertex_colors[canonical] = avg_color / float(valid.size())
-	for cc_name in ["custom_channel_0", "custom_channel_1", "custom_channel_2", "custom_channel_3"]:
-		var cc: Array[Color] = mesh[cc_name]
-		if not cc.is_empty():
-			var cc_avg := Color(0.0, 0.0, 0.0, 0.0)
-			for vi: int in valid:
-				cc_avg += cc[vi]
-			cc[canonical] = cc_avg / float(valid.size())
-
-	# Build remap: every other index in the group → canonical.
-	var remap: Dictionary = {}
-	for i: int in range(1, valid.size()):
-		remap[valid[i]] = canonical
-
-	apply_remap_and_clean(mesh, remap)
+	_merge_groups(mesh, [valid])
 
 
 ## Merge all vertex pairs on [param mesh] within [param threshold] distance.
@@ -86,60 +59,73 @@ static func apply_weld_by_threshold(mesh: GoBuildMesh, threshold: float = 0.0001
 	if mesh == null or mesh.vertices.size() < 2:
 		return
 
-	var canonical_of: Array[int] = group_by_distance(mesh.vertices, threshold)
-
-	# Group members by canonical root.
 	var groups: Dictionary = {}   # root → Array[int]
-	for i: int in canonical_of.size():
-		var root: int = canonical_of[i]
-		if not groups.has(root):
-			groups[root] = [] as Array
-		(groups[root] as Array).append(i)
+	var roots: Array[int] = group_by_distance(mesh.vertices, threshold)
+	for vi: int in roots.size():
+		groups.get_or_add(roots[vi], [] as Array[int]).append(vi)
+	_merge_groups(mesh, groups.values())
 
-	# For groups larger than 1: move canonical to centroid, build remap.
-	# Also average vertex colours if present.
-	var has_colors: bool = mesh.vertex_colors.size() == mesh.vertices.size()
-	var remap: Dictionary = {}
-	for root: int in groups:
-		var members: Array = groups[root]
-		if members.size() < 2:
-			continue
-		# Canonical = lowest index in the group (union-find root may not be lowest).
-		var sorted_m: Array = members.duplicate()
-		sorted_m.sort()
-		var canonical: int = sorted_m[0]
-		var centroid := Vector3.ZERO
-		for vi: int in sorted_m:
-			centroid += mesh.vertices[vi]
-		centroid /= float(sorted_m.size())
-		mesh.vertices[canonical] = centroid
-		if has_colors:
-			var avg_color := Color(0.0, 0.0, 0.0, 0.0)
-			for vi: int in sorted_m:
-				avg_color += mesh.vertex_colors[vi]
-			mesh.vertex_colors[canonical] = avg_color / float(sorted_m.size())
-		for cc_name in ["custom_channel_0", "custom_channel_1", "custom_channel_2", "custom_channel_3"]:
-			var cc: Array[Color] = mesh[cc_name]
-			if not cc.is_empty():
-				var cc_avg := Color(0.0, 0.0, 0.0, 0.0)
-				for vi: int in sorted_m:
-					cc_avg += cc[vi]
-				cc[canonical] = cc_avg / float(sorted_m.size())
-		for i: int in range(1, sorted_m.size()):
-			remap[sorted_m[i]] = canonical
 
-	if remap.is_empty():
-		# Nothing was merged, but edges may not have been built yet
-		# (e.g. a freshly generated plane with all-unique vertices).
-		mesh.rebuild_edges()
+## Merge the vertices of [param mesh] that are within [param distance] of each other, of
+## [param vertex_indices] only unless that is empty.
+##
+## Unlike with [method apply_weld_by_threshold], rows of close vertices do not collapse into
+## one: each group is what lies around its first vertex.  [param to_world] turns the
+## vertices into the space that the distance is measured in.
+static func apply_merge_by_distance(
+		mesh: GoBuildMesh,
+		distance: float,
+		vertex_indices: Array[int] = [],
+		to_world: Basis = Basis.IDENTITY,
+) -> void:
+	if mesh == null:
 		return
-
-	apply_remap_and_clean(mesh, remap)
+	var candidates: Array[int] = _unique_valid(mesh, vertex_indices)
+	if vertex_indices.is_empty():
+		candidates.assign(range(mesh.vertices.size()))
+	var positions: Array[Vector3] = []
+	for vi: int in candidates:
+		positions.append(to_world * mesh.vertices[vi])
+	# With room for rounding, so that vertices exactly this far apart count.
+	var roots: Array[int] = group_by_distance(positions, distance + 1e-5, false)
+	var groups: Dictionary = {}   # root → Array[int]
+	for i: int in roots.size():
+		groups.get_or_add(roots[i], [] as Array[int]).append(candidates[i])
+	_merge_groups(mesh, groups.values())
 
 
 # ---------------------------------------------------------------------------
 # Shared post-merge clean-up
 # ---------------------------------------------------------------------------
+
+## Merge each of [param groups], which are sorted arrays of vertex indices, into its first
+## vertex, at the average position and with the average colours.
+static func _merge_groups(mesh: GoBuildMesh, groups: Array) -> void:
+	var channels: Array = [mesh.vertex_colors, mesh.custom_channel_0, mesh.custom_channel_1,
+			mesh.custom_channel_2, mesh.custom_channel_3].filter(
+			func(colors: Array[Color]) -> bool: return colors.size() == mesh.vertices.size())
+	var remap: Dictionary = {}
+	for group: Array[int] in groups:
+		if group.size() < 2:
+			continue
+		var centroid := Vector3.ZERO
+		for vi: int in group:
+			centroid += mesh.vertices[vi]
+			remap[vi] = group[0]
+		mesh.vertices[group[0]] = centroid / float(group.size())
+		remap.erase(group[0])
+		for colors: Array[Color] in channels:
+			var sum := Color(0.0, 0.0, 0.0, 0.0)
+			for vi: int in group:
+				sum += colors[vi]
+			colors[group[0]] = sum / float(group.size())
+	if remap.is_empty():
+		# Nothing was merged, but edges may not have been built yet
+		# (e.g. a freshly generated plane with all-unique vertices).
+		mesh.rebuild_edges()
+		return
+	apply_remap_and_clean(mesh, remap)
+
 
 ## Apply [param remap] to all face vertex indices, remove degenerate faces,
 ## compact the vertex array, and rebuild edges.
@@ -208,11 +194,13 @@ static func _has_enough_distinct_verts(face: GoBuildFace) -> bool:
 ##
 ## Returns an array parallel to [param positions] holding, for each entry, the
 ## lowest index in its group.  Membership is transitive: a chain of points each
-## within range of the next forms one group.
+## within range of the next forms one group.  If [param is_chained] is
+## [code]false[/code], a group is only what is in range of its first point.
 ##
 ## Points are bucketed into a grid so only neighbours are compared, keeping the
 ## cost close to linear.
-static func group_by_distance(positions: Array[Vector3], threshold: float) -> Array[int]:
+static func group_by_distance(
+		positions: Array[Vector3], threshold: float, is_chained: bool = true) -> Array[int]:
 	var n: int = positions.size()
 	var parent: Array[int] = []
 	parent.assign(range(n))
@@ -232,8 +220,14 @@ static func group_by_distance(positions: Array[Vector3], threshold: float) -> Ar
 			for y: int in range(lo.y, hi.y + 1):
 				for z: int in range(lo.z, hi.z + 1):
 					for j: int in cells.get(Vector3i(x, y, z), []):
-						if pos.distance_squared_to(positions[j]) <= t_sq:
+						if pos.distance_squared_to(positions[j]) > t_sq:
+							continue
+						if is_chained:
 							union_roots(parent, i, j)
+						else:
+							parent[i] = mini(parent[i], j)
+		if not is_chained and parent[i] != i:
+			continue   # Only first points take others in.
 		var own := Vector3i(((pos + shift) / cell).floor())
 		if cells.has(own):
 			(cells[own] as Array).append(i)
