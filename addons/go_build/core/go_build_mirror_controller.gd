@@ -21,6 +21,7 @@ const _MIRROR_OP_SCRIPT := preload(
 func _init() -> void:
 	_keep = Keep.BOTH
 	_keep_count = Keep.JOINED
+	_takes_faces = false
 
 
 func _change_preview(preview: GoBuildMesh, plane: Plane) -> bool:

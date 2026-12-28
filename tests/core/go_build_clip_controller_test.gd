@@ -10,6 +10,7 @@ extends GdUnitTestSuite
 const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _CUBE_SCRIPT          := preload(
 		"res://addons/go_build/mesh/generators/cube_generator.gd")
+const _SELECTION_SCRIPT     := preload("res://addons/go_build/core/selection_manager.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _CLIP_CTRL_SCRIPT     := preload("res://addons/go_build/core/go_build_clip_controller.gd")
 const _MIRROR_CTRL_SCRIPT   := preload(
@@ -25,8 +26,9 @@ func _armed(
 	add_child(node)
 	node.go_build_mesh = CubeGenerator.generate(2.0, 2.0, 2.0)
 	controller.grid.chosen_size = 0.25
-	controller.start(node, func(plane: Plane, keep: int, cap: bool) -> void:
-		_commits.append([plane, keep, cap]))
+	controller.start(node, func(
+			plane: Plane, keep: int, cap: bool, faces: Array[int]) -> void:
+		_commits.append([plane, keep, cap, faces]))
 	return controller
 
 
@@ -89,6 +91,32 @@ func test_shift_x_switches_sides_then_keeps_both() -> void:
 	assert_float(_width(node)).is_equal_approx(front, 1e-3)
 	# Plain X is the delete shortcut, not ours.
 	assert_int(_press(controller, KEY_X)).is_equal(0)
+
+
+func test_selected_faces_are_the_only_ones_clipped() -> void:
+	var controller: GoBuildClipController = _armed()
+	var node: GoBuildMeshInstance = controller._node
+	node.selection.set_mode(SelectionManager.Mode.FACE)
+	node.selection.set_selected_faces([0])
+	assert_str(controller.hint_text()).contains("selected faces")
+	controller._keep = GoBuildClipController.Keep.BACK
+	_draw(controller, Vector3(0.5, 1, 1), Vector3(0.5, 1, -1))
+	assert_float(_width(node)).is_equal_approx(2.0, 1e-3)
+	# Two meshes are not offered.
+	_press(controller, KEY_X, true)
+	assert_int(controller._kept()).is_equal(GoBuildClipController.Keep.JOINED)
+	_press(controller, KEY_SPACE)
+	assert_int(_commits[0][1]).is_equal(GoBuildClipController.Keep.JOINED)
+	assert_array(_commits[0][3]).is_equal([0])
+	_draw(controller, Vector3(0.5, 1, 1), Vector3(0.5, 1, -1))
+	_press(controller, KEY_X, true)
+	assert_int(controller._kept()).is_equal(GoBuildClipController.Keep.FRONT)
+
+	# A selection in another mode does not count, nor does one of the whole mesh.
+	node.selection.set_selected_faces([0, 1, 2, 3, 4, 5])
+	assert_array(controller._selected_faces()).is_empty()
+	node.selection.set_mode(SelectionManager.Mode.EDGE)
+	assert_array(controller._selected_faces()).is_empty()
 
 
 func test_c_toggles_the_cap() -> void:

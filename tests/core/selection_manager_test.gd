@@ -239,3 +239,18 @@ func test_selection_changed_emitted_on_clear() -> void:
 	sm.clear()
 	assert_array(fired).has_size(1)
 
+
+func test_many_elements_are_changed_and_reported_at_once() -> void:
+	var sm := _make()
+	sm.set_mode(SelectionManager.Mode.FACE)
+	sm.can_select = func(_mode: SelectionManager.Mode, index: int) -> bool: return index != 4
+	sm.select_face(7)
+	var fired: Array[bool] = []
+	sm.selection_changed.connect(func(): fired.append(true))
+	sm.set_all_selected([3, 4, 7, 5, 3] as Array[int], true)
+	assert_array(sm.get_selected_faces()).is_equal([7, 3, 5] as Array[int])
+	assert_array(fired).has_size(1)
+	sm.set_all_selected([7, 5, 9] as Array[int], false)
+	assert_array(sm.get_selected_faces()).is_equal([3] as Array[int])
+	sm.set_all_selected([9] as Array[int], false)
+	assert_array(fired).has_size(2)

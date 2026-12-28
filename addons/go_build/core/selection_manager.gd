@@ -225,6 +225,26 @@ func set_selected(index: int, selected: bool) -> void:
 		Mode.FACE:                 deselect_face(index)
 
 
+## Select or deselect all of [param indices] in the active mode, and report it only once.
+func set_all_selected(indices: Array[int], selected: bool) -> void:
+	var changing: Dictionary = {}
+	for index: int in indices:
+		if is_selected(index) != selected:
+			changing[index] = true
+	if changing.is_empty():
+		return
+	var now: Array[int] = []
+	match _mode:
+		Mode.VERTEX: now = get_selected_vertices()
+		Mode.EDGE:   now = get_selected_edges()
+		Mode.FACE:   now = get_selected_faces()
+	if selected:
+		now.append_array(changing.keys())
+	else:
+		now = now.filter(func(index: int) -> bool: return not changing.has(index))
+	set_selected_elements(now)
+
+
 ## Clear all selected elements (without changing mode).
 func clear() -> void:
 	_selected_vertices.clear()

@@ -12,7 +12,7 @@ const _SEL_MGR_SCRIPT := preload("res://addons/go_build/core/selection_manager.g
 
 func test_a_prism_is_eighteen_vertices() -> void:
 	var verts: PackedVector3Array = GoBuildGizmo._edge_prism_tris(
-			Vector3.ZERO, Vector3(1.0, 0.0, 0.0), 0.01, Vector3.BACK)
+			Vector3.ZERO, Vector3(1.0, 0.0, 0.0), 0.01, 0.02, Vector3.BACK)
 	assert_int(verts.size()).is_equal(18)
 
 

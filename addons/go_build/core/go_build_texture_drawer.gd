@@ -111,19 +111,24 @@ func _add_hotspot_controls() -> void:
 			+ "Gives the material a layout if it has none.")
 	_op_entries.back().condition = _cond_can_have_layout
 	_hotspot_btn = _add_button(_content, "Apply Hotspot  (Alt+T)", trigger_hotspot,
-			"Give each selected face the part of its texture that suits its size best.\n"
-			+ "Press again for the next part that suits it equally well.")
+			"Give the selected faces the part of their texture that suits their size best.\n"
+			+ "Press again for the next part that suits them equally well.")
 	var checks: GridContainer = _add_grid(2)
 	_hotspot_checks = {
+		HotspotMapping.Option.CONNECT: _add_check(checks, "Connect faces",
+				"Give faces that are smoothly joined, or lie in one plane, one part together.\n"
+				+ "Otherwise each face gets its own."),
 		HotspotMapping.Option.TILE: _add_check(checks, "Tile",
 				"Repeat parts that allow it along the face, instead of stretching them."),
 		HotspotMapping.Option.CONFORM: _add_check(checks, "Fill corners",
-				"Bend the texture on uneven four-sided faces, so it fills their corners."),
+				"Bend the texture on uneven four-sided faces, and along curved rows of them,\n"
+				+ "so it fills their corners."),
 		HotspotMapping.Option.MIRROR_U: _add_check(checks, "Mirror U",
 				"Mirror some of the faces, at random, across the texture's width."),
 		HotspotMapping.Option.MIRROR_V: _add_check(checks, "Mirror V",
 				"Mirror some of the faces, at random, down the texture's height."),
 	}
+	_hotspot_checks[HotspotMapping.Option.CONNECT].button_pressed = true
 	_hotspot_checks[HotspotMapping.Option.CONFORM].button_pressed = true
 
 

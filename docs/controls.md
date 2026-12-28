@@ -61,9 +61,9 @@ Switches the active gizmo drawn on the selected mesh. These follow Godot's own e
 | Left-drag (on the mesh) | Select what the cursor passes over; `Shift` adds, `Ctrl` deselects | ✅ |
 | Left-drag (empty space), `Alt` + left-drag (anywhere) | Box / rubber-band select | ✅ |
 | `Alt+Shift` / `Alt+Ctrl` + left-drag | Lasso: draw around elements to add them / deselect them | ✅ |
-| `Ctrl+A` | Select all elements in current mode | 📋 |
+| `Ctrl+A` | Select all elements in current mode | ✅ |
 | `Escape` | Deselect all | 📋 |
-| Double-click (face) | Select the connected faces in the same plane; `Shift` adds | ✅ |
+| Double-click (face) | Select the connected faces in the same plane, or up to the angle and material set in the Selection drawer; `Shift` adds | ✅ |
 | Double-click (edge) | Select the edges in a straight line; `Shift` adds | ✅ |
 | `Ctrl` + double-click (edge) | Select the edge loop; `Shift` adds | ✅ |
 | `Alt` + Left-click (edge) | Edge-loop select | 📋 |
@@ -120,7 +120,7 @@ needing to click a panel button.
 | `Ctrl+B` | Edge mode | Bevel selected edges | 📋 |
 | `Ctrl+R` | Any | Loop cut — insert edge loop on hovered quad ring | 📋 |
 | `K` | Any | Cut (knife) — click points to divide the faces between them. In the tool: `Enter` apply, `Space` apply and continue, `Backspace` / `Ctrl+Z` take back a point, `Esc` cancel, `Ctrl` no snap, `Shift` line up with the last point | ✅ |
-| `Shift+X` | Any | Clip — slice the mesh along a drawn line. In the tool: `Shift+X` front / back / both as two meshes / both as one mesh, `C` cap, `Enter` apply, `Space` apply and continue, `Esc` cancel, `Ctrl` no snap | ✅ |
+| `Shift+X` | Any | Clip — slice the mesh, or only the faces selected in Face mode, along a drawn line. In the tool: `Shift+X` front / back / both as two meshes / both as one mesh, `C` cap, `Enter` apply, `Space` apply and continue, `Esc` cancel, `Ctrl` no snap | ✅ |
 | `Shift+M` | Any | Mirror — mirror the mesh across a drawn line. In the tool: `Shift+X` new copy / join front / join back; other keys as in Clip | ✅ |
 | `Enter` / `Esc` / `X` | Object, during a boolean preview | Apply / cancel / swap the two meshes | ✅ |
 | Drag a side handle | Object | Resize the mesh; `Ctrl` no snap, `Esc` / right-click cancel | ✅ |

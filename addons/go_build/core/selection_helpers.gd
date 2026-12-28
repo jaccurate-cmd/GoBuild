@@ -38,6 +38,8 @@ const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _DEBUG_SCRIPT := preload("res://addons/go_build/core/go_build_debug.gd")
 const _EDGE_MERGE_SCRIPT := preload(
 		"res://addons/go_build/mesh/operations/edge_merge_operation.gd")
+const _MATERIAL_ASSIGN_SCRIPT := preload(
+		"res://addons/go_build/mesh/operations/material_assign_operation.gd")
 
 # Select Similar — tolerance thresholds.
 # Area and length use relative tolerance: two values match if their
@@ -570,7 +572,13 @@ static func whole_edge_loop(mesh: GoBuildMesh, seed_edge: int, face: int = -1) -
 
 ## The faces that make up a flat area with [param seed_face]: those that lie in the same plane
 ## and are connected to it over edges, also where these only touch.  Without hidden faces.
-static func flat_area(mesh: GoBuildMesh, seed_face: int) -> Array[int]:
+##
+## With [param max_angle], in degrees, it goes on over each bend of up to that much instead.
+## With [param is_same_material] it ends where the material changes.
+## Faces without any area have no direction, so they are included and passed over.
+static func flat_area(
+		mesh: GoBuildMesh, seed_face: int,
+		max_angle: float = 0.0, is_same_material: bool = false) -> Array[int]:
 	# The faces at each edge, by where the edge is.
 	var faces_at: Dictionary = {}
 	var places: Array[Vector2i] = []
@@ -579,21 +587,38 @@ static func flat_area(mesh: GoBuildMesh, seed_face: int) -> Array[int]:
 		var b: int = mesh.coincident_groups[edge.vertex_b]
 		places.append(Vector2i(mini(a, b), maxi(a, b)))
 		faces_at.get_or_add(places[-1], []).append_array(edge.face_indices)
-	# Compared with the first face, so that a fine curve does not count as flat.
-	var normal: Vector3 = mesh.compute_face_normal(mesh.faces[seed_face])
-	var tolerance: float = deg_to_rad(EdgeMergeOperation.DEFAULT_COLLINEAR_ANGLE)
+	# Zero for faces without any area.
+	var normals: Array[Vector3] = []
+	for face: GoBuildFace in mesh.faces:
+		var normal: Vector3 = mesh._ring_area_vector(face.vertex_indices)
+		normals.append(normal.normalized() if normal.length_squared() >= 1e-16 else Vector3.ZERO)
+	var material: Material = MaterialAssignOperation.material_of(mesh, seed_face)
+	var tolerance: float = deg_to_rad(
+			maxf(max_angle, EdgeMergeOperation.DEFAULT_COLLINEAR_ANGLE)) + 1e-4
 	var area: Array[int] = [seed_face]
 	var visited: Dictionary = {seed_face: true}
 	# Grows while it is gone through.
 	for face: int in area:
-		for edge: int in mesh._face_to_edges[face]:
-			for other: int in faces_at[places[edge]]:
-				if visited.has(other):
-					continue
-				visited[other] = true
-				if not mesh.is_face_hidden(other) and mesh.compute_face_normal(
-						mesh.faces[other]).angle_to(normal) < tolerance:
-					area.append(other)
+		if normals[face] == Vector3.ZERO and face != seed_face:
+			continue
+		# Flat is compared with the first face, so that a fine curve does not count as flat.
+		var normal: Vector3 = normals[face if max_angle > 0.0 else seed_face]
+		# The face, and those without any area that lie between it and the next ones.
+		var through: Array[int] = [face]
+		for passed: int in through:
+			for edge: int in mesh._face_to_edges[passed]:
+				for other: int in faces_at[places[edge]]:
+					var is_sliver: bool = normals[other] == Vector3.ZERO
+					if visited.has(other) and not is_sliver or mesh.is_face_hidden(other) \
+							or is_same_material and not MaterialAssignOperation.is_same_material(
+									MaterialAssignOperation.material_of(mesh, other), material):
+						continue
+					if is_sliver and not through.has(other):
+						through.append(other)
+					if not visited.has(other) \
+							and (is_sliver or normals[other].angle_to(normal) < tolerance):
+						visited[other] = true
+						area.append(other)
 	return area
 
 

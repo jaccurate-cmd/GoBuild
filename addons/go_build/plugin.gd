@@ -91,6 +91,9 @@ const _SCALE_SNAP_PRESETS: Array[float] = [0.01, 0.05, 0.1, 0.25, 0.5, 1.0]
 const _SCALE_SNAP_LABELS:  Array[String] = ["0.01", "0.05", "0.1", "0.25", "0.5", "1.0"]
 const _SCALE_SNAP_DEFAULT_IDX: int = 2   # 0.1
 
+## Marks that are redrawn faster than this follow each movement of the view.
+const _QUICK_REDRAW_USEC: int = 8000
+
 ## Snap mode labels shown in the toolbar dropdown.
 const _SNAP_MODE_LABELS: Array[String] = ["World Grid", "Delta Grid"]
 
@@ -117,8 +120,10 @@ var _mirror_controller: GoBuildMirrorController = null
 var _line_tool: GoBuildClipController = null
 var _draw_overlay: Control = null
 
-## [method GoBuildMeasures.view_state] of the last frame.
+## [method GoBuildMeasures.view_state] of the last frame, and the camera of the view in use.
 var _measured_view: Array = []
+## Whether the marks of the edited mesh are still drawn for an earlier view.
+var _is_gizmo_stale: bool = false
 ## True while a Godot drag-and-drop is in progress over the viewport.
 ## Used to detect the end of a drag so we can apply the cached material.
 var _drag_was_active: bool = false
@@ -220,6 +225,10 @@ func _enter_tree() -> void:
 	_gizmo_plugin = _GIZMO_PLUGIN_SCRIPT.new()
 	_gizmo_plugin.setup(self)
 	add_node_3d_gizmo_plugin(_gizmo_plugin)
+	var options := GoBuildSelectionOptions.new(EditorInterface.get_editor_settings())
+	options.changed.connect(_on_selection_options_changed)
+	_gizmo_plugin.selection_options = options
+	_panel.set_selection_options(options)
 
 	_export_inspector = _EXPORT_INSPECTOR_SCRIPT.new()
 	add_inspector_plugin(_export_inspector)
@@ -600,9 +609,16 @@ func _process(_delta: float) -> void:
 	_update_draw_overlay()
 	if is_instance_valid(_edited_node) and _edited_node.is_inside_tree():
 		var view: Array = GoBuildMeasures.view_state(_edited_node)
-		if view != _measured_view:
+		view.append(view_camera())
+		var is_moving: bool = view != _measured_view
+		if is_moving:
 			_measured_view = view
+			_is_gizmo_stale = true
 			update_overlays()
+		# Those of a large mesh wait until the view rests, or it would not move smoothly.
+		if _is_gizmo_stale and (not is_moving or _gizmo_plugin.redraw_usec < _QUICK_REDRAW_USEC):
+			_is_gizmo_stale = false
+			_edited_node.update_gizmos()
 
 
 ## Queue a single deferred UV re-apply + bake for the active node in Object mode.
@@ -879,6 +895,8 @@ func _handle_align_in_global(key: InputEventKey) -> bool:
 	match key.get_keycode_with_modifiers():
 		KEY_PAGEDOWN when GoBuildDrop.can_drop():
 			drop_to_surface()
+		KEY_MASK_CTRL | KEY_A when not is_object:
+			_panel.trigger_select_all()
 		KEY_MASK_CTRL | KEY_I when not is_object:
 			_panel.trigger_invert()
 		KEY_MASK_CTRL | KEY_B when not is_object:
@@ -1653,6 +1671,12 @@ func set_xray_mode(enabled: bool) -> void:
 		_edited_node.update_gizmos()
 
 
+func _on_selection_options_changed() -> void:
+	if _edited_node != null:
+		_edited_node.update_gizmos()
+	update_overlays()   # Another edge may be under the mouse now.
+
+
 func set_show_face_normals(enabled: bool) -> void:
 	if _gizmo_plugin != null:
 		_gizmo_plugin.show_face_normals = enabled
@@ -1919,7 +1943,7 @@ func cancel_cut_tool() -> void:
 
 ## Arm the interactive clip tool on the edited node, or leave it if it is running.
 ##
-## [param commit_fn] is called as [code]commit_fn(world_plane, keep, cap)[/code];
+## [param commit_fn] is called as [code]commit_fn(world_plane, keep, cap, faces)[/code];
 ## [GoBuildGeneralDrawer] supplies one that wraps [ClipOperation] in an undoable
 ## action.
 func begin_clip_tool(commit_fn: Callable) -> void:
@@ -1969,7 +1993,7 @@ func begin_param_preview(preview: GoBuildParamPreview) -> void:
 	preview.node     = _edited_node
 	preview.snapshot = _edited_node.begin_edit()
 	if preview.scale_by_gizmo:
-		var s: float = _gizmo_plugin.compute_node_gizmo_scale(_edited_node)
+		var s: float = _gizmo_plugin.compute_drag_scale(_edited_node)
 		preview.units_per_pixel *= s
 
 	var op := GoBuildDragOperation.new()

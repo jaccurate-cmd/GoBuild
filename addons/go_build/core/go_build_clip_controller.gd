@@ -8,6 +8,9 @@
 ## Clicking away from the mesh draws on the last surface used, or else on the grid
 ## plane facing the camera.  Orthogonal views always use the plane facing the camera.
 ##
+## With faces selected in face mode, only those are clipped.  They are then never made into
+## a mesh of their own, so [constant Keep.BOTH] is left out.
+##
 ## The preview is shown on the node without touching its [GoBuildMesh], so nothing
 ## is lost if the scene is saved or undone while a line is down.
 ##
@@ -30,6 +33,7 @@ enum Drag { NONE, NEW_LINE, START, END, WHOLE }
 # Self-preloads — dependency order.
 const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _CLIP_OP_SCRIPT       := preload("res://addons/go_build/mesh/operations/clip_operation.gd")
+const _SELECTION_SCRIPT     := preload("res://addons/go_build/core/selection_manager.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _PICKING_SCRIPT       := preload("res://addons/go_build/core/picking_helper.gd")
 const _HELPERS_SCRIPT       := preload("res://addons/go_build/core/go_build_transform_helpers.gd")
@@ -46,10 +50,14 @@ var _cap: bool = true
 
 ## How many of [enum Keep] this tool offers.
 var _keep_count: int = Keep.size()
+## Whether this tool can be limited to the selected faces.
+var _takes_faces: bool = true
 
 var _node: GoBuildMeshInstance = null
 var _commit_fn: Callable = Callable()
 var _snapshot: Dictionary = {}
+## The faces the current line is limited to, or empty for the whole mesh.
+var _faces: Array[int] = []
 
 var _has_line: bool = false
 var _start: Vector3 = Vector3.ZERO
@@ -74,8 +82,9 @@ var _last_camera: Camera3D = null
 # ---------------------------------------------------------------------------
 
 ## Arm the tool on [param node].  [param commit_fn] is called as
-## [code]commit_fn(world_plane, keep, cap)[/code] when a clip is applied; the owner
-## is responsible for wrapping it in undo/redo.
+## [code]commit_fn(world_plane, keep, cap, faces)[/code] when a clip is applied; the owner
+## is responsible for wrapping it in undo/redo.  [code]faces[/code] is empty for the whole
+## mesh.
 func start(node: GoBuildMeshInstance, commit_fn: Callable) -> void:
 	cancel()
 	_node = node
@@ -129,6 +138,21 @@ func _forget_line() -> void:
 	_cuts = false
 	_drag = Drag.NONE
 	_snapshot = {}
+	_faces = []
+
+
+## The faces a new line is limited to, or empty for the whole mesh.
+func _selected_faces() -> Array[int]:
+	var faces: Array[int] = _node.selection.get_selected_faces()
+	if not _takes_faces or _node.selection.get_mode() != SelectionManager.Mode.FACE \
+			or faces.size() == _node.go_build_mesh.faces.size():
+		return []
+	return faces
+
+
+## What is kept now.  Selected faces cannot be split into two meshes.
+func _kept() -> Keep:
+	return Keep.JOINED if _keep == Keep.BOTH and not _faces.is_empty() else _keep
 
 
 # ---------------------------------------------------------------------------
@@ -171,7 +195,7 @@ func _handle_key(key: InputEventKey) -> int:
 			if not key.shift_pressed:
 				return 0
 			if _has_line:
-				_keep = ((_keep + 1) % _keep_count) as Keep
+				_keep = ((_kept() + 1) % _keep_count) as Keep
 				_refresh_preview()
 		KEY_C:
 			if _has_line:
@@ -255,9 +279,11 @@ func _commit() -> bool:
 	if not _has_line or not _cuts or _drag != Drag.NONE:
 		return false
 	var plane: Plane = clip_plane(_start, _end, _surface.normal)
+	var keep: Keep = _kept()
+	var faces: Array[int] = _faces
 	drop_line()
 	if _commit_fn.is_valid():
-		_commit_fn.call(plane, _keep, _cap)
+		_commit_fn.call(plane, keep, _cap, faces)
 	return true
 
 
@@ -333,8 +359,9 @@ func _refresh_preview() -> void:
 		return
 	if _snapshot.is_empty():
 		_snapshot = _node.go_build_mesh.take_snapshot()
+		_faces = _selected_faces()
 	var plane: Plane = local_plane(
-			_node, clip_plane(_start, _end, _surface.normal), _keep)
+			_node, clip_plane(_start, _end, _surface.normal), _kept())
 	var preview := GoBuildMesh.new()
 	preview.restore_snapshot(_snapshot)
 	_cuts = _change_preview(preview, plane)
@@ -346,8 +373,9 @@ func _refresh_preview() -> void:
 func _change_preview(preview: GoBuildMesh, plane: Plane) -> bool:
 	# Keeping both parts looks the same as before the clip.
 	if _keep == Keep.BOTH or _keep == Keep.JOINED:
-		return ClipOperation.can_apply(preview, plane)
-	return ClipOperation.apply(preview, plane, _cap, _node.global_transform)
+		return ClipOperation.can_apply(preview, plane, _faces)
+	return ClipOperation.apply(
+			preview, plane, _cap, _node.global_transform, _faces.duplicate())
 
 
 ## Screen-space data for [method CutOverlay.draw], or [code]{}[/code] when idle.
@@ -370,8 +398,10 @@ func overlay_data() -> Dictionary:
 
 func hint_text() -> String:
 	if not _has_line:
-		return "Clip — Drag a line across the mesh | %s | Esc: exit" % grid.hint()
-	return "Clip — Keep: %s (Shift+X)%s | %s%s" % [
-			["front", "back", "both as two meshes", "both as one mesh"][_keep],
-			"" if _keep == Keep.JOINED else " | Cap: %s (C)" % ("on" if _cap else "off"),
+		return "Clip — Drag a line across the %s | %s | Esc: exit" % [
+				"mesh" if _selected_faces().is_empty() else "selected faces", grid.hint()]
+	return "Clip%s — Keep: %s (Shift+X)%s | %s%s" % [
+			"" if _faces.is_empty() else " selected faces",
+			["front", "back", "both as two meshes", "both as one mesh"][_kept()],
+			"" if _kept() == Keep.JOINED else " | Cap: %s (C)" % ("on" if _cap else "off"),
 			grid.hint(), " | Enter: apply | Space: apply and continue | Esc: cancel"]

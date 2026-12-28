@@ -15,6 +15,7 @@ extends RefCounted
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _TRANSFORM_HELPERS_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
+const _HANDLES_SCRIPT := preload("res://addons/go_build/core/go_build_handles.gd")
 
 
 ## The shortest that [method follow_mouse] takes a direction to look, of its real length.
@@ -519,7 +520,7 @@ static func inset_frame(
 ## camera zoom, perspective, and viewport size.
 static func compute_units_per_pixel(camera: Camera3D, world_point: Vector3) -> float:
 	var vp_size: Vector2 = camera.get_viewport().get_visible_rect().size
-	var depth: float = world_point.distance_to(camera.global_position)
+	var depth: float = absf(GoBuildHandles.depth_at(camera, world_point))
 	if depth < 1e-4:
 		return 0.0
 	var p0: Vector3 = camera.project_position(vp_size * 0.5, depth)

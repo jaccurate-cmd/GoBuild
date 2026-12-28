@@ -200,14 +200,14 @@ static func create_for_gizmo_handle(
 	elif handle_id >= PLANE_HANDLE_OFFSET:
 		var plane_idx: int = handle_id - PLANE_HANDLE_OFFSET
 		op.delta_mode = DeltaMode.PLANE_PROJECT
-		var plane_normals: Array[Vector3] = [Vector3.BACK, Vector3.RIGHT, Vector3.UP]
-		op.world_axis = (use_basis * plane_normals[plane_idx]).normalized()
 		op.plane_index = plane_idx
 		var in_plane: Array[Vector2i] = [Vector2i(0, 1), Vector2i(1, 2), Vector2i(0, 2)]
 		op.snap_directions = [
 			(use_basis * local_axes[in_plane[plane_idx].x]).normalized(),
 			(use_basis * local_axes[in_plane[plane_idx].y]).normalized(),
 		]
+		# Not the third axis, which can be at another angle under a stretched parent.
+		op.world_axis = op.snap_directions[0].cross(op.snap_directions[1]).normalized()
 	elif handle_id >= SCALE_HANDLE_OFFSET:
 		var axis_idx: int = handle_id - SCALE_HANDLE_OFFSET
 		op.delta_mode = DeltaMode.SCALE_AXIS

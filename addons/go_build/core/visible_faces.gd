@@ -7,8 +7,10 @@ extends RefCounted
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 
 var _camera: Camera3D
+var _mesh: GoBuildMesh
 
-## The faces turned towards the camera.  Others are not drawn, so they do not hide anything.
+## The faces that count: those turned towards the camera, as the others are not drawn and so do
+## not hide anything, or with [code]two_sided[/code] all.
 var _facing: Dictionary = {}
 
 ## Untyped because Godot 4.4 has no methods for it.  See [method can_cast].
@@ -19,18 +21,21 @@ var _other_triangles = TriangleMesh.new()
 var _faces := PackedInt32Array()
 
 
-## Without [param scene_root], the other meshes do not count.
-func _init(camera: Camera3D, node: GoBuildMeshInstance, scene_root: Node = null) -> void:
+## Without [param scene_root], the other meshes do not count.  With [param two_sided], the faces
+## of [param node] that are turned away are seen, and hide others, too.
+func _init(
+		camera: Camera3D, node: GoBuildMeshInstance, scene_root: Node = null,
+		two_sided: bool = false) -> void:
 	_camera = camera
 	var mesh: GoBuildMesh = node.go_build_mesh
-	var view: Callable = _view_from(node)
+	_mesh = mesh
+	var view: Callable = view_from(camera, node)
 	var corners := PackedVector3Array()
 	for idx: int in mesh.faces.size():
 		var face: GoBuildFace = mesh.faces[idx]
 		if face.hidden or face.vertex_indices.size() < 3:
 			continue
-		if mesh.compute_face_normal(face).dot(
-				view.call(mesh.vertices[face.vertex_indices[0]])) >= 0.0:
+		if not two_sided and is_turned_away(mesh, idx, view):
 			continue
 		_facing[idx] = true
 		for triangle: Array in mesh.face_triangles(idx):
@@ -50,14 +55,21 @@ func _init(camera: Camera3D, node: GoBuildMeshInstance, scene_root: Node = null)
 		_other_triangles.create_from_faces(corners)
 
 
-## The way the camera looks at a point of [param node], as a function in its space.
-func _view_from(node: Node3D) -> Callable:
+## The way [param camera] looks at a point of [param node], as a function in its space.
+static func view_from(camera: Camera3D, node: Node3D) -> Callable:
 	var to_local: Transform3D = node.global_transform.affine_inverse()
-	if _camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
-		var ahead: Vector3 = to_local.basis * -_camera.global_basis.z
+	if camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		var ahead: Vector3 = to_local.basis * -camera.global_basis.z
 		return func(_point: Vector3) -> Vector3: return ahead
-	var eye: Vector3 = to_local * _camera.global_position
+	var eye: Vector3 = to_local * camera.global_position
 	return func(point: Vector3) -> Vector3: return point - eye
+
+
+## Whether face [param fi] is seen from behind.  [param view] is from [method view_from].
+static func is_turned_away(mesh: GoBuildMesh, fi: int, view: Callable) -> bool:
+	var face: GoBuildFace = mesh.faces[fi]
+	return mesh.compute_face_normal(face).dot(
+			view.call(mesh.vertices[face.vertex_indices[0]])) >= 0.0
 
 
 ## The triangles of [param other] that are turned towards the camera, in the world.
@@ -69,7 +81,7 @@ func _drawn_triangles(other: GoBuildMeshInstance) -> PackedVector3Array:
 	for side: Plane in _camera.get_frustum():
 		if side.is_point_over(bounds.get_support(-side.normal)):
 			return result
-	var view: Callable = _view_from(other)
+	var view: Callable = view_from(_camera, other)
 	var all: PackedVector3Array = other.mesh.get_faces()
 	for i: int in range(0, all.size(), 3):
 		if other._edit_cull_override or (all[i + 2] - all[i]).cross(all[i + 1] - all[i]).dot(
@@ -91,12 +103,17 @@ func is_seen(face: int, parts: Array[PackedVector2Array]) -> bool:
 		var order: PackedInt32Array = Geometry2D.triangulate_polygon(part)
 		for i: int in range(0, order.size(), 3):
 			var middle: Vector2 = (part[order[i]] + part[order[i + 1]] + part[order[i + 2]]) / 3.0
-			if _face_at(middle) == face:
+			if _is_at(face, middle):
 				return true
 			for k: int in 3:
-				if _face_at(part[order[i + k]].lerp(middle, 0.1)) == face:
+				if _is_at(face, part[order[i + k]].lerp(middle, 0.1)):
 					return true
 	return false
+
+
+func _plane_of(face: int) -> Plane:
+	var ring: GoBuildFace = _mesh.faces[face]
+	return Plane(_mesh.compute_face_normal(ring), _mesh.vertices[ring.vertex_indices[0]])
 
 
 ## Whether nothing is in front of [param point], which is in the world and on the screen.
@@ -111,11 +128,22 @@ static func can_cast() -> bool:
 	return ClassDB.class_has_method("TriangleMesh", "intersect_ray")
 
 
-func _face_at(screen_pos: Vector2) -> int:
+## Whether [param face] is what is seen at [param screen_pos], which has to be on it.
+func _is_at(face: int, screen_pos: Vector2) -> bool:
 	var hit: Dictionary = _cast(_triangles, screen_pos)
 	if hit.is_empty() or is_before(_camera, _other_triangles, hit["position"]):
-		return -1
-	return _faces[hit["face_index"]]
+		return false
+	var found: int = _faces[hit["face_index"]]
+	return found == face or _is_same_sheet(found, face)
+
+
+## Whether two faces lie in one plane.  Then neither hides the other.
+func _is_same_sheet(a: int, b: int) -> bool:
+	var plane: Plane = _plane_of(a)
+	var other: Plane = _plane_of(b)
+	if plane.normal.dot(other.normal) < 0.0:
+		other = -other
+	return plane.normal.is_equal_approx(other.normal) and absf(plane.d - other.d) < 1e-4
 
 
 ## Whether [param triangles] are in front of [param point], which is in the world, and do not

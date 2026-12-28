@@ -82,7 +82,8 @@ func _ready() -> void:
 	_register_op(_weld_btn, _cond_has_mesh)
 
 	_clip_btn = _op_button("Clip",
-		"Slice the whole mesh along a line drawn over it (Shift+X).\n"
+		"Slice the mesh along a line drawn over it (Shift+X).\n"
+		+ "With faces selected in Face mode, only those are cut or removed.\n"
 		+ "Shift+X switches the side to keep, or keeps both, as two meshes\n"
 		+ "or as one that is only cut along the line.\n"
 		+ "C closes the cut with a face.  Ring-shaped openings, such as a cut\n"
@@ -639,22 +640,25 @@ func _on_clip_pressed() -> void:
 
 
 ## Clip [param node] along [param world_plane].  Keeping both parts leaves the front
-## in the node and puts the back in a new one beside it, unless they stay joined.
+## in the node and puts the back in a new one beside it, unless they stay joined.  If
+## [param faces] is not empty, only those are clipped, and what is left stays selected.
 func _commit_clip(
 		world_plane: Plane, keep: GoBuildClipController.Keep, cap: bool,
-		node: GoBuildMeshInstance) -> void:
+		faces: Array[int], node: GoBuildMeshInstance) -> void:
 	if not is_instance_valid(node) or _plugin == null:
 		return
 	var plane: Plane = GoBuildClipController.local_plane(node, world_plane, keep)
-	if not ClipOperation.can_apply(node.go_build_mesh, plane):
+	if not ClipOperation.can_apply(node.go_build_mesh, plane, faces):
 		return
 	var transform: Transform3D = node.global_transform
 	var snapshot: Dictionary = node.begin_edit()
+	var left: Array[int] = []
 	var clip := func() -> void:
+		left.assign(faces)   # Again on redo, because clipping changes it.
 		if keep == GoBuildClipController.Keep.JOINED:
-			ClipOperation.cut(node.go_build_mesh, plane)
+			ClipOperation.cut(node.go_build_mesh, plane, left)
 		else:
-			ClipOperation.apply(node.go_build_mesh, plane, cap, transform)
+			ClipOperation.apply(node.go_build_mesh, plane, cap, transform, left)
 
 	var ur: EditorUndoRedoManager = _plugin.get_undo_redo()
 	ur.create_action("Clip")
@@ -667,6 +671,7 @@ func _commit_clip(
 		node.add_copy(ur, back_mesh, transform)
 	ur.commit_action()
 	node.selection.clear()
+	node.selection.set_selected_faces(left)
 	node.update_gizmos()
 
 
@@ -680,7 +685,7 @@ func _on_mirror_pressed() -> void:
 ## beside it; keeping one side makes the mesh itself symmetric.
 func _commit_mirror(
 		world_plane: Plane, keep: GoBuildClipController.Keep, _cap: bool,
-		node: GoBuildMeshInstance) -> void:
+		_faces: Array[int], node: GoBuildMeshInstance) -> void:
 	if not is_instance_valid(node) or _plugin == null:
 		return
 	var transform: Transform3D = node.global_transform

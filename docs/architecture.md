@@ -12,7 +12,7 @@
 | Plugin entry point | `addons/go_build/plugin.gd` | `EditorPlugin` root. Registers toolbar, panel dock, gizmo plugin; owns all viewport input routing. |
 | Core / UI | `addons/go_build/core/` | Editor panel, gizmo plugin & gizmo instances, picking logic, selection manager, mesh instance node. |
 | Mesh data model | `addons/go_build/mesh/` | `GoBuildMesh` resource, face/edge types, shape generators, modelling operations. |
-| UV algorithms | `addons/go_build/uv/` | Planar, box, cylindrical and spherical projection; per-face texture axes with align, fit and wrap (`texture_axes.gd`); parts of texture sheets (`hotspot_mapping.gd`); island tools. |
+| UV algorithms | `addons/go_build/uv/` | Planar, box, cylindrical and spherical projection; per-face texture axes with align, fit and wrap (`texture_axes.gd`); parts of texture sheets (`hotspot_mapping.gd`); laying connected faces flat (`face_flattener.gd`); island tools. |
 | Export writers | `addons/go_build/export/` | OBJ, GLB, collision builder, LOD generator *(Stage 7, not yet implemented)*. |
 | Tests | `tests/` | GdUnit4 suites mirroring the addon structure. |
 
@@ -30,14 +30,19 @@ Owns:
 - Hover highlight tracking
 - `EditorUndoRedoManager` integration
 
-### `core/go_build_gizmo_plugin.gd` — GizmoPlugin + drag maths
+### `core/go_build_gizmo_plugin.gd` — GizmoPlugin
 
 Owns:
 - Shared materials for all gizmo elements
-- Canonical cone / plane-quad / scale-cube `ArrayMesh` objects (built once in `setup()`)
-- All drag math: `_apply_translate_drag`, `_apply_rotate_drag`, `_apply_plane_drag`, `_apply_scale_drag`, `_apply_viewport_plane_drag`
-- Deferred bake and gizmo-redraw throttling
-- Public drag API: `begin_drag / update_drag / commit_drag`
+- The mesh and the two materials of each transform handle, by handle ID (built once in `setup()`)
+- Gizmo-redraw throttling
+
+### `core/go_build_handles.gd` — transform handles
+
+- `GoBuildHandles` has their shapes, `scale_at` for the size of a unit in a view, and `find` for
+  the one under the mouse. What is drawn and what can be clicked come from the same numbers
+- Handles are drawn with `BaseMaterial3D.fixed_size`, so they need no redraw to keep their size.
+  `factor` and `depth_at` follow what its shader does
 
 ### `core/go_build_pivot.gd` — where to rotate and scale around
 
@@ -64,7 +69,8 @@ Owns:
 
 - `GoBuildMeasures.find` tells which lines get a length: the selected edges, and one
   side of the mesh's box per axis. `draw` puts them on the overlay of any of the four views
-- `plugin.gd` compares `view_state` each frame, to draw again when the camera or node moves
+- `plugin.gd` compares `view_state` each frame, to draw again when the camera or node moves.
+  The gizmo is redrawn too, for large meshes only once the view rests
 
 ### `core/go_build_vertex_snap.gd` — vertex under the mouse
 
@@ -74,7 +80,8 @@ Owns:
 ### `core/go_build_gizmo.gd` — per-node gizmo
 
 Owns:
-- `_redraw()`: draws vertex cubes, edge lines/ribbons, face overlays, transform handles
+- `_redraw()`: draws vertex cubes, edge lines/ribbons, face overlays, transform handles.
+  Cubes and ribbons are laid out in world space, each sized for its own distance
 - Open-edge styling: edges with one adjacent face are pink, or yellow where they lie on
   another one (`GoBuildMesh.find_unjoined_edges`), drawn a little into their own face. Gated by
   `_should_style_open_edges` on an actual edge or face selection. Selection wins over the

@@ -37,6 +37,8 @@ const _GENERAL_DRAWER_SCRIPT   := \
 		preload("res://addons/go_build/core/go_build_general_drawer.gd")
 const _OBJECT_DRAWER_SCRIPT    := \
 		preload("res://addons/go_build/core/go_build_object_drawer.gd")
+const _SELECTION_DRAWER_SCRIPT := \
+		preload("res://addons/go_build/core/go_build_selection_drawer.gd")
 const _MATERIAL_TOOLS_SCRIPT   := \
 		preload("res://addons/go_build/core/go_build_material_tools_drawer.gd")
 const _SHAPE_CATALOG_SCRIPT    := \
@@ -66,19 +68,24 @@ var _surface_drawer:  GoBuildSurfaceDrawer  = null
 var _materials_drawer: GoBuildMaterialsDrawer = null
 var _general_drawer:  GoBuildGeneralDrawer  = null
 var _object_drawer:   GoBuildObjectDrawer   = null
+var _selection_drawer: GoBuildSelectionDrawer = null
 var _material_tools_drawer: GoBuildMaterialToolsDrawer = null
 var _uv_panel:        GoBuildUvPanel        = null
 
 
 
-## Called by the owning [EditorPlugin] immediately after the panel is docked.
+## All collapsible sections.  Before [method _ready] they are [code]null[/code].
+func _drawers() -> Array[GoBuildDrawer]:
+	return [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
+			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
+			_selection_drawer, _object_drawer, _material_tools_drawer]
+
+
 ## Called by the owning [EditorPlugin] immediately after the panel is docked.
 ## Passes the plugin reference to all drawer subcomponents.
 func set_plugin(plugin: EditorPlugin) -> void:
 	_plugin = plugin
-	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
-			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
-			_object_drawer, _material_tools_drawer]:
+	for drawer: GoBuildDrawer in _drawers():
 		if drawer != null:
 			drawer.set_plugin(plugin)
 
@@ -193,6 +200,9 @@ func _ready() -> void:
 	_material_tools_drawer = GoBuildMaterialToolsDrawer.new()
 	add_child(_material_tools_drawer)
 
+	_selection_drawer = GoBuildSelectionDrawer.new()
+	add_child(_selection_drawer)
+
 	_general_drawer = GoBuildGeneralDrawer.new()
 	add_child(_general_drawer)
 
@@ -245,9 +255,7 @@ func set_target(target: GoBuildMeshInstance) -> void:
 
 	_target = target
 	_sync_legacy_handles()
-	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
-			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
-			_object_drawer, _material_tools_drawer]:
+	for drawer: GoBuildDrawer in _drawers():
 		if drawer != null:
 			drawer.set_target(target)
 
@@ -746,15 +754,18 @@ func _sync_mode_buttons(active_mode: SelectionManager.Mode) -> void:
 ## Refresh all drawer button enabled states based on the current mode/selection.
 ## Called on mode change, selection change, and mesh change.
 func _update_ops_buttons() -> void:
-	for drawer in [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
-			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
-			_object_drawer, _material_tools_drawer]:
+	for drawer: GoBuildDrawer in _drawers():
 		if drawer != null:
 			drawer.refresh_buttons()
 
 
 func _sync_legacy_handles() -> void:
 	_auto_uv_option = _general_drawer._auto_uv_option if _general_drawer != null else null
+
+
+## Called by the plugin with the options that the viewport goes by.
+func set_selection_options(options: GoBuildSelectionOptions) -> void:
+	_selection_drawer.set_options(options)
 
 
 ## Sync the normal visualiser checkboxes with the current gizmo plugin state.

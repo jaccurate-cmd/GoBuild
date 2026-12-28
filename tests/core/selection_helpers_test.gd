@@ -286,6 +286,58 @@ func test_flat_area_stops_at_bends_and_hidden_faces() -> void:
 	assert_int(SelectionHelpers.flat_area(m, 0).size()).is_equal(3)
 
 
+func test_an_angle_takes_the_area_around_a_curve() -> void:
+	# 12 sides, each 30 degrees from the next, and two caps at 90 degrees to them.
+	var m: GoBuildMesh = CylinderGenerator.generate(1.0, 2.0, 12)
+	var side: int = range(m.faces.size()).filter(func(face: int) -> bool:
+		return absf(m.compute_face_normal(m.faces[face]).y) < 0.5)[0]
+	assert_int(SelectionHelpers.flat_area(m, side).size()).is_equal(1)
+	assert_int(SelectionHelpers.flat_area(m, side, 29.0).size()).is_equal(1)
+	assert_int(SelectionHelpers.flat_area(m, side, 30.0).size()).is_equal(12)
+	assert_int(SelectionHelpers.flat_area(m, side, 180.0).size()).is_equal(m.faces.size())
+
+
+func test_faces_without_any_area_are_passed_over() -> void:
+	# Two quads that meet at a ridge, with a triangle of three points in a line on it.
+	for bend: float in [0.0, 50.0]:
+		var m := GoBuildMesh.new()
+		var side := Vector2.from_angle(deg_to_rad(bend * 0.5))
+		m.vertices = [Vector3(0, 0, 0), Vector3(0, 0, 2), Vector3(0, 0, 1),
+				Vector3(-side.x, -side.y, 0), Vector3(-side.x, -side.y, 2),
+				Vector3(side.x, -side.y, 0), Vector3(side.x, -side.y, 2)] as Array[Vector3]
+		# On its side, as a face without any area is said to face up.
+		for i: int in m.vertices.size():
+			m.vertices[i] = m.vertices[i].rotated(Vector3.BACK, PI * 0.5)
+		for ring: Array in [[3, 4, 1, 0], [0, 1, 2], [0, 2, 1, 6, 5]]:
+			var face := GoBuildFace.new()
+			face.vertex_indices.assign(ring)
+			for corner: int in ring.size():
+				face.uvs.append(Vector2.ZERO)
+			m.faces.append(face)
+		m.rebuild_edges()
+		assert_int(SelectionHelpers.flat_area(m, 0).size()).is_equal(3 if bend == 0.0 else 2)
+		assert_int(SelectionHelpers.flat_area(m, 0, 30.0).size()).is_equal(
+				3 if bend == 0.0 else 2)
+		assert_int(SelectionHelpers.flat_area(m, 0, 60.0).size()).is_equal(3)
+
+
+func test_the_area_can_end_at_another_material() -> void:
+	var m := _make_3x3_grid()
+	var red := StandardMaterial3D.new()
+	m.material_slots = [red, null, red]
+	for face: int in [1, 4, 7]:
+		m.faces[face].material_index = 1
+	for face: int in [2, 5, 8]:
+		m.faces[face].material_index = 2
+	assert_int(SelectionHelpers.flat_area(m, 0).size()).is_equal(9)
+	assert_int(SelectionHelpers.flat_area(m, 0, 0.0, true).size()).is_equal(3)
+	# The same material in two slots, and none at all in two ways.
+	m.faces[4].material_index = 0
+	assert_int(SelectionHelpers.flat_area(m, 0, 0.0, true).size()).is_equal(7)
+	m.faces[4].material_index = 9
+	assert_int(SelectionHelpers.flat_area(m, 1, 0.0, true).size()).is_equal(3)
+
+
 func test_flat_area_crosses_unjoined_edges_but_not_gaps() -> void:
 	var m := _make_3x3_grid()
 	for face: int in [2, 5, 8]:

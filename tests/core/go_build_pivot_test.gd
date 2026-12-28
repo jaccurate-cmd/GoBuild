@@ -97,7 +97,7 @@ func test_drags_turn_and_scale_around_the_pivot() -> void:
 	var op: GoBuildDragOperation = _drag(node, GoBuildDragOperation.ROT_HANDLE_OFFSET + 1)
 	assert_vector(op.drag_centroid).is_equal(Vector3(1, 0, 0))
 	var controller := GoBuildDragController.new()
-	controller._apply_vertex_scale_uniform(op, op.drag_centroid, 2.0)
+	controller._apply_in_world(op, Basis() * 2.0)
 	assert_vector(node.go_build_mesh.compute_aabb().position).is_equal(Vector3(-3, -2, -2))
 	assert_vector(node.selection.pivot).is_equal(Vector3(1, 0, 0))
 

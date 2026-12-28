@@ -101,9 +101,10 @@ Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to 
 | **Select one** | Left-click on a vertex / edge / face. |
 | **Add to selection** | Hold **Shift** and left-click. |
 | **Toggle in/out** | Hold **Ctrl** and left-click. |
-| **Select a flat area** | **Double-click** a face. Add **Shift** to keep what is selected. |
+| **Select a flat area** | **Double-click** a face. Add **Shift** to keep what is selected. In the **Selection** drawer, set an angle to go on around curves, or stop where the material changes. |
 | **Select edges in a line** | **Double-click** an edge. |
 | **Select an edge loop** | **Ctrl + double-click** an edge. On a box, it selects the outline of the face you click on. Add **Shift** to either to keep what is selected. |
+| **Select everything** | **Ctrl + A**. |
 | **Invert the selection** | **Ctrl + I** selects everything that is not selected. |
 | **Clear selection** | Left-click on empty space (no modifier). |
 | **Drag select** | Left-click on the mesh and **drag** over elements. Everything the cursor passes over is selected. |
@@ -124,6 +125,10 @@ Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to 
 > **Edges:** an edge is included if either of its two endpoints falls inside the box or lasso.
 > **Faces:** a face is included if the box or lasso covers any part of it. With X-ray off, that part has to be visible.
 > **X-ray off:** what is hidden behind this mesh or other GoBuild meshes is left out.
+> **Only what is fully inside** (**Selection** drawer): edges and faces need all their corners inside the box or lasso.
+> **Select back-faces off** (**Selection** drawer): clicks, boxes and lassos skip faces that point away from you, and vertices and edges that only belong to such faces. Turn it off to work inside a room through its walls. It works with X-ray on or off.
+>
+> The **Selection** drawer also has **Tint selected faces**. Turn it off to see the texture of selected faces while you line it up. All its options are remembered for the project.
 
 ---
 
@@ -168,7 +173,7 @@ Press **K**, or **Cut** in the **Edge** drawer, and click points on the mesh. St
 
 ### Cutting straight through the mesh
 
-Press **Shift+X**, or **Clip** in the **General** drawer, and drag a line over the mesh. **Shift+X** then switches between keeping the front, the back, both as two meshes, or both as one mesh. The last one only cuts the faces along the line and leaves the mesh whole. The tool remembers your choice until you close the editor.
+Press **Shift+X**, or **Clip** in the **General** drawer, and drag a line over the mesh. **Shift+X** then switches between keeping the front, the back, both as two meshes, or both as one mesh. The last one only cuts the faces along the line and leaves the mesh whole. With faces selected in Face mode, only those are cut or removed, and they stay selected; the other faces are left as they are. The tool remembers your choice until you close the editor.
 
 ### Bridging openings
 
@@ -195,7 +200,8 @@ A hotspot material has one texture with many parts on it, such as planks, panels
 
 - In the window, edges snap to a grid. Press **[** and **]** to change it, or hold **Ctrl** to ignore it. **Shift**-click selects several parts, **Delete** removes them, and **F** shows the whole texture. **Ctrl + Z** works as usual.
 - Tick **Can rotate** for parts that may be turned a quarter. A part with **Can tile** that spans the whole sheet repeats along the face while **Tile** is ticked in the drawer.
-- **Fill corners** bends the texture on uneven four-sided faces, so it fills their corners.
+- With **Connect faces** ticked, selected faces that are smoothly joined, or lie in one plane, share one part, so the texture runs on across a pipe or a curved wall. Faces join smoothly after **Auto Smooth**; a hard edge separates them. Shapes that cannot be laid flat, such as a ball, are split into their flat areas; a bent pipe can still share one part while **Fill corners** is ticked.
+- **Fill corners** bends the texture on uneven four-sided faces, and along curved rows of them, so it fills their corners.
 - The texture stays attached to the corners, so it stretches when you resize a face. Press **Alt + T** again afterwards.
 - The layout belongs to the material and is saved with the scene. To use it for other materials too, save it as a file and choose it in the box beside **Hotspots**. Materials inside imported models have to be saved as their own file first.
 
@@ -230,7 +236,7 @@ Alongside the move arrows, three **coloured rings** appear around the selection 
 **To rotate:**
 
 1. Select one or more vertices, edges, or faces.
-2. Click and drag the **dot** on a ring (the handle point on the ring's edge).
+2. Click and drag a ring, anywhere along it.
 3. Move your mouse — the selected elements rotate around the selection centre along that axis.
 4. Release to confirm. Undo works here too.
 

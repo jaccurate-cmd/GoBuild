@@ -1,4 +1,4 @@
-## Clip operation for [GoBuildMesh]: slice the whole mesh along a plane.
+## Clip operation for [GoBuildMesh]: slice a mesh, or some of its faces, along a plane.
 ##
 ## [method apply] keeps the part in front of the plane and can close the opening.
 ## To keep the part behind it, pass the flipped plane ([code]-plane[/code]).
@@ -14,6 +14,7 @@ extends RefCounted
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
+const _GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge_graph.gd")
 const _CUT_SCRIPT := preload("res://addons/go_build/mesh/operations/cut_operation.gd")
 const _DELETE_SCRIPT := preload("res://addons/go_build/mesh/operations/delete_operation.gd")
 const _AXES_SCRIPT := preload("res://addons/go_build/uv/texture_axes.gd")
@@ -29,55 +30,77 @@ const _ON_PLANE: float = 1e-4
 ## to the world grid ([param transform] is the node's global transform).  Openings
 ## with a hole in them, such as a cut through a pipe, stay open.
 ##
+## If [param faces] is not empty, only those faces are cut and removed.  It is changed to
+## the faces that are left of them.
+##
 ## Returns [code]false[/code], leaving the mesh alone, when the plane misses it.
 static func apply(
 		mesh: GoBuildMesh,
 		plane: Plane,
 		cap: bool = false,
 		transform: Transform3D = Transform3D.IDENTITY,
+		faces: Array[int] = [],
 ) -> bool:
-	if not can_apply(mesh, plane):
+	if not can_apply(mesh, plane, faces):
 		return false
-	var sides: Array[int] = _split(mesh, plane)
-
+	var sides: Array[int] = vertex_sides(mesh, plane)
 	var behind: Array[int] = []
-	for fi: int in mesh.faces.size():
+	var kept: Array[int] = []
+	for fi: int in _split(mesh, plane, sides, faces):
 		if _is_behind(mesh, mesh.faces[fi], plane):
 			behind.append(fi)
+		else:
+			kept.append(fi - behind.size())   # Its number once those are gone.
 	if cap:
 		_add_caps(mesh, plane, sides, behind, transform)
 	DeleteOperation.apply_faces(mesh, behind)
+	if not faces.is_empty():
+		faces.assign(kept)
 	return true
 
 
 ## Divide the faces that cross [param plane], which is in mesh space, and keep everything.
-## Returns [code]false[/code], leaving the mesh alone, when the plane misses it.
-static func cut(mesh: GoBuildMesh, plane: Plane) -> bool:
-	if not can_apply(mesh, plane):
+## [param faces] and the result are as in [method apply].
+static func cut(mesh: GoBuildMesh, plane: Plane, faces: Array[int] = []) -> bool:
+	if not can_apply(mesh, plane, faces):
 		return false
-	_split(mesh, plane)
+	var pieces: Array[int] = _split(mesh, plane, vertex_sides(mesh, plane), faces)
+	if not faces.is_empty():
+		faces.assign(pieces)
 	mesh.rebuild_edges()
 	return true
 
 
-## Whether [param plane] passes through [param mesh], with geometry on both sides.
-static func can_apply(mesh: GoBuildMesh, plane: Plane) -> bool:
+## Whether [param plane] passes through [param mesh], or through [param faces] if there are
+## any, with geometry on both sides.
+static func can_apply(mesh: GoBuildMesh, plane: Plane, faces: Array[int] = []) -> bool:
 	if mesh == null:
 		return false
 	var sides: Array[int] = vertex_sides(mesh, plane)
-	return sides.has(1) and sides.has(-1)
+	if faces.is_empty():
+		return sides.has(1) and sides.has(-1)
+	var found: Dictionary = {}
+	for fi: int in faces:
+		for vi: int in mesh.faces[fi].vertex_indices:
+			found[sides[vi]] = true
+	return found.has(1) and found.has(-1)
 
 
 # ---------------------------------------------------------------------------
 # Splitting along the plane
 # ---------------------------------------------------------------------------
 
-## Divide the faces that cross [param plane].  Returns the side of every vertex.
-static func _split(mesh: GoBuildMesh, plane: Plane) -> Array[int]:
-	var sides: Array[int] = vertex_sides(mesh, plane)
-	_split_edges(mesh, plane, sides)
-	_split_faces(mesh, plane, sides)
-	return sides
+## Divide those of [param faces], or of all faces if it is empty, that cross [param plane].
+## Returns them with their new halves, in order.  Adds the new vertices to [param sides].
+static func _split(
+		mesh: GoBuildMesh, plane: Plane, sides: Array[int], faces: Array[int]) -> Array[int]:
+	var pieces: Array[int] = faces.duplicate()
+	if faces.is_empty():
+		pieces.assign(range(mesh.faces.size()))
+	pieces.sort()
+	_split_edges(mesh, plane, sides, pieces)
+	_split_faces(mesh, plane, sides, pieces)
+	return pieces
 
 
 ## 1 in front of the plane, -1 behind it, 0 on it, for every vertex.
@@ -93,11 +116,21 @@ static func side_of(point: Vector3, plane: Plane) -> int:
 	return 0 if absf(distance) < _ON_PLANE else int(signf(distance))
 
 
-## Put a vertex wherever an edge crosses the plane, adding it to [param sides].
-static func _split_edges(mesh: GoBuildMesh, plane: Plane, sides: Array[int]) -> void:
+## Put a vertex wherever an edge of [param faces] crosses the plane, adding it to
+## [param sides].  Faces beside them get it too, so that no gap can open there.
+static func _split_edges(
+		mesh: GoBuildMesh, plane: Plane, sides: Array[int], faces: Array[int]) -> void:
+	# By place, because faces that are not welded have edges of their own.
+	var crossing: Dictionary = {}
+	for fi: int in faces:
+		var ring: Array[int] = mesh.faces[fi].vertex_indices
+		for i: int in ring.size():
+			if sides[ring[i - 1]] * sides[ring[i]] == -1:
+				crossing[_place_key(mesh, ring[i - 1], ring[i])] = true
 	for ei: int in mesh.edges.size():
 		var edge: GoBuildEdge = mesh.edges[ei]
-		if sides[edge.vertex_a] * sides[edge.vertex_b] != -1:
+		if sides[edge.vertex_a] * sides[edge.vertex_b] != -1 \
+				or not crossing.has(_place_key(mesh, edge.vertex_a, edge.vertex_b)):
 			continue
 		var from_a: float = plane.distance_to(mesh.vertices[edge.vertex_a])
 		var from_b: float = plane.distance_to(mesh.vertices[edge.vertex_b])
@@ -107,16 +140,24 @@ static func _split_edges(mesh: GoBuildMesh, plane: Plane, sides: Array[int]) -> 
 	mesh.rebuild_coincident_groups()
 
 
-## Divide faces until none reaches both sides.  Both halves of a split are visited
-## again, because a concave face can cross the plane more than once.
-static func _split_faces(mesh: GoBuildMesh, plane: Plane, sides: Array[int]) -> void:
-	var fi: int = 0
-	while fi < mesh.faces.size():
+static func _place_key(mesh: GoBuildMesh, va: int, vb: int) -> int:
+	return GoBuildHalfEdgeGraph.edge_key(
+			mesh.coincident_groups[va], mesh.coincident_groups[vb])
+
+
+## Divide [param faces] until none reaches both sides, adding the new halves.  Both halves
+## of a split are visited again, because a concave face can cross the plane more than once.
+static func _split_faces(
+		mesh: GoBuildMesh, plane: Plane, sides: Array[int], faces: Array[int]) -> void:
+	var i: int = 0
+	while i < faces.size():
 		var corner_sides: Array[int] = []
-		for vi: int in mesh.faces[fi].vertex_indices:
+		for vi: int in mesh.faces[faces[i]].vertex_indices:
 			corner_sides.append(sides[vi])
-		if not split_face(mesh, fi, plane, corner_sides):
-			fi += 1
+		if split_face(mesh, faces[i], plane, corner_sides):
+			faces.append(mesh.faces.size() - 1)
+		else:
+			i += 1
 
 
 ## Divide a face in two along [param plane], once; a concave face can need more.  The

@@ -152,6 +152,131 @@ func _stairs() -> GoBuildMesh:
 	return mesh
 
 
+## A cube seen from above: only its top is turned to the camera.
+func test_back_faces_can_be_left_out() -> void:
+	_node.go_build_mesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	var mesh: GoBuildMesh = _node.go_build_mesh
+	var all := PackedVector2Array([Vector2.ZERO, Vector2(200, 0), Vector2(200, 200), Vector2(0, 200)])
+	var count := func(culls: bool, seen: GoBuildVisibleFaces) -> Array:
+		return [PickingHelper.find_vertices_in_area(
+						_camera, all, _node, mesh, seen, culls).size(),
+				PickingHelper.find_edges_in_area(
+						_camera, all, _node, mesh, seen, culls).size(),
+				PickingHelper.find_faces_in_area(
+						_camera, all, _node, mesh, seen, culls).size()]
+	assert_array(count.call(false, null)).is_equal([8, 12, 6])
+	assert_array(count.call(true, null)).is_equal([4, 4, 1])
+	assert_array(count.call(true, GoBuildVisibleFaces.new(_camera, _node))).is_equal([4, 4, 1])
+
+
+func test_only_what_is_fully_inside_an_area() -> void:
+	# A plane of 2 x 2 faces, from -2 to 2.
+	_node.go_build_mesh = PlaneGenerator.generate(4.0, 4.0, 1, 1)
+	var mesh: GoBuildMesh = _node.go_build_mesh
+	var count := func(from: Vector2, to: Vector2, is_whole: bool) -> Array:
+		var area := PackedVector2Array()
+		for at: Vector2 in [from, Vector2(to.x, from.y), to, Vector2(from.x, to.y)]:
+			area.append(_camera.unproject_position(Vector3(at.x, 0, at.y)))
+		return [PickingHelper.find_edges_in_area(
+						_camera, area, _node, mesh, null, false, is_whole).size(),
+				PickingHelper.find_faces_in_area(
+						_camera, area, _node, mesh, null, false, is_whole).size()]
+	assert_array(count.call(Vector2(-2.1, -2.1), Vector2(0.1, 0.1), false)).is_equal([8, 4])
+	assert_array(count.call(Vector2(-2.1, -2.1), Vector2(0.1, 0.1), true)).is_equal([4, 1])
+	assert_array(count.call(Vector2(-0.1, -0.1), Vector2(0.1, 0.1), false)).is_equal([4, 4])
+	assert_array(count.call(Vector2(-0.1, -0.1), Vector2(0.1, 0.1), true)).is_equal([0, 0])
+	assert_array(count.call(Vector2(-2.1, -2.1), Vector2(2.1, 2.1), true)).is_equal([12, 4])
+
+
+func test_clicks_go_through_back_faces_that_are_left_out() -> void:
+	# From above: two faces that are turned down, over the floor.
+	_node.go_build_mesh = _stairs()
+	var mesh: GoBuildMesh = _node.go_build_mesh
+	mesh.faces[1].vertex_indices.reverse()
+	var pick := func(culls: bool) -> int:
+		return PickingHelper.find_nearest_face(_camera, _CENTER, _node, mesh, culls)
+	assert_int(pick.call(false)).is_equal(1)
+	assert_int(pick.call(true)).is_equal(0)
+	# Its corners are nearest to the mouse, but only the floor is turned to the camera.
+	for vertex: int in mesh.faces[1].vertex_indices:
+		var at: Vector2 = _camera.unproject_position(mesh.vertices[vertex])
+		assert_int(PickingHelper.find_nearest_vertex(_camera, at, _node, mesh, 5.0)) \
+				.is_equal(vertex)
+		assert_int(PickingHelper.find_nearest_vertex(
+				_camera, at, _node, mesh, 5.0, false, true)).is_not_equal(vertex)
+	for ei: int in mesh.edges_of_face(1):
+		var edge: GoBuildEdge = mesh.edges[ei]
+		var at: Vector2 = _camera.unproject_position(
+				(mesh.vertices[edge.vertex_a] + mesh.vertices[edge.vertex_b]) * 0.5)
+		assert_int(PickingHelper.find_nearest_edge(_camera, at, _node, mesh, 5.0)).is_equal(ei)
+		assert_int(PickingHelper.find_nearest_edge(
+				_camera, at, _node, mesh, 5.0, false, true)).is_not_equal(ei)
+
+
+func test_a_face_just_behind_a_back_face_is_not_picked_from_far_away() -> void:
+	# A panel 5 mm thick, inside out: its top is seen from behind, its bottom from the front.
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 0.005, 2.0)
+	var top: int = -1
+	for fi: int in mesh.faces.size():
+		if mesh.compute_face_normal(mesh.faces[fi]).y > 0.5:
+			top = fi
+		mesh.faces[fi].vertex_indices.reverse()
+	mesh.rebuild_edges()
+	_node.go_build_mesh = mesh
+	_camera.set_orthogonal(4.0, 1.0, 4000.0)
+	_camera.look_at_from_position(Vector3(0, 2000, 0), Vector3.ZERO, Vector3.FORWARD)
+	assert_int(PickingHelper.find_nearest_face(_camera, _CENTER, _node, mesh)).is_equal(top)
+	# From the near limit of the camera, which is 1 m in front of it.
+	assert_float(PickingHelper.nearest_face_distance(_camera, _CENTER, _node, mesh)) \
+			.is_equal_approx(1999.0, 0.01)
+
+
+func test_a_plane_seen_from_its_side_is_not_turned_away() -> void:
+	var mesh: GoBuildMesh = _node.go_build_mesh
+	var all := PackedVector2Array([Vector2.ZERO, Vector2(200, 0), Vector2(200, 200), Vector2(0, 200)])
+	_camera.set_orthogonal(6.0, 0.1, 100.0)
+	for from: Vector3 in [Vector3.BACK, Vector3.FORWARD, Vector3.RIGHT, Vector3.LEFT]:
+		_camera.look_at_from_position(from * 10.0, Vector3.ZERO)
+		assert_int(PickingHelper.find_vertices_in_area(
+				_camera, all, _node, mesh, null, true).size()).is_equal(mesh.vertices.size())
+		assert_int(PickingHelper.find_edges_in_area(
+				_camera, all, _node, mesh, null, true).size()).is_equal(mesh.edges.size())
+	_camera.look_at_from_position(Vector3(0, -10, 0), Vector3.ZERO, Vector3.FORWARD)
+	assert_array(PickingHelper.find_vertices_in_area(_camera, all, _node, mesh, null, true)).is_empty()
+
+
+func test_the_corners_of_a_cube_do_not_depend_on_the_side_it_is_seen_from() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	_node.go_build_mesh = mesh
+	var all := PackedVector2Array([Vector2.ZERO, Vector2(200, 0), Vector2(200, 200), Vector2(0, 200)])
+	_camera.set_orthogonal(6.0, 0.1, 100.0)
+	for from: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK,
+			Vector3.FORWARD]:
+		_camera.look_at_from_position(from * 10.0, Vector3.ZERO,
+				Vector3.FORWARD if from.x == 0.0 and from.z == 0.0 else Vector3.UP)
+		assert_int(PickingHelper.find_vertices_in_area(
+				_camera, all, _node, mesh, null, true).size()).is_equal(4)
+
+
+func test_the_side_turned_to_the_camera_is_picked_of_a_sheet_with_two_sides() -> void:
+	var all := PackedVector2Array([Vector2.ZERO, Vector2(200, 0), Vector2(200, 200), Vector2(0, 200)])
+	for is_first_up: bool in [false, true]:
+		var mesh := PlaneGenerator.generate(2.0, 2.0, 0, 0)
+		var other: GoBuildFace = PlaneGenerator.generate(2.0, 2.0, 0, 0).faces[0]
+		mesh.faces.append(other)
+		mesh.faces[int(is_first_up)].vertex_indices.reverse()
+		mesh.rebuild_edges()
+		_node.go_build_mesh = mesh
+		for x: int in [80, 95, 105, 120]:
+			assert_int(PickingHelper.find_nearest_face(_camera, Vector2(x, 88), _node, mesh)) \
+					.is_equal(int(not is_first_up))
+		assert_array(PickingHelper.find_faces_in_area(_camera, all, _node, mesh,
+				GoBuildVisibleFaces.new(_camera, _node, null, true))).contains_exactly([0, 1])
+		assert_array(PickingHelper.find_faces_in_area(_camera, all, _node, mesh,
+				GoBuildVisibleFaces.new(_camera, _node), true)) \
+				.contains_exactly([int(not is_first_up)])
+
+
 func test_another_mesh_hides_what_is_behind_it() -> void:
 	var cover := GoBuildMeshInstance.new()
 	_node.get_parent().add_child(cover)

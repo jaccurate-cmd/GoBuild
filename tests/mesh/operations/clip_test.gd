@@ -222,3 +222,58 @@ func test_hard_edges_stay_hard() -> void:
 	for edge: GoBuildEdge in mesh.edges:
 		hard += int(edge.is_hard)
 	assert_int(hard).is_equal(4)
+
+
+func test_only_the_given_faces_are_cut_and_the_rest_stays_closed() -> void:
+	for welded: bool in [false, true]:
+		var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+		if not welded:
+			for face: GoBuildFace in mesh.faces:
+				for i: int in 4:
+					mesh.vertices.append(mesh.vertices[face.vertex_indices[i]])
+					face.vertex_indices[i] = mesh.vertices.size() - 1
+			mesh.rebuild_edges()
+		var top: int = _top(mesh)
+		var faces: Array[int] = [top]
+		assert_bool(ClipOperation.cut(mesh, _ACROSS, faces)).is_true()
+		assert_int(mesh.faces.size()).is_equal(7)
+		assert_array(faces).is_equal([top, 6])
+		assert_float(_volume(mesh)).is_equal_approx(8.0, 1e-4)
+		assert_bool(mesh.is_closed()).is_equal(welded)
+		# The two walls beside the cut got its ends as corners.
+		var corners: Array = mesh.faces.map(
+				func(face: GoBuildFace) -> int: return face.vertex_indices.size())
+		assert_int(corners.count(5)).is_equal(2)
+
+
+func test_only_the_given_faces_are_removed() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0, 1)
+	var faces: Array[int] = []
+	for fi: int in mesh.faces.size():
+		if mesh.compute_face_normal(mesh.faces[fi]).y > 0.5:
+			faces.append(fi)
+	var others: int = mesh.faces.size() - faces.size()
+	assert_bool(ClipOperation.apply(
+			mesh, _ACROSS, true, Transform3D.IDENTITY, faces)).is_true()
+	assert_int(faces.size()).is_equal(2)
+	assert_int(mesh.faces.size()).is_equal(others + 2)
+	assert_float(mesh.compute_aabb().size.x).is_equal_approx(2.0, 1e-4)
+	for fi: int in faces:
+		assert_float(mesh.compute_face_normal(mesh.faces[fi]).y).is_greater(0.5)
+		for vi: int in mesh.faces[fi].vertex_indices:
+			assert_float(mesh.vertices[vi].x).is_greater(0.249)
+
+
+func test_a_plane_that_misses_the_given_faces_changes_nothing() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	var faces: Array[int] = [_top(mesh)]
+	assert_bool(ClipOperation.cut(mesh, Plane(Vector3.UP, 0.0), faces)).is_false()
+	assert_int(mesh.faces.size()).is_equal(6)
+	assert_int(mesh.vertices.size()).is_equal(8)
+
+
+func _top(mesh: GoBuildMesh) -> int:
+	for fi: int in mesh.faces.size():
+		if mesh.compute_face_normal(mesh.faces[fi]).y > 0.5:
+			return fi
+	return -1

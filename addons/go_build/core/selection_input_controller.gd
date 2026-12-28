@@ -45,6 +45,8 @@ const _DRAG_OP_SCRIPT    := preload(
 const _EDGE_HOVER_SCRIPT := preload("res://addons/go_build/core/go_build_edge_hover.gd")
 const _PIVOT_SCRIPT := preload("res://addons/go_build/core/go_build_pivot.gd")
 const _SEEN_SCRIPT := preload("res://addons/go_build/core/visible_faces.gd")
+const _HANDLES_SCRIPT := preload("res://addons/go_build/core/go_build_handles.gd")
+const _SEL_OPTIONS_SCRIPT := preload("res://addons/go_build/core/go_build_selection_options.gd")
 const _SEL_HELPERS_SCRIPT := preload("res://addons/go_build/core/selection_helpers.gd")
 
 # ---------------------------------------------------------------------------
@@ -57,14 +59,6 @@ const _LASSO_REMOVE := Color(0.95, 0.35, 0.3)
 ## Squared pixel distance a left-drag must travel before it becomes a box select.
 const BOX_SELECT_DRAG_THRESHOLD_SQ: float = 25.0  # 5 px
 
-## Screen-space pixel radius for translate cone handle hit-testing.
-const _TRANSLATE_HANDLE_PICK_RADIUS_PX: float = 10.0
-## Squared screen-space pixel radius for scale cube handle hit-testing.
-const _SCALE_HANDLE_PICK_RADIUS_SQ: float   = 144.0  # 12 px
-## Squared screen-space pixel radius for planar handle hit-testing.
-const _PLANE_HANDLE_PICK_RADIUS_SQ: float   = 225.0  # 15 px
-## Squared screen-space pixel radius for viewport-plane handle hit-testing.
-const _VIEW_PLANE_PICK_RADIUS_SQ: float     = 196.0  # 14 px
 ## Multiplier applied to units_per_pixel when Shift is held during a
 ## param preview drag.  0.1 = precision mode (10% sensitivity).
 const _PRECISION_MULTIPLIER: float = 0.1
@@ -676,14 +670,15 @@ func _select_connected(
 	var clicked: int = _pick_element(edited_node, camera, at)
 	if clicked == -1:
 		return false
-	var found: Array[int] = SelectionHelpers.flat_area(mesh, clicked) if is_face \
+	var options: GoBuildSelectionOptions = _options()
+	var found: Array[int] = SelectionHelpers.flat_area(mesh, clicked,
+			options.double_click_angle, options.double_click_material) if is_face \
 			else SelectionHelpers.edge_line(mesh, clicked) if not is_ctrl \
 			else SelectionHelpers.whole_edge_loop(mesh, clicked,
 					PickingHelper.find_nearest_face(camera, at, edited_node, mesh, true))
 	if not additive:
 		sel.clear()
-	for index: int in found:
-		sel.set_selected(index, true)
+	sel.set_all_selected(found, true)
 	return true
 
 
@@ -977,175 +972,13 @@ func _find_hovered_handle_id(
 ) -> int:
 	if _gizmo_plugin == null or edited_node == null:
 		return -1
-	var positions: Array[Vector3] = \
-			_gizmo_plugin.get_transform_handle_world_positions(edited_node)
-	if positions.is_empty():
+	var center: Vector3 = GoBuildTransformHelpers.selection_center(edited_node)
+	if not center.is_finite():
 		return -1
-	match _gizmo_plugin.transform_mode:
-		GoBuildGizmoPlugin.TransformMode.ROTATE:
-			return _find_rotate_handle(edited_node, camera, click_pos, positions)
-		GoBuildGizmoPlugin.TransformMode.SCALE:
-			return _find_scale_handle(edited_node, camera, click_pos, positions)
-		_:  # TRANSLATE
-			return _find_translate_handle(edited_node, camera, click_pos, positions)
-
-
-func _find_translate_handle(
-		edited_node: GoBuildMeshInstance,
-		camera: Camera3D,
-		click_pos: Vector2,
-		positions: Array[Vector3],
-) -> int:
-	var gt: Transform3D = edited_node.global_transform
-	var lc: Vector3 = _gizmo_plugin.get_selection_local_centroid(edited_node)
-	var s: float        = _gizmo_plugin.compute_world_gizmo_scale(gt * lc)
-	var cone_h: float   = GoBuildGizmoPlugin.CONE_HEIGHT * s
-	var local_axes: Array[Vector3] = [Vector3.RIGHT, Vector3.UP, Vector3.BACK]
-	var use_basis: Basis = gt.basis
-	if _gizmo_plugin.transform_space == GoBuildGizmoPlugin.TransformSpace.WORLD:
-		use_basis = Basis()
-	for i: int in 3:
-		var apex_world: Vector3 = positions[i]
-		if not camera.is_position_in_frustum(apex_world):
-			continue
-		var world_axis: Vector3 = (use_basis * local_axes[i]).normalized()
-		var base_world: Vector3 = apex_world - world_axis * cone_h
-		if PickingHelper.point_to_segment_dist(
-				click_pos,
-				camera.unproject_position(base_world),
-				camera.unproject_position(apex_world)) <= _TRANSLATE_HANDLE_PICK_RADIUS_PX:
-			return GoBuildGizmoPlugin.AXIS_HANDLE_OFFSET + i
-	return _find_plane_handle(edited_node, camera, click_pos, s)
-
-
-func _find_plane_handle(
-		edited_node: GoBuildMeshInstance,
-		camera: Camera3D,
-		click_pos: Vector2,
-		s: float,
-) -> int:
-	var gt: Transform3D = edited_node.global_transform
-	var lc: Vector3 = _gizmo_plugin.get_selection_local_centroid(edited_node)
-	var inner: float = GoBuildGizmoPlugin.PLANE_INNER_OFFSET * s
-	var inv_basis: Basis = Basis()
-	if _gizmo_plugin.transform_space == GoBuildGizmoPlugin.TransformSpace.WORLD:
-		inv_basis = gt.basis.inverse()
-	var axis_x := inv_basis * Vector3.RIGHT
-	var axis_y := inv_basis * Vector3.UP
-	var axis_z := inv_basis * Vector3.BACK
-	var local_centers: Array[Vector3] = [
-		lc + (axis_x + axis_y) * inner,
-		lc + (axis_y + axis_z) * inner,
-		lc + (axis_x + axis_z) * inner,
-	]
-	var half: float = GoBuildGizmoPlugin.PLANE_HALF * s
-	var plane_edge_offsets: Array[Vector3] = [
-		axis_x * half,
-		axis_y * half,
-		axis_x * half,
-	]
-	for i: int in 3:
-		var world_pos: Vector3 = gt * local_centers[i]
-		if not camera.is_position_in_frustum(world_pos):
-			continue
-		var center_screen: Vector2 = camera.unproject_position(world_pos)
-		# Compute pick radius from the projected visual half-size so the
-		# hitbox matches the drawn square at any viewport resolution.
-		# Multiply by 2 to circumscribe the square (covers corners).
-		# Fall back to the fixed constant so very small/distant handles
-		# remain clickable.
-		var edge_world: Vector3 = gt * (local_centers[i] + plane_edge_offsets[i])
-		var pick_r_sq: float = _PLANE_HANDLE_PICK_RADIUS_SQ
-		if camera.is_position_in_frustum(edge_world):
-			pick_r_sq = maxf(
-					center_screen.distance_squared_to(
-							camera.unproject_position(edge_world)) * 2.0,
-					_PLANE_HANDLE_PICK_RADIUS_SQ
-			)
-		if center_screen.distance_squared_to(click_pos) <= pick_r_sq:
-			return GoBuildGizmoPlugin.PLANE_HANDLE_OFFSET + i
-
-	var centroid_world: Vector3 = gt * lc
-	if camera.is_position_in_frustum(centroid_world):
-		var c_screen: Vector2 = camera.unproject_position(centroid_world)
-		# Pick radius = visual square half-size (VIEW_PLANE_HALF * s) projected to
-		# screen pixels, multiplied by 2.0 so the hitbox circumscribes the square
-		# (covers corners).  Falls back to _VIEW_PLANE_PICK_RADIUS_SQ when the
-		# projected edge is outside the frustum.
-		var sq_edge_world: Vector3 = \
-				gt * (lc + Vector3.UP * (GoBuildGizmoPlugin.VIEW_PLANE_HALF * s))
-		var view_r_sq: float
-		if camera.is_position_in_frustum(sq_edge_world):
-			view_r_sq = c_screen.distance_squared_to(
-					camera.unproject_position(sq_edge_world)) * 2.0
-		else:
-			view_r_sq = _VIEW_PLANE_PICK_RADIUS_SQ
-		if c_screen.distance_squared_to(click_pos) <= view_r_sq:
-			return GoBuildGizmoPlugin.VIEW_PLANE_HANDLE_ID
-	return -1
-
-
-func _find_rotate_handle(
-		edited_node: GoBuildMeshInstance,
-		camera: Camera3D,
-		click_pos: Vector2,
-		_positions: Array[Vector3],
-) -> int:
-	if _gizmo_plugin == null or edited_node == null:
-		return -1
-	var lc: Vector3          = _gizmo_plugin.get_selection_local_centroid(edited_node)
-	var gt: Transform3D      = edited_node.global_transform
-	var world_centroid: Vector3 = gt * lc
-	var s: float             = _gizmo_plugin.compute_world_gizmo_scale(world_centroid)
-	var ring_r_world: float  = GoBuildGizmoPlugin.ROT_RING_RADIUS * s
-	var tol: float           = ring_r_world * 0.2
-
-	var ray_origin: Vector3 = camera.project_ray_origin(click_pos)
-	var ray_dir: Vector3    = camera.project_ray_normal(click_pos)
-
-	var local_normals: Array[Vector3] = [Vector3.RIGHT, Vector3.UP, Vector3.BACK]
-	var use_basis: Basis = gt.basis
-	if _gizmo_plugin.transform_space == GoBuildGizmoPlugin.TransformSpace.WORLD:
-		use_basis = Basis()
-	var best_id:  int   = -1
-	var best_err: float = tol
-
-	for i: int in 3:
-		var world_normal: Vector3 = (use_basis * local_normals[i]).normalized()
-		var hit: Vector3 = GoBuildTransformHelpers.ray_plane_intersect(
-				ray_origin, ray_dir, world_centroid, world_normal)
-		if hit == Vector3.INF:
-			continue
-		var ring_err: float = abs(hit.distance_to(world_centroid) - ring_r_world)
-		if ring_err < best_err:
-			best_err = ring_err
-			best_id  = GoBuildGizmoPlugin.ROT_HANDLE_OFFSET + i
-	return best_id
-
-
-func _find_scale_handle(
-		edited_node: GoBuildMeshInstance,
-		camera: Camera3D,
-		click_pos: Vector2,
-		positions: Array[Vector3],
-) -> int:
-	# Uniform scale handle — centroid square, checked first (smaller target).
-	var lc: Vector3 = _gizmo_plugin.get_selection_local_centroid(edited_node)
-	var centroid_world: Vector3 = edited_node.global_transform * lc
-	if camera.is_position_in_frustum(centroid_world):
-		if camera.unproject_position(centroid_world).distance_squared_to(click_pos) \
-				<= _SCALE_HANDLE_PICK_RADIUS_SQ:
-			return GoBuildGizmoPlugin.UNIFORM_SCALE_HANDLE_ID
-
-	# Axis cube tips.
-	for i: int in 3:
-		var tip_world: Vector3 = positions[i]
-		if not camera.is_position_in_frustum(tip_world):
-			continue
-		if camera.unproject_position(tip_world).distance_squared_to(click_pos) \
-				<= _SCALE_HANDLE_PICK_RADIUS_SQ:
-			return GoBuildGizmoPlugin.SCALE_HANDLE_OFFSET + i
-	return -1
+	var is_world: bool = \
+			_gizmo_plugin.transform_space == GoBuildGizmoPlugin.TransformSpace.WORLD
+	return GoBuildHandles.find(camera, click_pos, edited_node.global_transform * center,
+			GoBuildHandles.axes(edited_node, is_world), _gizmo_plugin.transform_mode)
 
 
 ## Deferred hop: called the frame after the click event is fully processed
@@ -1207,7 +1040,7 @@ func _find_gobuild_at(
 			continue
 		# Face-level intersection to get an accurate depth.
 		var face_t: float = PickingHelper.nearest_face_distance(
-				camera, click_pos, mi, gbm, false)
+				camera, click_pos, mi, gbm, _skips_backfaces())
 		if face_t == INF:
 			continue
 		if node == exclude:
@@ -1267,7 +1100,7 @@ func _handle_pick(
 	# (non-additive click only) so the user can edit it directly.
 	if mode == SelectionManager.Mode.FACE:
 		var occluder := PickingHelper.find_occluding_mesh(camera, click_pos, edited_node,
-				hit_idx, EditorInterface.get_edited_scene_root())
+				hit_idx, EditorInterface.get_edited_scene_root(), _skips_backfaces())
 		if occluder != null:
 			if not additive and not toggle:
 				call_deferred("_hop_to_mesh", occluder)
@@ -1286,17 +1119,28 @@ func _pick_element(edited_node: GoBuildMeshInstance, camera: Camera3D, at: Vecto
 	match edited_node.selection.get_mode():
 		SelectionManager.Mode.VERTEX:
 			return PickingHelper.find_nearest_vertex(
-					camera, at, edited_node, gbm, -1.0, _is_xray_off())
+					camera, at, edited_node, gbm, -1.0, _is_xray_off(), _skips_backfaces())
 		SelectionManager.Mode.EDGE:
 			return PickingHelper.find_nearest_edge(
-					camera, at, edited_node, gbm, -1.0, _is_xray_off())
+					camera, at, edited_node, gbm, -1.0, _is_xray_off(), _skips_backfaces())
 		SelectionManager.Mode.FACE:
-			return PickingHelper.find_nearest_face(camera, at, edited_node, gbm, _is_xray_off())
+			return PickingHelper.find_nearest_face(
+					camera, at, edited_node, gbm, _skips_backfaces())
 	return -1
 
 
 func _is_xray_off() -> bool:
 	return _gizmo_plugin != null and not _gizmo_plugin.xray_mode
+
+
+## Whether faces that are turned away, and elements with only such faces, are not selected.
+func _skips_backfaces() -> bool:
+	return not _options().select_backfaces
+
+
+func _options() -> GoBuildSelectionOptions:
+	return _gizmo_plugin.selection_options if _gizmo_plugin != null \
+			else GoBuildSelectionOptions.new()
 
 
 # ---------------------------------------------------------------------------
@@ -1389,8 +1233,8 @@ func _handle_face_loop_ring(
 		pre_faces: Array[int],
 		ring: bool,
 ) -> void:
-	var no_xray: bool = _gizmo_plugin != null and not _gizmo_plugin.xray_mode
-	var fi: int = PickingHelper.find_nearest_face(camera, click_pos, edited_node, gbm, no_xray)
+	var fi: int = PickingHelper.find_nearest_face(
+			camera, click_pos, edited_node, gbm, _skips_backfaces())
 	if fi == -1:
 		return
 	if ring:
@@ -1457,9 +1301,8 @@ func _context_face_loop(edited_node: GoBuildMeshInstance) -> void:
 	if gbm == null or gbm.edges.is_empty():
 		return
 	var sel: SelectionManager = edited_node.selection
-	var no_xray_ctx: bool = _gizmo_plugin != null and not _gizmo_plugin.xray_mode
 	var fi: int = PickingHelper.find_nearest_face(
-			_context_camera, _right_click_press_pos, edited_node, gbm, no_xray_ctx)
+			_context_camera, _right_click_press_pos, edited_node, gbm, _skips_backfaces())
 	if fi == -1:
 		return
 	var selected_faces: Array[int] = sel.get_selected_faces()
@@ -1485,9 +1328,8 @@ func _context_face_ring(edited_node: GoBuildMeshInstance) -> void:
 	if gbm == null or gbm.edges.is_empty():
 		return
 	var sel: SelectionManager = edited_node.selection
-	var no_xray_ctx: bool = _gizmo_plugin != null and not _gizmo_plugin.xray_mode
 	var fi: int = PickingHelper.find_nearest_face(
-			_context_camera, _right_click_press_pos, edited_node, gbm, no_xray_ctx)
+			_context_camera, _right_click_press_pos, edited_node, gbm, _skips_backfaces())
 	if fi == -1:
 		return
 	var seed_ei: int = _nearest_edge_of_face(
@@ -1520,7 +1362,7 @@ func _begin_drag_select(
 	# Edges are thin, so a drag towards them may start anywhere on the surface.
 	if first == -1 and (sel.get_mode() != SelectionManager.Mode.EDGE
 			or PickingHelper.find_nearest_face(camera, _box_select_start, edited_node,
-					edited_node.go_build_mesh, _is_xray_off()) == -1):
+					edited_node.go_build_mesh, _skips_backfaces()) == -1):
 		return false
 	_drag_deselects = toggle and (first == -1 or sel.is_selected(first))
 	if not additive and not toggle:
@@ -1536,7 +1378,7 @@ func _drag_select_at(edited_node: GoBuildMeshInstance, camera: Camera3D, at: Vec
 		return
 	if sel.get_mode() == SelectionManager.Mode.FACE \
 			and PickingHelper.find_occluding_mesh(camera, at, edited_node, hit,
-					EditorInterface.get_edited_scene_root()) != null:
+					EditorInterface.get_edited_scene_root(), _skips_backfaces()) != null:
 		return
 	sel.set_selected(hit, not _drag_deselects)
 
@@ -1572,23 +1414,33 @@ func _finish_box_select(
 	var area: PackedVector2Array = _get_select_area()
 	var seen: GoBuildVisibleFaces = null
 	if _is_xray_off():
-		seen = _SEEN_SCRIPT.new(camera, edited_node, EditorInterface.get_edited_scene_root())
+		# Faces that are turned away do not hide edges and vertices, as they are not drawn.
+		seen = _SEEN_SCRIPT.new(camera, edited_node, EditorInterface.get_edited_scene_root(),
+				sel.get_mode() == SelectionManager.Mode.FACE and not _skips_backfaces())
+	var culls: bool = _skips_backfaces()
+	var is_whole: bool = _options().whole_only
 	var hit_indices: Array[int] = []
 	match sel.get_mode():
 		SelectionManager.Mode.VERTEX:
-			hit_indices = PickingHelper.find_vertices_in_area(camera, area, edited_node, gbm, seen)
+			hit_indices = PickingHelper.find_vertices_in_area(
+					camera, area, edited_node, gbm, seen, culls)
 		SelectionManager.Mode.EDGE:
-			hit_indices = PickingHelper.find_edges_in_area(camera, area, edited_node, gbm, seen)
+			hit_indices = PickingHelper.find_edges_in_area(
+					camera, area, edited_node, gbm, seen, culls, is_whole)
 		SelectionManager.Mode.FACE:
-			hit_indices = PickingHelper.find_faces_in_area(camera, area, edited_node, gbm, seen)
+			hit_indices = PickingHelper.find_faces_in_area(
+					camera, area, edited_node, gbm, seen, culls, is_whole)
 
 	var is_lasso: bool = not _lasso.is_empty()
 	if not additive and not toggle and not is_lasso:
 		sel.clear()
 
-	for idx: int in hit_indices:
-		sel.set_selected(idx, not (_lasso_deselects if is_lasso \
-				else toggle and sel.is_selected(idx)))
+	if toggle and not is_lasso:
+		var selected: Array[int] = hit_indices.filter(sel.is_selected)
+		sel.set_all_selected(hit_indices, true)
+		sel.set_all_selected(selected, false)
+	else:
+		sel.set_all_selected(hit_indices, not (is_lasso and _lasso_deselects))
 
 
 # ---------------------------------------------------------------------------
@@ -1824,7 +1676,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 	popup.add_item("Pick Material  (Shift+Right-Click)", 66)
 
 	if mode != SelectionManager.Mode.OBJECT:
-		popup.add_item("Select All", 1)
+		popup.add_item("Select All (Ctrl+A)", 1)
 		if not sel.is_empty():
 			popup.add_item("Grow Selection  (Ctrl+=)", 2)
 			popup.add_item("Shrink Selection  (Ctrl+-)", 3)

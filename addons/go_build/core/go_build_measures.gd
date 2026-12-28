@@ -149,12 +149,14 @@ static func _camera_of(overlay: Control) -> Camera3D:
 	return null
 
 
-## Changes whenever the lengths have to be drawn again though the mesh did not change.
+## Changes whenever the lengths and the marks have to be drawn again though the mesh did not
+## change.
 static func view_state(node: GoBuildMeshInstance) -> Array:
 	var state: Array = [node.global_transform, node.is_visible_in_tree()]
 	for i: int in 4:
 		var view: SubViewport = EditorInterface.get_editor_viewport_3d(i)
 		var camera: Camera3D = view.get_camera_3d() if view != null else null
 		if camera != null:
-			state.append_array([camera.global_transform, camera.fov, camera.size])
+			state.append_array([
+					camera.global_transform, camera.fov, camera.size, camera.projection])
 	return state

@@ -14,7 +14,7 @@ const GIZMO_SCREEN_FACTOR: float = 0.25
 ## Scale factor for orthographic cameras (fraction of camera.size).
 const GIZMO_ORTHO_SCALE: float = 0.10
 
-## Half-size of the vertex cube widget in local mesh space.
+## Half-size of the vertex cube, in units of [method GoBuildHandles.scale_at].
 const VERTEX_CUBE_HALF: float = 0.03
 
 ## Half-width ratio for selected-edge ribbons (relative to VERTEX_CUBE_HALF).

@@ -20,8 +20,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- **Clip tool** — `ClipOperation.apply(mesh, plane, cap, transform)` slices the whole
-  mesh along a plane and keeps the part in front of it. In the viewport (`Shift+X`, or
+- **Selection** drawer, with options that are remembered for the project:
+  - **Tint selected faces** — turn it off to see their texture
+  - **Only what is fully inside** — boxes and lassos need all corners of an edge or face
+  - **Double-click angle** and **same material** — a double-click on a face goes on around
+    curves, or stops at another material
+- `Ctrl+A` selects all vertices, edges or faces
+- **Select back-faces** in the Selection drawer. With it off, faces that point away from the
+  camera cannot be selected, nor can vertices and edges that only have such faces, so that
+  clicks go through the near wall of a room to its inside. On by default, also with X-ray off,
+  where back faces could not be selected before. Of two faces in the same place, a click takes
+  the one that is turned to the camera
+- **Clip tool** — `ClipOperation.apply(mesh, plane, cap, transform, faces)` slices the
+  whole mesh, or only the faces selected in Face mode, along a plane and keeps the part in front of it. In the viewport (`Shift+X`, or
   Clip in the General drawer) drag a line over the mesh, adjust its ends with a live
   preview, and apply with `Enter`, or `Space` to go on clipping. `Shift+X` switches
   between the front, the back, both as two meshes, and both as one mesh, which only cuts the
@@ -201,7 +212,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `GoBuildHotspotLayout` on its material. Edit Parts in the Face Texture drawer opens a
   window to draw, move and resize them on the texture, or to fill in a grid. Apply Hotspot
   in the Face Texture drawer (`Alt+T`) then places each selected face on the part closest to
-  its size; pressing it again moves on to the next equally good one. Parts can be turned,
+  its size; pressing it again moves on to the next equally good one. Faces that are smoothly
+  joined, such as those of a pipe or a curved wall, share one part. Parts can be turned,
   repeated along a face and mirrored at random. `HotspotMapping.apply(mesh, faces,
   transform, options, seed)`
 - **Face Texture drawer** — each face can now keep its own texture axes, scale and offset,
@@ -231,6 +243,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   shared with `EdgeMergeOperation` rather than duplicated
 
 ### Fixed
+- Double-clicks, boxes and lassos that select thousands of elements no longer freeze the editor
+- **Transform handles have the right size and shape.** They kept their old size when the view
+  moved, while clicks went by the new one, so they had to be clicked beside where they were
+  drawn. They now keep the same size in every 3D view, are never stretched with a scaled mesh,
+  and show through the mesh. Vertex and edge marks follow the view too, and are as large on
+  far parts of a mesh as on near ones
+- **Rotating and scaling a stretched mesh no longer bends it**, and scaling with World axes
+  goes along the axis of the handle
+- A rotation ring is grabbed where it is drawn, also when seen from the side
+- In front, side and top views the middle move handle can be grabbed; the arrow pointing at
+  the viewer took the click and nothing moved
+- Vertex colours show through the mesh with X-ray on, not with it off
 - **Bridge connects all edges of two loops.** It left one side open and turned another one
   inside out, and got confused by corners where each face has its own vertex. It now says
   why when edges cannot be bridged, and continues the texture instead of stretching it

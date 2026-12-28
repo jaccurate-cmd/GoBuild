@@ -25,7 +25,7 @@ const _FACE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_face
 const _TRANSFORM_HELPERS_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
 const _VERTEX_SNAP_SCRIPT := preload("res://addons/go_build/core/go_build_vertex_snap.gd")
-const _PICKING_SCRIPT := preload("res://addons/go_build/core/picking_helper.gd")
+const _HANDLES_SCRIPT := preload("res://addons/go_build/core/go_build_handles.gd")
 
 ## Precision multiplier applied when Shift is held during a drag.
 const _PRECISION_MULTIPLIER_VAL: float = 0.1
@@ -527,17 +527,9 @@ func _compute_frame_result(
 			return total_result
 
 		GoBuildDragOperation.DeltaMode.ROTATE:
-			var rot_world_axis: Vector3
-			if op.transform_space == 1:  # WORLD
-				rot_world_axis = _TRANSFORM_HELPERS_SCRIPT.get_local_axis(
-						op.axis_index)
-			else:
-				rot_world_axis = (node_xform.basis * _TRANSFORM_HELPERS_SCRIPT \
-						.get_local_axis(op.axis_index)).normalized()
 			frame_result = GoBuildDeltaStrategy.rotate_frame(
-					frame_delta, camera, world_centroid,
-					rot_world_axis,
-					_ring_radius(camera, world_centroid, rot_world_axis),
+					frame_delta, camera, world_centroid, world_axis,
+					_ring_radius(camera, world_centroid, world_axis),
 					precision_mult)
 			_raw_angle += frame_result.float_value
 			var result_val: float = _raw_angle
@@ -618,8 +610,7 @@ func _ring_radius(camera: Camera3D, centroid: Vector3, axis: Vector3) -> Vector3
 	var nearest: Vector3 = (to_camera - axis * to_camera.dot(axis)).normalized()
 	if nearest.is_zero_approx():
 		nearest = camera.global_transform.basis.x
-	return nearest * GoBuildGizmo.ROT_RING_RADIUS \
-			* _PICKING_SCRIPT._compute_gizmo_scale_at(camera, centroid)
+	return nearest * GoBuildHandles.RING_RADIUS * GoBuildHandles.scale_at(camera, centroid)
 
 
 ## Snap a translate delta, in mesh space, to the grid.  See
@@ -684,27 +675,15 @@ func _apply_strategy_result(
 			op._gizmo_cumulative_translate = result.vec_value
 		GoBuildDragOperation.DeltaMode.ROTATE:
 			if mutate:
-				var local_axis: Vector3
-				if op.transform_space == 1:  # WORLD
-					var inv_basis: Basis = op.node.global_transform.basis.inverse()
-					local_axis = (inv_basis * _TRANSFORM_HELPERS_SCRIPT.get_local_axis(op.axis_index)).normalized()
-				else:
-					local_axis = _TRANSFORM_HELPERS_SCRIPT.get_local_axis(op.axis_index)
-				_apply_vertex_rotate(node, op, local_axis, op.drag_centroid, result.float_value)
+				_apply_in_world(op, Basis(op.world_axis, result.float_value))
 			op._gizmo_cumulative_angle = result.float_value
 		GoBuildDragOperation.DeltaMode.SCALE_AXIS:
 			if mutate:
-				var local_axis: Vector3
-				if op.transform_space == 1:  # WORLD
-					var inv_basis: Basis = op.node.global_transform.basis.inverse()
-					local_axis = (inv_basis * _TRANSFORM_HELPERS_SCRIPT.get_local_axis(op.axis_index)).normalized()
-				else:
-					local_axis = _TRANSFORM_HELPERS_SCRIPT.get_local_axis(op.axis_index)
-				_apply_vertex_scale_axis(op, local_axis, result.float_value)
+				_apply_in_world(op, _stretch(op.world_axis, result.float_value))
 			op._gizmo_cumulative_scale = result.float_value
 		GoBuildDragOperation.DeltaMode.SCALE_UNIFORM:
 			if mutate:
-				_apply_vertex_scale_uniform(op, op.drag_centroid, result.float_value)
+				_apply_in_world(op, Basis() * result.float_value)
 			op._gizmo_cumulative_scale = result.float_value
 		GoBuildDragOperation.DeltaMode.INSET:
 			if mutate:
@@ -726,46 +705,24 @@ func _apply_vertex_translate(
 		gbm.vertices[idx] = op.initial_vertex_positions[idx] + delta_local
 
 
-func _apply_vertex_rotate(
-		node: GoBuildMeshInstance,
-		op: GoBuildDragOperation,
-		local_axis: Vector3,
-		local_centroid: Vector3,
-		angle: float,
-) -> void:
-	var gbm: GoBuildMesh = node.go_build_mesh
-	for idx: int in op.initial_vertex_positions:
-		var local_pos: Vector3 = op.initial_vertex_positions[idx] - local_centroid
-		gbm.vertices[idx] = local_centroid + local_pos.rotated(local_axis, angle)
-
-
-func _apply_vertex_scale_axis(
-		op: GoBuildDragOperation,
-		local_axis: Vector3,
-		scale_ratio: float,
-) -> void:
+## Turn or scale what is dragged by [param change] around the centroid.  In world space, so that
+## a stretched node does not bend it.
+func _apply_in_world(op: GoBuildDragOperation, change: Basis) -> void:
 	if op.node == null:
 		return
-	var gbm: GoBuildMesh = op.node.go_build_mesh
-	var local_centroid: Vector3 = op.drag_centroid
-	for idx: int in op.initial_vertex_positions:
-		var local_pos: Vector3 = op.initial_vertex_positions[idx] - local_centroid
-		var along: float = local_pos.dot(local_axis)
-		var perp: Vector3 = local_pos - local_axis * along
-		gbm.vertices[idx] = local_centroid + perp + local_axis * along * scale_ratio
-
-
-func _apply_vertex_scale_uniform(
-		op: GoBuildDragOperation,
-		local_centroid: Vector3,
-		scale_ratio: float,
-) -> void:
-	if op.node == null:
-		return
+	var to_world: Basis = op.node.global_basis
+	var in_mesh: Basis = to_world.inverse() * change * to_world
 	var gbm: GoBuildMesh = op.node.go_build_mesh
 	for idx: int in op.initial_vertex_positions:
-		gbm.vertices[idx] = local_centroid \
-				+ (op.initial_vertex_positions[idx] - local_centroid) * scale_ratio
+		gbm.vertices[idx] = op.drag_centroid \
+				+ in_mesh * (op.initial_vertex_positions[idx] - op.drag_centroid)
+
+
+## Scales by [param ratio] along [param axis] only.
+static func _stretch(axis: Vector3, ratio: float) -> Basis:
+	var more: Vector3 = axis * (ratio - 1.0)
+	return Basis(Vector3.RIGHT + more * axis.x, Vector3.UP + more * axis.y,
+			Vector3.BACK + more * axis.z)
 
 
 func _apply_inset(op: GoBuildDragOperation, amount: float) -> void:

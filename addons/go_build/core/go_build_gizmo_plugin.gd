@@ -31,57 +31,24 @@ const _DRAG_OP_SCRIPT        := preload("res://addons/go_build/core/go_build_dra
 const _HELPERS_SCRIPT        := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
 const _GRID_SCRIPT           := preload("res://addons/go_build/core/go_build_grid.gd")
+const _SEL_OPTIONS_SCRIPT    := \
+		preload("res://addons/go_build/core/go_build_selection_options.gd")
+const _HANDLES_SCRIPT        := preload("res://addons/go_build/core/go_build_handles.gd")
 
-## Must match [constant GoBuildGizmo.AXIS_HANDLE_OFFSET].
+## Must match [constant GoBuildDragOperation.AXIS_HANDLE_OFFSET].
 const AXIS_HANDLE_OFFSET: int = 1_000_000
-## Must match [constant GoBuildGizmo.ROT_HANDLE_OFFSET].
+## Must match [constant GoBuildDragOperation.ROT_HANDLE_OFFSET].
 const ROT_HANDLE_OFFSET: int  = 2_000_000
-## Must match [constant GoBuildGizmo.ARROW_LENGTH].
-const ARROW_LENGTH: float = 0.8
-## Must match [constant GoBuildGizmo.ROT_RING_RADIUS].
-const ROT_RING_RADIUS: float = 1.05
-## Must match [constant GoBuildGizmo.CONE_HEIGHT].
-## Used by [method _is_click_on_transform_handle] in plugin.gd to compute
-## the cone-base world position for line-segment hit testing.
-const CONE_HEIGHT: float = 0.18
-## Cone geometry constants — kept in sync with the removed per-draw values
-## that previously lived in GoBuildGizmo.  Centralised here because
-## [method _build_unit_cone] is a static method on this class.
-const _CONE_RADIUS:   float = 0.07
-const _CONE_SEGMENTS: int   = 8
-## Must match [constant GoBuildGizmo.SCALE_HANDLE_OFFSET].
+## Must match [constant GoBuildDragOperation.SCALE_HANDLE_OFFSET].
 const SCALE_HANDLE_OFFSET:  int   = 3_000_000
-## Must match [constant GoBuildGizmo.PLANE_HANDLE_OFFSET].
+## Must match [constant GoBuildDragOperation.PLANE_HANDLE_OFFSET].
 ## Planes: 0=XY (normal=Z, blue), 1=YZ (normal=X, red), 2=XZ (normal=Y, green).
 const PLANE_HANDLE_OFFSET:  int   = 4_000_000
-## Must match [constant GoBuildGizmo.VIEW_PLANE_HANDLE_ID].
+## Must match [constant GoBuildDragOperation.VIEW_PLANE_HANDLE_ID].
 const VIEW_PLANE_HANDLE_ID: int   = 5_000_000
 ## Centre handle for uniform (all-axis) scale.
-## Must match [constant GoBuildGizmo.UNIFORM_SCALE_HANDLE_ID].
+## Must match [constant GoBuildDragOperation.UNIFORM_SCALE_HANDLE_ID].
 const UNIFORM_SCALE_HANDLE_ID: int = 6_000_000
-## Offset of each planar-handle square's centre from the selection centroid,
-## along each of its two axes (local mesh units × gizmo scale).
-## Must match [constant GoBuildGizmo.PLANE_INNER_OFFSET].
-const PLANE_INNER_OFFSET: float = 0.25
-## Unit half-size for the canonical plane-quad meshes.
-## Scaled by [code]PLANE_HALF * s[/code] at draw time.
-## Must match [constant GoBuildGizmo.PLANE_HALF].
-const PLANE_HALF: float     = 0.10
-## Unit half-size for the canonical scale-cube mesh.
-## Scaled by [code]SCALE_CUBE_HALF * s[/code] at draw time.
-## Must match [constant GoBuildGizmo.SCALE_CUBE_HALF].
-const SCALE_CUBE_HALF: float = 0.07
-## Unit half-size for the viewport-plane drag-handle quad.
-## Must match [constant GoBuildGizmo.VIEW_PLANE_HALF].
-const VIEW_PLANE_HALF: float = 0.07
-
-## Scale factor for perspective cameras.
-## Centralised in [constant GoBuildConstants.GIZMO_SCREEN_FACTOR].
-const GIZMO_SCREEN_FACTOR: float = GoBuildConstants.GIZMO_SCREEN_FACTOR
-## Scale factor for orthographic cameras.
-## Centralised in [constant GoBuildConstants.GIZMO_ORTHO_SCALE].
-const GIZMO_ORTHO_SCALE: float = GoBuildConstants.GIZMO_ORTHO_SCALE
-
 # ── Colour palette ────────────────────────────────────────────────────────
 const COLOR_UNSELECTED  := Color(0.85, 0.85, 0.85, 1.0)
 const COLOR_SELECTED    := Color(1.0,  0.55, 0.0,  1.0)
@@ -110,33 +77,9 @@ var mat_face_normal:     StandardMaterial3D
 var mat_face_selected:   StandardMaterial3D
 ## Filled semi-transparent overlay for selected faces (Face mode).
 var mat_face_fill:        StandardMaterial3D
-## Axis shaft line materials.
-var mat_axis_line_x:     StandardMaterial3D
-var mat_axis_line_y:     StandardMaterial3D
-var mat_axis_line_z:     StandardMaterial3D
-## Axis tip handle (billboard dot) materials.
-var mat_axis_x:          StandardMaterial3D
-var mat_axis_y:          StandardMaterial3D
-var mat_axis_z:          StandardMaterial3D
-## Solid cone arrowhead materials — double-sided, unshaded, drawn on top.
-var mat_cone_x:          StandardMaterial3D
-var mat_cone_y:          StandardMaterial3D
-var mat_cone_z:          StandardMaterial3D
-## Hover highlight materials — white, render_priority = 4, applied when the
-## cursor is over a handle.  Read by [GoBuildGizmo._draw_transform_handles]
-## via [method Object.get].
-var mat_handle_hover_line: StandardMaterial3D
-var mat_handle_hover_dot:  StandardMaterial3D
-var mat_handle_hover_cone: StandardMaterial3D
-## Semi-transparent planar-handle fill materials.
-## [code]mat_plane_x[/code] = YZ plane (normal=X, colour=red).
-## [code]mat_plane_y[/code] = XZ plane (normal=Y, colour=green).
-## [code]mat_plane_z[/code] = XY plane (normal=Z, colour=blue).
-var mat_plane_x: StandardMaterial3D
-var mat_plane_y: StandardMaterial3D
-var mat_plane_z: StandardMaterial3D
-## Semi-transparent fill material for the viewport-plane drag handle (white/grey).
-var mat_view_plane: StandardMaterial3D
+## The materials of the transform handles by their ID, and those for under the mouse.
+var mats_handle: Dictionary[int, StandardMaterial3D] = {}
+var mats_handle_hover: Dictionary[int, StandardMaterial3D] = {}
 ## Handles that resize the mesh in Object mode, in Godot's own handle style.
 var mat_resize_handle: StandardMaterial3D
 ## The rings that mark the handle of the pivot.
@@ -169,9 +112,11 @@ var mat_vertex_colored_depth:  StandardMaterial3D
 ## any element regardless of whether it is behind the mesh surface.
 ## When false, unselected elements use depth-tested materials (occluded by the
 ## mesh surface) with brighter colours so they remain visible against the surface,
-## and picking culls back-facing faces and occluded vertices/edges so only
-## elements the user can actually see are selectable.
+## and picking skips what is behind the surface.
 var xray_mode: bool = true
+
+## What is selected, and how it is shown.
+var selection_options := GoBuildSelectionOptions.new()
 
 ## When true, face normals are drawn as lines from each face centroid along its
 ## normal direction.  Toggled via the panel "Normals" button or N key.
@@ -198,26 +143,12 @@ var transform_mode: TransformMode = TransformMode.TRANSLATE
 ## When WORLD, handles stay aligned to world X/Y/Z axes.
 var transform_space: TransformSpace = TransformSpace.LOCAL
 
-## Cached unit-scale cone meshes — built once in [method setup] and reused by
-## every [GoBuildGizmo._redraw] call via [method EditorNode3DGizmo.add_mesh]
-## with a per-draw [Transform3D] for position and scale.
-## Eliminates three [ArrayMesh] allocations + GPU uploads per redraw.
-## Canonical geometry: base at local origin, apex at [code]axis * CONE_HEIGHT[/code],
-## radius [code]_CONE_RADIUS[/code], using [code]_CONE_SEGMENTS[/code] around the base.
-var cone_mesh_x: ArrayMesh
-var cone_mesh_y: ArrayMesh
-var cone_mesh_z: ArrayMesh
+## From [method GoBuildHandles.build_meshes].
+var handle_meshes: Dictionary[int, ArrayMesh] = {}
+var pivot_mesh: ArrayMesh
 
-## Canonical plane-quad meshes (unit half-size = 1.0) — built once in [method setup].
-## Each quad lies in the named plane (XY, YZ, XZ).  Scaled and positioned at draw time
-## via [Transform3D] in [GoBuildGizmo._draw_plane_handles].
-## Shared by the view-plane handle (which reuses the XY orientation).
-var plane_quad_mesh_xy: ArrayMesh
-var plane_quad_mesh_yz: ArrayMesh
-var plane_quad_mesh_xz: ArrayMesh
-## Canonical unit-half-size (1.0) axis-aligned solid cube mesh for scale handles.
-## A single shared mesh — positioned and scaled per-axis at draw time.
-var scale_cube_mesh: ArrayMesh
+## How long the last redraw took.
+var redraw_usec: int = 0
 
 ## What moves snap to, and whether rotating and scaling snap.
 var grid := GoBuildGrid.new()
@@ -258,37 +189,9 @@ func setup(plugin: EditorPlugin) -> void:
 	mat_face_normal     = _point_mat(COLOR_FACE_HINT)
 	mat_face_selected   = _point_mat(COLOR_SELECTED)
 	mat_face_fill       = _face_fill_mat()
-	mat_axis_line_x     = _line_mat(COLOR_AXIS_X)
-	mat_axis_line_y     = _line_mat(COLOR_AXIS_Y)
-	mat_axis_line_z     = _line_mat(COLOR_AXIS_Z)
-	mat_axis_x          = _point_mat(COLOR_AXIS_X)
-	mat_axis_y          = _point_mat(COLOR_AXIS_Y)
-	mat_axis_z          = _point_mat(COLOR_AXIS_Z)
-	mat_cone_x          = _cone_mat(COLOR_AXIS_X)
-	mat_cone_y          = _cone_mat(COLOR_AXIS_Y)
-	mat_cone_z          = _cone_mat(COLOR_AXIS_Z)
-	# Build canonical unit-scale cone meshes once.  GoBuildGizmo._draw_transform_handles
-	# applies a per-draw Transform3D to position and scale them, avoiding the
-	# three ArrayMesh allocations + GPU uploads that previously happened every _redraw().
-	cone_mesh_x = _build_unit_cone(Vector3.RIGHT)
-	cone_mesh_y = _build_unit_cone(Vector3.UP)
-	cone_mesh_z = _build_unit_cone(Vector3.BACK)
-	# Hover highlight materials — white, render_priority = 4 so they draw on
-	# top of the normal axis-colour materials (priorities 2–3).
-	mat_handle_hover_line = _line_mat_nodepth(Color.WHITE)
-	mat_handle_hover_line.render_priority = 4
-	mat_handle_hover_dot  = _point_mat(Color.WHITE)
-	mat_handle_hover_dot.render_priority  = 4
-	mat_handle_hover_cone = _cone_mat(Color.WHITE)
-	mat_handle_hover_cone.render_priority = 4
-	# Planar-handle fill materials — semi-transparent axis colours.
-	mat_plane_x   = _plane_mat(COLOR_AXIS_X)
-	mat_plane_y   = _plane_mat(COLOR_AXIS_Y)
-	mat_plane_z   = _plane_mat(COLOR_AXIS_Z)
-	mat_view_plane = _plane_mat(Color(0.9, 0.9, 0.9, 0.5))
+	_setup_handles()
 	create_handle_material("resize")
 	mat_resize_handle = get_material("resize")
-	mat_pivot = _line_mat_nodepth(Color(1.0, 0.85, 0.2))
 	# Selected-edge ribbon material — solid orange, same as vertex/face selected colour.
 	# Used for flat quad ribbons that give selected edges a visually thicker appearance.
 	mat_edge_selected_ribbon = _cone_mat(COLOR_SELECTED)
@@ -306,12 +209,26 @@ func setup(plugin: EditorPlugin) -> void:
 	mat_vertex_normal_depth = _cone_mat_depth(Color(0.05, 0.05, 0.05, 1.0))
 	mat_vertex_colored      = _cone_mat_vertex_color()
 	mat_vertex_colored_depth = _cone_mat_vertex_color_depth()
-	# Planar quad meshes (unit half-size 1.0 — scale at draw time by PLANE_HALF * s).
-	plane_quad_mesh_xy = _build_plane_quad_mesh(Vector3.RIGHT, Vector3.UP)   # XY plane
-	plane_quad_mesh_yz = _build_plane_quad_mesh(Vector3.UP, Vector3.BACK)    # YZ plane
-	plane_quad_mesh_xz = _build_plane_quad_mesh(Vector3.RIGHT, Vector3.BACK) # XZ plane
-	# Scale cube mesh (unit half-size 1.0 — scale at draw time by SCALE_CUBE_HALF * s).
-	scale_cube_mesh = _build_scale_cube_mesh()
+
+
+func _setup_handles() -> void:
+	handle_meshes = GoBuildHandles.build_meshes()
+	pivot_mesh = GoBuildHandles.build_pivot_mesh()
+	mat_pivot = _handle_mat(Color(1.0, 0.85, 0.2))
+	var colors: Array[Color] = [COLOR_AXIS_X, COLOR_AXIS_Y, COLOR_AXIS_Z]
+	for i: int in 3:
+		var color: Color = colors[i]
+		for offset: int in [AXIS_HANDLE_OFFSET, ROT_HANDLE_OFFSET, SCALE_HANDLE_OFFSET]:
+			mats_handle[offset + i] = _handle_mat(color)
+		# XY, YZ and XZ have the colour of the axis that they do not move along.
+		color = colors[(i + 2) % 3]
+		mats_handle[PLANE_HANDLE_OFFSET + i] = _handle_mat(Color(color, 0.4))
+	for id: int in [VIEW_PLANE_HANDLE_ID, UNIFORM_SCALE_HANDLE_ID]:
+		mats_handle[id] = _handle_mat(Color(0.9, 0.9, 0.9, 0.4), true)
+	for id: int in mats_handle:
+		mats_handle_hover[id] = _handle_mat(Color.WHITE, id >= VIEW_PLANE_HANDLE_ID)
+		mats_handle_hover[id].render_priority = 4
+
 
 func _get_gizmo_name() -> String:
 	return "GoBuild"
@@ -455,80 +372,28 @@ static func _get_snap_step() -> float:
 
 
 # ---------------------------------------------------------------------------
-# Handle position query — used by plugin.gd for click hit-testing
-# ---------------------------------------------------------------------------
-
-## Return the world-space positions of the six transform handles (3 translate
-## tips + 3 rotate-ring dots) for the current selection on [param node].
-##
-## Returns an empty array when the mode is OBJECT, the selection is empty, or
-## no mesh is present.  Positions are scaled for constant screen size.
-func get_transform_handle_world_positions(node: GoBuildMeshInstance) -> Array[Vector3]:
-	var sel: SelectionManager = node.selection
-	if sel.get_mode() == SelectionManager.Mode.OBJECT or sel.is_empty():
-		return []
-	var gbm: GoBuildMesh = node.go_build_mesh
-	if gbm == null:
-		return []
-
-	var lc: Vector3 = GoBuildTransformHelpers.selection_center(node)
-	if not lc.is_finite():
-		return []
-	var gt: Transform3D = node.global_transform
-	var s: float = compute_world_gizmo_scale(gt * lc)
-	var arr: float = ARROW_LENGTH * s
-	var ring: float = ROT_RING_RADIUS * s
-
-	var inv_basis: Basis = Basis()
-	if transform_space == TransformSpace.WORLD:
-		inv_basis = gt.basis.inverse()
-	var axis_x := inv_basis * Vector3.RIGHT
-	var axis_y := inv_basis * Vector3.UP
-	var axis_z := inv_basis * Vector3.BACK
-
-	var result: Array[Vector3] = [
-		gt * (lc + axis_x * arr),                # translate X tip
-		gt * (lc + axis_y * arr),                # translate Y tip
-		gt * (lc + axis_z * arr),                # translate Z tip
-		gt * (lc + axis_y * ring),               # rotate X ring dot
-		gt * (lc + axis_z * ring),               # rotate Y ring dot
-		gt * (lc + axis_x * ring),               # rotate Z ring dot
-	]
-	return result
-
-
-# ---------------------------------------------------------------------------
 # Camera / scale helpers
 # ---------------------------------------------------------------------------
 
-## Return the [Camera3D] for the primary 3D editor viewport.
+## Return the [Camera3D] of the 3D editor viewport that was used last.
 ## Returns [code]null[/code] during plugin load or if the viewport is unavailable.
 func get_editor_camera() -> Camera3D:
+	if _editor_plugin != null:
+		return _editor_plugin.call("view_camera")
 	var vp: SubViewport = EditorInterface.get_editor_viewport_3d(0)
 	if vp == null:
 		return null
 	return vp.get_camera_3d()
 
 
-## Return a uniform scale so gizmo elements at their base sizes appear at a
-## roughly constant screen size independent of camera distance.
-##
-## [param world_centroid] is the world-space point to measure distance from.
-func compute_world_gizmo_scale(world_centroid: Vector3) -> float:
-	var cam: Camera3D = get_editor_camera()
-	if cam == null:
-		return 1.0
-	var dist: float = cam.global_position.distance_to(world_centroid)
-	if cam.projection == Camera3D.PROJECTION_PERSPECTIVE:
-		return maxf(dist * tan(deg_to_rad(cam.fov * 0.5)) * GIZMO_SCREEN_FACTOR, 0.01)
-	return maxf(cam.size * GIZMO_ORTHO_SCALE, 0.01)
-
-
-## Convenience wrapper: compute gizmo scale using the node's global position
-## as the world-centroid approximation (avoids recomputing the selection centroid).
-func compute_node_gizmo_scale(node: GoBuildMeshInstance) -> float:
-	return compute_world_gizmo_scale(node.global_position)
-
+## How far dragging a value should go in world space, by how far away the selection of
+## [param node] is.  Works from inside a room too, where that may be behind the camera.
+func compute_drag_scale(node: GoBuildMeshInstance) -> float:
+	var camera: Camera3D = get_editor_camera()
+	var at: Vector3 = node.global_transform * get_selection_local_centroid(node)
+	if camera == null or camera.projection != Camera3D.PROJECTION_PERSPECTIVE:
+		return GoBuildHandles.scale_at(camera, at)
+	return maxf(GoBuildHandles.factor(camera) * camera.global_position.distance_to(at), 0.01)
 
 
 ## Where the transform handles of [param node] are, in mesh space, or
@@ -538,54 +403,19 @@ func get_selection_local_centroid(node: GoBuildMeshInstance) -> Vector3:
 	return center if center.is_finite() else Vector3.ZERO
 
 
-## Build a canonical unit-scale cone [ArrayMesh] for [param axis_dir].
-#### Canonical layout: base centre at the local origin, apex at
-## [code]axis_dir * CONE_HEIGHT[/code], base radius [code]_CONE_RADIUS[/code].
-## Built once per axis in [method setup] and cached in [member cone_mesh_x] /
-## [member cone_mesh_y] / [member cone_mesh_z].
-##
-## [GoBuildGizmo._draw_transform_handles] applies a [Transform3D] at draw time
-## — [code]Basis().scaled(Vector3.ONE * s)[/code] for the gizmo scale and a
-## translation that puts the apex exactly at the arrow tip — rather than
-## rebuilding the mesh each redraw.
-static func _build_unit_cone(axis_dir: Vector3) -> ArrayMesh:
-	var apex: Vector3       = axis_dir * CONE_HEIGHT
-	var base_center         := Vector3.ZERO
-	var raw_perp: Vector3   = axis_dir.cross(Vector3.UP)
-	var perp1: Vector3
-	if raw_perp.length_squared() < 0.001:
-		perp1 = axis_dir.cross(Vector3.RIGHT).normalized()
-	else:
-		perp1 = raw_perp.normalized()
-	var perp2: Vector3 = axis_dir.cross(perp1).normalized()
-
-	var verts := PackedVector3Array()
-	verts.resize(_CONE_SEGMENTS * 6)
-	var vi := 0
-	for i: int in _CONE_SEGMENTS:
-		var a0: float = float(i)     / _CONE_SEGMENTS * TAU
-		var a1: float = float(i + 1) / _CONE_SEGMENTS * TAU
-		var rim0: Vector3 = base_center + (perp1 * cos(a0) + perp2 * sin(a0)) * _CONE_RADIUS
-		var rim1: Vector3 = base_center + (perp1 * cos(a1) + perp2 * sin(a1)) * _CONE_RADIUS
-		verts[vi]     = apex;        verts[vi + 1] = rim0;        verts[vi + 2] = rim1
-		verts[vi + 3] = base_center; verts[vi + 4] = rim1;        verts[vi + 5] = rim0
-		vi += 6
-
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
-
-
-## Create an unshaded line material.
-func _line_mat(color: Color) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode    = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color    = color
-	mat.render_priority = 1
+## Create a material for a transform handle: on top of everything, and with the same size on
+## screen in every view.  See [GoBuildHandles].
+func _handle_mat(color: Color, faces_camera: bool = false) -> StandardMaterial3D:
+	var mat: StandardMaterial3D = _cone_mat(color)
+	mat.fixed_size = true
+	if color.a < 1.0:
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.render_priority = 3
+	if faces_camera:
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.billboard_keep_scale = true
 	return mat
+
 
 ## Create an unshaded billboard point material rendered on top of geometry.
 func _point_mat(color: Color) -> StandardMaterial3D:
@@ -680,64 +510,3 @@ func _cone_mat_vertex_color_depth() -> StandardMaterial3D:
 	mat.cull_mode              = BaseMaterial3D.CULL_DISABLED
 	mat.render_priority        = 0
 	return mat
-
-
-## Create a semi-transparent filled material for planar drag handles.
-## Double-sided so the square is visible from both sides.  Alpha = 40 % so
-## the mesh geometry shows through and the square reads as a drag zone.
-func _plane_mat(color: Color) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode    = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color    = Color(color.r, color.g, color.b, 0.4)
-	mat.transparency    = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode       = BaseMaterial3D.CULL_DISABLED
-	mat.no_depth_test   = true
-	mat.render_priority = 3
-	return mat
-
-
-## Build a canonical unit-half-size (corners at ±1) quad mesh in the plane
-## defined by unit vectors [param u] and [param v].
-## Scale and position at draw time via [Transform3D].
-static func _build_plane_quad_mesh(u: Vector3, v: Vector3) -> ArrayMesh:
-	var verts := PackedVector3Array([
-		-u - v,  u - v,  u + v,
-		-u - v,  u + v, -u + v,
-	])
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
-
-## Build a canonical unit-half-size (corners at ±1) axis-aligned solid cube mesh.
-## Used for the scale handles.  Scale and position at draw time via [Transform3D].
-static func _build_scale_cube_mesh() -> ArrayMesh:
-	var h: float = 1.0
-	var verts := PackedVector3Array([
-		# +X face
-		Vector3(h,-h,-h), Vector3(h, h,-h), Vector3(h, h, h),
-		Vector3(h,-h,-h), Vector3(h, h, h), Vector3(h,-h, h),
-		# -X face
-		Vector3(-h,-h, h), Vector3(-h, h, h), Vector3(-h, h,-h),
-		Vector3(-h,-h, h), Vector3(-h, h,-h), Vector3(-h,-h,-h),
-		# +Y face
-		Vector3(-h, h,-h), Vector3(-h, h, h), Vector3(h, h, h),
-		Vector3(-h, h,-h), Vector3(h, h, h), Vector3(h, h,-h),
-		# -Y face
-		Vector3(-h,-h, h), Vector3(-h,-h,-h), Vector3(h,-h,-h),
-		Vector3(-h,-h, h), Vector3(h,-h,-h), Vector3(h,-h, h),
-		# +Z face
-		Vector3(-h,-h, h), Vector3(h,-h, h), Vector3(h, h, h),
-		Vector3(-h,-h, h), Vector3(h, h, h), Vector3(-h, h, h),
-		# -Z face
-		Vector3(h,-h,-h), Vector3(-h,-h,-h), Vector3(-h, h,-h),
-		Vector3(h,-h,-h), Vector3(-h, h,-h), Vector3(h, h,-h),
-	])
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh

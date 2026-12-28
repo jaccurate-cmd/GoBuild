@@ -25,230 +25,38 @@ const _EDGE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_edge
 const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _VISIBLE_FACES_SCRIPT := preload("res://addons/go_build/core/visible_faces.gd")
+const _HANDLES_SCRIPT       := preload("res://addons/go_build/core/go_build_handles.gd")
 
-## Screen-space radius (px) within which a vertex handle is selectable.
-## This constant is a fixed fallback used in headless / test contexts where
-## no real camera viewport is available.  Runtime code calls
-## [method compute_vertex_pick_radius_from_world] instead so the hitbox matches
-## the drawn cube at every viewport size.
-const VERTEX_PICK_RADIUS_PX: float = 12.0
-
-## Half-size of the vertex cube widget in local mesh space.
-## Centralised in [constant GoBuildConstants.VERTEX_CUBE_HALF].
-const VERTEX_CUBE_HALF: float = GoBuildConstants.VERTEX_CUBE_HALF
-
-## Gizmo scale factors — centralised in [GoBuildConstants].
-const _GIZMO_SCREEN_FACTOR: float = GoBuildConstants.GIZMO_SCREEN_FACTOR
-const _GIZMO_ORTHO_SCALE:   float = GoBuildConstants.GIZMO_ORTHO_SCALE
-
-## Ratio of edge pick half-width to vertex cube half-size.
-## Centralised in [constant GoBuildConstants.EDGE_PICK_RIBBON_RATIO].
-const _EDGE_RIBBON_RATIO: float = GoBuildConstants.EDGE_PICK_RIBBON_RATIO
-
-## Screen-space radius (px) fallback for headless / test contexts where
-## no camera is available.
-const EDGE_PICK_RADIUS_PX: float = 8.0
-
-## Minimum pick radius below which we fall back to a comfortable floor.
-## Prevents the pick target from becoming unusably tiny at extreme zoom.
-## 10 px is roughly the size of a fingertip touch target on a standard display.
+## No pick radius is smaller than this, in pixels.  It is roughly the size of a fingertip.
 const _MIN_PICK_RADIUS_PX: float = 10.0
 
-## Multiplier applied to the projected visual half-size for vertex picking.
-##
-## The projection measures the screen distance from cube centre to the (1,1,1)
-## corner — this is the 3D diagonal on screen.  The drawn face diagonal varies
-## with viewing angle but is always ≤ the 3D diagonal, so multiplying by
-## [constant _CUBE_CIRCUMSCRIBE] guarantees the hit target covers the face.
-##
-## A value of 2.0 gives a click target twice the 3D diagonal (≈ 2.8× the face
-## diagonal), which is comfortably generous and matches common DCC tool UX where
-## the click target is noticeably larger than the drawn element.
-const _CUBE_CIRCUMSCRIBE: float = 2.0
-
-## Same multiplier for edge ribbon picking.  The prism has 3 faces so the
-## visual extent is wider than a single flat ribbon; the multiplier can be
-## slightly smaller than for vertices.
-const _RIBBON_CIRCUMSCRIBE: float = 1.5
+## How much further than the corner of its mark a vertex can be picked, and how much further
+## than the side of its mark an edge can.
+const _VERTEX_REACH: float = 2.0
+const _EDGE_REACH: float = 1.5
 
 
-## Compute the vertex pick radius in pixels by projecting the visual cube
-## corner to screen, accounting for the node's transform.
-##
-## Projects a local-space offset through the full global transform so that
-## non-uniform scale and rotation are correctly reflected in the pick size.
-## This guarantees the pick radius stays in sync with the drawn cube at
-## every viewport resolution, zoom level, and camera mode.
-##
-## [param camera] is the editor camera.
-## [param gt] is the node's global transform (local → world).
-## [param local_pos] is the vertex position in local (mesh) space.
-## [param gizmo_scale] is the world-space gizmo scale factor.
-##
-## Falls back to [constant VERTEX_PICK_RADIUS_PX] when the camera or its
-## viewport is unavailable (headless / unit-test contexts).
-static func compute_vertex_pick_radius_from_local(
-		camera: Camera3D,
-		gt: Transform3D,
-		local_pos: Vector3,
-		gizmo_scale: float,
-) -> float:
-	if camera == null:
-		return VERTEX_PICK_RADIUS_PX
-	var world_pos: Vector3 = gt * local_pos
-	if not camera.is_position_in_frustum(world_pos):
-		return VERTEX_PICK_RADIUS_PX
-	var centre_screen: Vector2 = camera.unproject_position(world_pos)
-	# Project a local-space corner offset through the full global transform.
-	# This correctly accounts for rotation and non-uniform scale.
-	var corner_local: Vector3 = local_pos + Vector3.ONE * (VERTEX_CUBE_HALF * gizmo_scale)
-	var corner_world: Vector3 = gt * corner_local
-	if not camera.is_position_in_frustum(corner_world):
-		return _fallback_vertex_pick_radius(camera)
-	var corner_screen: Vector2 = camera.unproject_position(corner_world)
-	var projected_half_px: float = centre_screen.distance_to(corner_screen)
-	var pick_r: float = maxf(projected_half_px * _CUBE_CIRCUMSCRIBE, _MIN_PICK_RADIUS_PX)
-	return pick_r
+## How far from a vertex a click still picks it, in pixels.  The marks are equally large
+## everywhere in the view, so this is too.
+static func vertex_pick_radius(camera: Camera3D) -> float:
+	return _pick_radius(camera, GoBuildConstants.VERTEX_CUBE_HALF * _VERTEX_REACH)
 
 
-## Compatibility wrapper: compute pick radius from a world-space position.
-## Used by callers that don't have a local position.
-## Prefers [method compute_vertex_pick_radius_from_local] when the local
-## position and transform are available.
-static func compute_vertex_pick_radius_from_world(
-		camera: Camera3D,
-		world_pos: Vector3,
-		gizmo_scale: float,
-) -> float:
-	if camera == null:
-		return VERTEX_PICK_RADIUS_PX
-	if not camera.is_position_in_frustum(world_pos):
-		return VERTEX_PICK_RADIUS_PX
-	var centre_screen: Vector2 = camera.unproject_position(world_pos)
-	var corner_world: Vector3 = world_pos + Vector3.ONE * (VERTEX_CUBE_HALF * gizmo_scale)
-	if not camera.is_position_in_frustum(corner_world):
-		return _fallback_vertex_pick_radius(camera)
-	var corner_screen: Vector2 = camera.unproject_position(corner_world)
-	var projected_half_px: float = centre_screen.distance_to(corner_screen)
-	var pick_r: float = maxf(projected_half_px * _CUBE_CIRCUMSCRIBE, _MIN_PICK_RADIUS_PX)
-	return pick_r
+## Like [method vertex_pick_radius], for edges.
+static func edge_pick_radius(camera: Camera3D) -> float:
+	return _pick_radius(camera, GoBuildConstants.VERTEX_CUBE_HALF
+			* GoBuildConstants.EDGE_PICK_RIBBON_RATIO * _EDGE_REACH)
 
 
-## Compute the edge pick radius in pixels by projecting a local-space offset
-## through the node's transform, matching the ribbon half-width.
-static func compute_edge_pick_radius_from_local(
-		camera: Camera3D,
-		gt: Transform3D,
-		local_pos: Vector3,
-		gizmo_scale: float,
-) -> float:
-	if camera == null:
-		return EDGE_PICK_RADIUS_PX
-	var world_pos: Vector3 = gt * local_pos
-	if not camera.is_position_in_frustum(world_pos):
-		return EDGE_PICK_RADIUS_PX
-	var centre_screen: Vector2 = camera.unproject_position(world_pos)
-	var edge_local: Vector3 = local_pos + Vector3.ONE * (
-			VERTEX_CUBE_HALF * _EDGE_RIBBON_RATIO * gizmo_scale)
-	var edge_world: Vector3 = gt * edge_local
-	if not camera.is_position_in_frustum(edge_world):
-		return _fallback_edge_pick_radius(camera)
-	var edge_screen: Vector2 = camera.unproject_position(edge_world)
-	var projected_half_px: float = centre_screen.distance_to(edge_screen)
-	var pick_r: float = maxf(projected_half_px * _RIBBON_CIRCUMSCRIBE, _MIN_PICK_RADIUS_PX)
-	return pick_r
-
-
-## Compatibility wrapper: compute edge pick radius from a world-space position.
-static func compute_edge_pick_radius_from_world(
-		camera: Camera3D,
-		world_pos: Vector3,
-		gizmo_scale: float,
-) -> float:
-	if camera == null:
-		return EDGE_PICK_RADIUS_PX
-	if not camera.is_position_in_frustum(world_pos):
-		return EDGE_PICK_RADIUS_PX
-	var centre_screen: Vector2 = camera.unproject_position(world_pos)
-	var edge_world: Vector3 = world_pos + Vector3.ONE * (
-			VERTEX_CUBE_HALF * _EDGE_RIBBON_RATIO * gizmo_scale)
-	if not camera.is_position_in_frustum(edge_world):
-		return _fallback_edge_pick_radius(camera)
-	var edge_screen: Vector2 = camera.unproject_position(edge_world)
-	var projected_half_px: float = centre_screen.distance_to(edge_screen)
-	var pick_r: float = maxf(projected_half_px * _RIBBON_CIRCUMSCRIBE, _MIN_PICK_RADIUS_PX)
-	return pick_r
-
-
-## Formula-based fallback for headless/test contexts.
-## Derived from the same constants used by the gizmo scale formula.
-static func _fallback_vertex_pick_radius(camera: Camera3D) -> float:
-	if camera == null:
-		return VERTEX_PICK_RADIUS_PX
-	var vp: Viewport = camera.get_viewport()
-	if vp == null:
-		return VERTEX_PICK_RADIUS_PX
-	var h: float = vp.get_visible_rect().size.y
-	if h < 1.0:
-		return VERTEX_PICK_RADIUS_PX
-	var half_px: float
+## The length on screen of the diagonal of a cube with sides of [param size], in units of
+## [method GoBuildHandles.scale_at].
+static func _pick_radius(camera: Camera3D, size: float) -> float:
+	var height: float = camera.get_viewport().get_visible_rect().size.y
+	# From the middle to the top of the view is this many units.
+	var units: float = 1.0 / GoBuildHandles.factor(camera)
 	if camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
-		half_px = VERTEX_CUBE_HALF * _GIZMO_SCREEN_FACTOR * h * 0.5
-	else:
-		half_px = VERTEX_CUBE_HALF * _GIZMO_ORTHO_SCALE * h
-	return maxf(half_px * _CUBE_CIRCUMSCRIBE, _MIN_PICK_RADIUS_PX)
-
-
-static func _fallback_edge_pick_radius(camera: Camera3D) -> float:
-	if camera == null:
-		return EDGE_PICK_RADIUS_PX
-	var vp: Viewport = camera.get_viewport()
-	if vp == null:
-		return EDGE_PICK_RADIUS_PX
-	var h: float = vp.get_visible_rect().size.y
-	if h < 1.0:
-		return EDGE_PICK_RADIUS_PX
-	var half_px: float
-	if camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
-		half_px = VERTEX_CUBE_HALF * _EDGE_RIBBON_RATIO * _GIZMO_SCREEN_FACTOR * h * 0.5
-	else:
-		half_px = VERTEX_CUBE_HALF * _EDGE_RIBBON_RATIO * _GIZMO_ORTHO_SCALE * h
-	return maxf(half_px * _RIBBON_CIRCUMSCRIBE, _MIN_PICK_RADIUS_PX)
-
-
-## How far in front of [param camera] the nearest vertex is, or its near plane if that is
-## further.
-static func _nearest_depth(camera: Camera3D, gt: Transform3D, gbm: GoBuildMesh) -> float:
-	if camera == null:
-		return 0.0
-	var ahead := Plane(-camera.global_basis.z.normalized(), camera.global_position)
-	var depth: float = INF
-	var bounds: AABB = gbm.get_bounds()
-	for corner: int in 8:
-		depth = minf(depth, ahead.distance_to(gt * bounds.get_endpoint(corner)))
-	return maxf(depth, camera.near)
-
-
-## At least the largest pick radius that any vertex or edge can have in this view, to rule out
-## most of them before working out their own.  [param offset] is what
-## [method compute_vertex_pick_radius_from_local] or the one for edges projects, in the world,
-## times its multiplier, and [param fallback] what it returns when it cannot.
-## [param depth] is how far in front of the camera the nearest vertex is.
-static func _largest_pick_radius(
-		camera: Camera3D, offset: Vector3, fallback: float, depth: float) -> float:
-	if camera == null or camera.get_viewport() == null \
-			or camera.projection == Camera3D.PROJECTION_FRUSTUM:
-		return INF
-	var size: Vector2 = camera.get_viewport().get_visible_rect().size
-	# The field of view and the size count for the height or the width of the view.
-	var longest: float = maxf(size.x, size.y)
-	var pixels: float = longest / camera.size
-	if camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
-		var slope: float = tan(deg_to_rad(camera.fov * 0.5))
-		var to_corner: float = slope * size.length() / minf(size.x, size.y)
-		pixels = longest * 0.5 / slope * (1.0 + to_corner) \
-				/ maxf(depth - offset.length(), camera.near)
-	return maxf(offset.length() * pixels * 1.1, maxf(fallback, VERTEX_PICK_RADIUS_PX))
+		units *= tan(deg_to_rad(camera.fov * 0.5))
+	return maxf(size * sqrt(3.0) * height * 0.5 / units, _MIN_PICK_RADIUS_PX)
 
 
 # ---------------------------------------------------------------------------
@@ -267,10 +75,10 @@ static func _largest_pick_radius(
 ## a [param gbm] with up-to-date edges (call [method GoBuildMesh.rebuild_edges]
 ## before using occlusion culling).
 ##
-## When [param threshold_px] is [code]-1.0[/code] (default), each vertex gets its
-## own pick radius computed from its local-space offset through the node's
-## global transform.  This correctly handles perspective (closer vertices appear
-## larger) and non-uniform scale / rotation on the node.
+## When [param cull_backfaces] is true, vertices are skipped if all their faces are turned away.
+##
+## When [param threshold_px] is [code]-1.0[/code] (default), it is
+## [method vertex_pick_radius].
 static func find_nearest_vertex(
 		camera: Camera3D,
 		click_pos: Vector2,
@@ -278,13 +86,11 @@ static func find_nearest_vertex(
 		gbm: GoBuildMesh,
 		threshold_px: float = -1.0,
 		cull_occluded: bool = false,
+		cull_backfaces: bool = false,
 ) -> int:
 	var gt: Transform3D = node.global_transform
-	var gizmo_scale: float = _compute_gizmo_scale_at(camera, node.global_position)
-	var use_per_vertex: bool = threshold_px < 0.0
-	var global_pick_r: float
-	if not use_per_vertex:
-		global_pick_r = threshold_px
+	if threshold_px < 0.0:
+		threshold_px = vertex_pick_radius(camera)
 
 	# Pre-compute the nearest face distance for occlusion culling.
 	var occlude_t: float = INF
@@ -295,9 +101,7 @@ static func find_nearest_vertex(
 	var ray_origin: Vector3 = inv_gt * camera.project_ray_origin(click_pos)
 	var ray_dir: Vector3 = (inv_gt.basis * camera.project_ray_normal(click_pos)).normalized()
 
-	var reach_sq: float = pow(threshold_px if not use_per_vertex else _largest_pick_radius(
-			camera, gt.basis * Vector3.ONE * VERTEX_CUBE_HALF * gizmo_scale * _CUBE_CIRCUMSCRIBE,
-			_fallback_vertex_pick_radius(camera), _nearest_depth(camera, gt, gbm)), 2.0)
+	var reach_sq: float = threshold_px * threshold_px
 
 	# The nearest come first, because the rest is slow.
 	var candidates: Array[Array] = []
@@ -308,12 +112,14 @@ static func find_nearest_vertex(
 			candidates.append([distance_sq, idx])
 	candidates.sort()
 
+	var view: Callable = GoBuildVisibleFaces.view_from(camera, node)
 	for candidate: Array in candidates:
-		var dist_sq: float = candidate[0]
 		var idx: int = candidate[1]
 		var local_pos: Vector3 = gbm.vertices[idx]
 		var world_pos: Vector3 = gt * local_pos
 		if not camera.is_position_in_frustum(world_pos) or gbm.is_vertex_hidden(idx):
+			continue
+		if cull_backfaces and _are_turned_away(gbm, gbm.faces_of_vertex(idx), view):
 			continue
 		if cull_occluded:
 			# Compute the parametric t of this vertex along the camera ray.
@@ -324,14 +130,7 @@ static func find_nearest_vertex(
 				var t_v: float = diff.dot(ray_dir) / denom
 				if t_v > occlude_t + 0.001:
 					continue
-		var pick_r: float
-		if use_per_vertex:
-			pick_r = compute_vertex_pick_radius_from_local(
-					camera, gt, local_pos, gizmo_scale)
-		else:
-			pick_r = global_pick_r
-		if dist_sq <= pick_r * pick_r:
-			return idx
+		return idx
 	return -1
 
 
@@ -347,9 +146,10 @@ static func find_nearest_vertex(
 ## front-facing face along the camera ray is closer to the camera than the
 ## edge's midpoint.
 ##
-## When [param threshold_px] is [code]-1.0[/code] (default), the edge pick radius
-## is computed per-edge-midpoint through the node's global transform so it
-## correctly accounts for perspective and non-uniform scale.
+## When [param cull_backfaces] is true, edges are skipped if all their faces are turned away.
+##
+## When [param threshold_px] is [code]-1.0[/code] (default), it is
+## [method edge_pick_radius].
 ##
 ## Of open edges in the same place, the one whose face is under [param click_pos] counts, so
 ## that each can be picked from its own side.
@@ -360,13 +160,11 @@ static func find_nearest_edge(
 		gbm: GoBuildMesh,
 		threshold_px: float = -1.0,
 		cull_occluded: bool = false,
+		cull_backfaces: bool = false,
 ) -> int:
 	var gt: Transform3D = node.global_transform
-	var gizmo_scale: float = _compute_gizmo_scale_at(camera, node.global_position)
-	var use_per_edge: bool = threshold_px < 0.0
-	var global_pick_r: float
-	if not use_per_edge:
-		global_pick_r = threshold_px
+	if threshold_px < 0.0:
+		threshold_px = edge_pick_radius(camera)
 
 	# Pre-compute the nearest face distance for occlusion culling.
 	var occlude_t: float = INF
@@ -382,13 +180,9 @@ static func find_nearest_edge(
 		denom = ray_dir.dot(ray_dir)
 
 	var best_idx: int = -1
-	var reach: float = threshold_px if not use_per_edge else _largest_pick_radius(
-			camera, gt.basis * Vector3.ONE * VERTEX_CUBE_HALF * _EDGE_RIBBON_RATIO * gizmo_scale
-			* _RIBBON_CIRCUMSCRIBE,
-			_fallback_edge_pick_radius(camera), _nearest_depth(camera, gt, gbm))
 	# One pixel more, for rounding.
-	var low: Vector2 = click_pos - Vector2.ONE * (reach + 1.0)
-	var high: Vector2 = click_pos + Vector2.ONE * (reach + 1.0)
+	var low: Vector2 = click_pos - Vector2.ONE * (threshold_px + 1.0)
+	var high: Vector2 = click_pos + Vector2.ONE * (threshold_px + 1.0)
 	var on_screen := PackedVector2Array()
 	# On which sides of the square around the mouse each vertex is, as one bit per side.
 	var sides := PackedByteArray()
@@ -406,19 +200,20 @@ static func find_nearest_edge(
 			continue  # Both ends are on the same side of the square.
 		var distance: float = point_to_segment_dist(
 				click_pos, on_screen[edge.vertex_a], on_screen[edge.vertex_b])
-		if distance <= reach:
+		if distance < threshold_px:
 			candidates.append([distance, idx])
 	candidates.sort()
 
+	var view: Callable = GoBuildVisibleFaces.view_from(camera, node)
 	for candidate: Array in candidates:
-		var dist: float = candidate[0]
 		var idx: int = candidate[1]
 		var edge: GoBuildEdge = gbm.edges[idx]
 		var wa: Vector3 = gt * gbm.vertices[edge.vertex_a]
 		var wb: Vector3 = gt * gbm.vertices[edge.vertex_b]
 		if not camera.is_position_in_frustum(wa) and not camera.is_position_in_frustum(wb):
 			continue
-		if gbm.is_edge_hidden(idx):
+		if gbm.is_edge_hidden(idx) \
+				or cull_backfaces and _are_turned_away(gbm, edge.face_indices, view):
 			continue
 		if cull_occluded:
 			# An edge is pickable if EITHER endpoint is in front of the nearest
@@ -435,24 +230,16 @@ static func find_nearest_edge(
 			var b_occluded: bool = t_b > occlude_t + 0.001
 			if a_occluded and b_occluded:
 				continue
-		var pick_r: float
-		if use_per_edge:
-			var mid_local: Vector3 = (
-					gbm.vertices[edge.vertex_a] + gbm.vertices[edge.vertex_b]) * 0.5
-			pick_r = compute_edge_pick_radius_from_local(
-					camera, gt, mid_local, gizmo_scale)
-		else:
-			pick_r = global_pick_r
-		if dist < pick_r:
-			best_idx = idx
-			break
+		best_idx = idx
+		break
 
 	if best_idx == -1 or not gbm.edges[best_idx].is_boundary():
 		return best_idx
 	var twins: Array[int] = gbm.find_edges_touching(best_idx)
 	if twins.is_empty():
 		return best_idx
-	var face: int = find_nearest_face(camera, click_pos, node, gbm, cull_occluded)
+	var face: int = find_nearest_face(
+			camera, click_pos, node, gbm, cull_occluded or cull_backfaces)
 	for twin: int in twins:
 		if gbm.edges[twin].face_indices.has(face):
 			return twin
@@ -467,12 +254,12 @@ static func find_nearest_edge(
 ## through [param click_pos], or [code]-1[/code] if no face is hit.
 ##
 ## When [param cull_backfaces] is true, faces whose outward normal faces away
-## from the camera (backfaces) are skipped.  This matches the visual behaviour
-## when X-ray mode is off — the user can only click on faces they can see.
+## from the camera (backfaces) are skipped, as they are not drawn.
 ##
 ## Uses Möller–Trumbore ray–triangle intersection against the same triangles
 ## that are rendered, so concave faces pick correctly.  When [param cull_backfaces] is false the
-## intersection is two-sided (default).
+## intersection is two-sided (default).  Of two faces in the same place, the one that is turned
+## to the camera counts.
 static func find_nearest_face(
 		camera: Camera3D,
 		click_pos: Vector2,
@@ -526,9 +313,15 @@ static func _nearest_face_hit(
 	var ray_origin: Vector3 = inv_gt * camera.project_ray_origin(click_pos)
 	# Normalise after basis transform to handle non-uniform scale gracefully.
 	var ray_dir: Vector3 = (inv_gt.basis * camera.project_ray_normal(click_pos)).normalized()
+	# Start near the mesh: an orthogonal camera can be kilometres away, where rounding is coarse.
+	var box: AABB = gbm.get_bounds()
+	var ahead: float = maxf(
+			(box.get_center() - ray_origin).dot(ray_dir) - box.size.length(), 0.0)
+	ray_origin += ray_dir * ahead
 
 	var best_idx: int = -1
 	var best_t: float = INF
+	var is_best_away: bool = false
 	var bounds: Array[AABB] = gbm.get_face_bounds()
 	for idx: int in gbm.faces.size():
 		if bounds[idx].intersects_ray(ray_origin, ray_dir) == null:
@@ -543,10 +336,17 @@ static func _nearest_face_hit(
 					gbm.vertices[face.vertex_indices[tri[0]]],
 					gbm.vertices[face.vertex_indices[tri[1]]],
 					gbm.vertices[face.vertex_indices[tri[2]]])
-			if t >= 0.0 and t < best_t:
+			# Room for rounding, or either of two faces in the same place could be the nearest.
+			var margin: float = 1e-5 * (1.0 + t)
+			if t < 0.0 or t > best_t + margin:
+				continue
+			var is_away: bool = ray_dir.dot(gbm.compute_face_normal(face)) >= 0.0
+			if t < best_t - margin or is_best_away and not is_away \
+					or t < best_t and is_best_away == is_away:
 				best_t = t
 				best_idx = idx
-	return {"face": best_idx, "t": best_t, "point": ray_origin + ray_dir * best_t}
+				is_best_away = is_away
+	return {"face": best_idx, "t": best_t + ahead, "point": ray_origin + ray_dir * best_t}
 
 
 ## Return the parametric distance [code]t[/code] of the nearest face hit along the
@@ -597,6 +397,8 @@ static func nearest_face_world_hit(
 ## Uses parametric ray distance for accurate depth comparison instead of
 ## centroid-to-camera distance, which can be inaccurate for large faces.
 ##
+## When [param cull_backfaces] is true, faces that are turned away do not count.
+##
 ## Returns [code]null[/code] when no closer mesh is found.
 static func find_occluding_mesh(
 		camera: Camera3D,
@@ -604,6 +406,7 @@ static func find_occluding_mesh(
 		edited_node: GoBuildMeshInstance,
 		face_idx: int,
 		scene_root: Node,
+		cull_backfaces: bool = false,
 ) -> GoBuildMeshInstance:
 	var gbm: GoBuildMesh = edited_node.go_build_mesh
 	if gbm == null or face_idx < 0 or face_idx >= gbm.faces.size():
@@ -613,7 +416,7 @@ static func find_occluding_mesh(
 	# as the reference depth, then check whether any other GoBuild mesh has
 	# a face intersection that is closer to the camera.
 	var edited_t: float = nearest_face_distance(
-			camera, click_pos, edited_node, gbm, false)
+			camera, click_pos, edited_node, gbm, cull_backfaces)
 
 	if scene_root == null:
 		return null
@@ -633,7 +436,7 @@ static func find_occluding_mesh(
 		if mi.get_aabb().intersects_ray(lf, ld) == null:
 			continue
 		var other_t: float = nearest_face_distance(
-				camera, click_pos, mi, mi.go_build_mesh, false)
+				camera, click_pos, mi, mi.go_build_mesh, cull_backfaces)
 		if other_t < edited_t and other_t < best_other_t:
 			best_other_t = other_t
 			best_other = mi
@@ -650,23 +453,25 @@ static func find_occluding_mesh(
 ##
 ## Vertices behind the camera are skipped via [method Camera3D.is_position_in_frustum].
 ## With [param seen], for when X-ray mode is off, hidden vertices are skipped.
+## With [param cull_backfaces], those with all their faces turned away are.
 static func find_vertices_in_area(
 		camera: Camera3D,
 		area: PackedVector2Array,
 		node: GoBuildMeshInstance,
 		gbm: GoBuildMesh,
 		seen: GoBuildVisibleFaces = null,
+		cull_backfaces: bool = false,
 ) -> Array[int]:
 	var result: Array[int] = []
 	var gt: Transform3D = node.global_transform
+	var view: Callable = GoBuildVisibleFaces.view_from(camera, node)
 
 	for idx: int in gbm.vertices.size():
 		var local_pos: Vector3 = gbm.vertices[idx]
 		var world_pos: Vector3 = gt * local_pos
-		if not camera.is_position_in_frustum(world_pos):
+		if gbm.is_vertex_hidden(idx) or not _is_in_area(camera, world_pos, area):
 			continue
-		if gbm.is_vertex_hidden(idx) or not Geometry2D.is_point_in_polygon(
-				camera.unproject_position(world_pos), area):
+		if cull_backfaces and _are_turned_away(gbm, gbm.faces_of_vertex(idx), view):
 			continue
 		if seen != null and not _is_point_seen(camera, node, gbm, seen, world_pos):
 			continue
@@ -678,26 +483,30 @@ static func find_vertices_in_area(
 ##
 ## This matches Blender's "touch" box-select behaviour for edges.
 ## With [param seen], edges are skipped if both their middle and their ends in the area are
-## hidden.
+## hidden.  With [param cull_backfaces], those with all their faces turned away are.
+## With [param whole_only], both ends have to be in the area.
 static func find_edges_in_area(
 		camera: Camera3D,
 		area: PackedVector2Array,
 		node: GoBuildMeshInstance,
 		gbm: GoBuildMesh,
 		seen: GoBuildVisibleFaces = null,
+		cull_backfaces: bool = false,
+		whole_only: bool = false,
 ) -> Array[int]:
 	var result: Array[int] = []
 	var gt: Transform3D = node.global_transform
+	var view: Callable = GoBuildVisibleFaces.view_from(camera, node)
 
 	for idx: int in gbm.edges.size():
 		var edge: GoBuildEdge = gbm.edges[idx]
 		var wa: Vector3 = gt * gbm.vertices[edge.vertex_a]
 		var wb: Vector3 = gt * gbm.vertices[edge.vertex_b]
-		var in_a: bool = camera.is_position_in_frustum(wa) \
-				and Geometry2D.is_point_in_polygon(camera.unproject_position(wa), area)
-		var in_b: bool = camera.is_position_in_frustum(wb) \
-				and Geometry2D.is_point_in_polygon(camera.unproject_position(wb), area)
-		if not in_a and not in_b or gbm.is_edge_hidden(idx):
+		var in_a: bool = _is_in_area(camera, wa, area)
+		var in_b: bool = _is_in_area(camera, wb, area)
+		if not in_a and not in_b or whole_only and not (in_a and in_b) or gbm.is_edge_hidden(idx):
+			continue
+		if cull_backfaces and _are_turned_away(gbm, edge.face_indices, view):
 			continue
 		if seen != null:
 			var spots: Array[Vector3] = [(wa + wb) * 0.5]
@@ -716,23 +525,29 @@ static func find_edges_in_area(
 ## Return indices of all faces that the polygon [param area] covers at least partly.
 ##
 ## The part of a face that is behind the camera does not count.
-## With [param seen], faces that are turned away, or hidden where they are covered, are skipped.
+## With [param seen], faces that do not count for it, or are hidden where they are covered, are
+## skipped.  With [param cull_backfaces], those that are turned away are.
+## With [param whole_only], all corners have to be in the area.
 static func find_faces_in_area(
 		camera: Camera3D,
 		area: PackedVector2Array,
 		node: GoBuildMeshInstance,
 		gbm: GoBuildMesh,
 		seen: GoBuildVisibleFaces = null,
+		cull_backfaces: bool = false,
+		whole_only: bool = false,
 ) -> Array[int]:
 	var result: Array[int] = []
 	var gt: Transform3D = node.global_transform
+	var view: Callable = GoBuildVisibleFaces.view_from(camera, node)
 	var near: Plane = camera.get_frustum()[0]
 	var area_bounds: Rect2 = _bounds(area)
 
 	for idx: int in gbm.faces.size():
 		var face: GoBuildFace = gbm.faces[idx]
 		if face.vertex_indices.is_empty() or face.hidden \
-				or seen != null and not seen.is_facing(idx):
+				or seen != null and not seen.is_facing(idx) \
+				or cull_backfaces and GoBuildVisibleFaces.is_turned_away(gbm, idx, view):
 			continue
 		var corners := PackedVector3Array()
 		for vi: int in face.vertex_indices:
@@ -743,9 +558,34 @@ static func find_faces_in_area(
 		if on_screen.is_empty() or not area_bounds.intersects(_bounds(on_screen)):
 			continue
 		var covered: Array[PackedVector2Array] = Geometry2D.intersect_polygons(on_screen, area)
+		if whole_only and not Array(corners).all(func(corner: Vector3) -> bool:
+				return _is_in_area(camera, corner, area)):
+			continue
 		if not covered.is_empty() and (seen == null or seen.is_seen(idx, covered)):
 			result.append(idx)
 	return result
+
+
+static func _is_in_area(camera: Camera3D, point: Vector3, area: PackedVector2Array) -> bool:
+	return camera.is_position_in_frustum(point) \
+			and Geometry2D.is_point_in_polygon(camera.unproject_position(point), area)
+
+
+## Whether [param face_indices], the faces around a vertex or edge, are only seen from behind.
+## Those that are hidden or seen exactly from their side do not count.  Loose elements, with no
+## faces at all, are never turned away.
+static func _are_turned_away(gbm: GoBuildMesh, face_indices: Array[int], view: Callable) -> bool:
+	var is_any_away: bool = false
+	for fi: int in face_indices:
+		var face: GoBuildFace = gbm.faces[fi]
+		if face.hidden:
+			continue
+		var way: Vector3 = view.call(gbm.vertices[face.vertex_indices[0]])
+		var slope: float = gbm.compute_face_normal(face).dot(way.normalized())
+		if slope < -1e-5:
+			return false
+		is_any_away = is_any_away or slope > 1e-5
+	return is_any_away
 
 
 static func _is_point_seen(
@@ -821,23 +661,3 @@ static func ray_triangle_intersect(
 		return -1.0
 	var t: float = f * edge2.dot(q)
 	return t if t >= EPSILON else -1.0
-
-
-# ---------------------------------------------------------------------------
-# Gizmo scale (mirrors GoBuildGizmoPlugin.compute_world_gizmo_scale)
-# ---------------------------------------------------------------------------
-
-## Compute the world-space gizmo scale factor at [param world_pos], using the
-## same formula as [method GoBuildGizmoPlugin.compute_world_gizmo_scale].
-##
-## This makes the pick radius match the drawn gizmo size at every zoom level
-## and camera mode, without requiring a reference to the gizmo plugin.
-##
-## Falls back to [code]1.0[/code] when no camera is available (headless/tests).
-static func _compute_gizmo_scale_at(camera: Camera3D, world_pos: Vector3) -> float:
-	if camera == null:
-		return 1.0
-	var dist: float = camera.global_position.distance_to(world_pos)
-	if camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
-		return maxf(dist * tan(deg_to_rad(camera.fov * 0.5)) * _GIZMO_SCREEN_FACTOR, 0.01)
-	return maxf(camera.size * _GIZMO_ORTHO_SCALE, 0.01)

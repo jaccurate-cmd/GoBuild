@@ -110,6 +110,7 @@ const _UV_PICKER      := preload("res://addons/go_build/uv/uv_picker.gd")
 const _UV_PREPARE     := preload("res://addons/go_build/uv/uv_prepare_for_texturing.gd")
 const _UV_STITCH      := preload("res://addons/go_build/uv/uv_stitch_islands.gd")
 const _UV_VERTEX_XFORM := preload("res://addons/go_build/uv/uv_vertex_transform.gd")
+const _FACE_FLATTENER := preload("res://addons/go_build/uv/face_flattener.gd")
 const _HOTSPOT_MAP    := preload("res://addons/go_build/uv/hotspot_mapping.gd")
 const _UV_WIREFRAME   := preload("res://addons/go_build/uv/uv_wireframe_export.gd")
 const _ZOOM_CANVAS    := preload("res://addons/go_build/uv/go_build_zoom_canvas.gd")
@@ -136,6 +137,7 @@ const _UNDO_SPIN      := preload("res://addons/go_build/core/go_build_undo_spin_
 # ── Layer 4: Mesh instance + gizmo (depend on core helpers) ──────────────
 
 const _MESH_INSTANCE  := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
+const _HANDLES        := preload("res://addons/go_build/core/go_build_handles.gd")
 const _GIZMO_PLUGIN   := preload("res://addons/go_build/core/go_build_gizmo_plugin.gd")
 const _RESIZE_DRAG    := preload("res://addons/go_build/core/go_build_resize_drag.gd")
 const _GIZMO          := preload("res://addons/go_build/core/go_build_gizmo.gd")
@@ -143,6 +145,8 @@ const _GIZMO          := preload("res://addons/go_build/core/go_build_gizmo.gd")
 # ── Layer 5: Drawers + controllers (depend on gizmo, mesh instance) ─────
 
 const _DRAWER         := preload("res://addons/go_build/core/go_build_drawer.gd")
+const _SEL_OPTIONS    := preload("res://addons/go_build/core/go_build_selection_options.gd")
+const _SELECTION_DRAWER := preload("res://addons/go_build/core/go_build_selection_drawer.gd")
 const _VERTEX_DRAWER  := preload("res://addons/go_build/core/go_build_vertex_drawer.gd")
 const _EDGE_DRAWER    := preload("res://addons/go_build/core/go_build_edge_drawer.gd")
 const _FACE_DRAWER    := preload("res://addons/go_build/core/go_build_face_drawer.gd")
