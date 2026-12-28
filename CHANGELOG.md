@@ -227,6 +227,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Bridge connects all edges of two loops.** It left one side open and turned another one
   inside out, and got confused by corners where each face has its own vertex. It now says
   why when edges cannot be bridged, and continues the texture instead of stretching it
+- **Loop cut** failed on some faces with five corners, left gaps where it ended at a face it
+  cannot cut, jumped to the side at the selected edge when it was not in the middle, and
+  made hard edges soft
 - **Filling an opening** could make a face that looks inwards
 - **Merging vertices** left faces with the same corner twice, or folded flat
 - **Slide and Arch in the right-click menu** did nothing

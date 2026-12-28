@@ -22,6 +22,16 @@ const _FACE_SCRIPT       := preload("res://addons/go_build/mesh/go_build_face.gd
 const _EDGE_SCRIPT       := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT       := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _LOOP_CUT_SCRIPT   := preload("res://addons/go_build/mesh/operations/loop_cut_operation.gd")
+const _CUBE_SCRIPT := preload(
+		"res://addons/go_build/mesh/generators/cube_generator.gd")
+const _PLANE_SCRIPT := preload(
+		"res://addons/go_build/mesh/generators/plane_generator.gd")
+const _BEVEL_SCRIPT := preload(
+		"res://addons/go_build/mesh/operations/bevel_operation.gd")
+const _TRIANGULATE_SCRIPT := preload(
+		"res://addons/go_build/mesh/operations/triangulate_operation.gd")
+const _MERGE_FACES_SCRIPT := preload(
+		"res://addons/go_build/mesh/operations/merge_faces_operation.gd")
 
 
 # ---------------------------------------------------------------------------
@@ -376,22 +386,22 @@ func test_ring_stops_at_triangle() -> void:
 	# _make_quad_with_tri: quad [0,1,2,3] adjacent to tri [1,4,2] at edge 1↔2.
 	# Seeding from edge 1↔2 (shared interior edge): the ring should cut only the
 	# quad face (found by walking from v1→v2 side). The triangle is a non-quad →
-	# walk stops without cutting it.
+	# walk stops without cutting it.  It only gets the point where the cut ends, so that
+	# there is no gap between them.
 	var mesh := _make_quad_with_tri()
 	var ei: int = _find_edge(mesh, 1, 2)
 	assert_int(ei).is_not_equal(-1)
 	LoopCutOperation.apply(mesh, [ei])
-	# The quad was cut into 2. The triangle is unchanged.
+	# The quad was cut into 2.
 	# Vertex count: original 5 + 2 new cut verts (on entry edge + opposite edge) = 7.
 	assert_int(mesh.vertices.size()).is_equal(7)
 	# Face count: 1 quad → 2 quads + 1 original tri = 3.
 	assert_int(mesh.faces.size()).is_equal(3)
-	# The triangle face should still have 3 vertices.
-	var tri_found: bool = false
-	for face in mesh.faces:
-		if (face as GoBuildFace).vertex_indices.size() == 3:
-			tri_found = true
-	assert_bool(tri_found).is_true()
+	assert_array(mesh.faces[1].vertex_indices).contains([1, 4, 2])
+	assert_int(mesh.faces[1].vertex_indices.size()).is_equal(4)
+	assert_int(mesh.faces[1].uvs.size()).is_equal(4)
+	assert_int(mesh.edges.filter(func(edge: GoBuildEdge) -> bool:
+			return not edge.is_boundary()).size()).is_equal(3)
 
 
 # ---------------------------------------------------------------------------
@@ -443,3 +453,61 @@ func test_loop_cut_keeps_hand_made_uvs() -> void:
 		assert_int(face.uv_projection_mode).is_equal(GoBuildFace.UvMode.CUSTOM)
 		for uv: Vector2 in face.uvs:
 			assert_float(uv.x).is_greater_equal(4.0)
+
+
+## Every edge has two faces, which go along it in opposite ways.
+func _is_watertight(mesh: GoBuildMesh) -> bool:
+	var ways: Dictionary = {}
+	for face: GoBuildFace in mesh.faces:
+		for i: int in face.vertex_indices.size():
+			var way := Vector2i(face.vertex_indices[i - 1], face.vertex_indices[i])
+			if way.x == way.y or ways.has(way):
+				return false
+			ways[way] = true
+	return ways.keys().all(func(way: Vector2i) -> bool: return ways.has(Vector2i(way.y, way.x)))
+
+
+## Also where the ring runs into itself, or ends at a face that it cannot cut.
+func test_cuts_leave_closed_meshes_closed() -> void:
+	for kind: int in 3:
+		var edge_count: int = 1
+		var ei: int = 0
+		while ei < edge_count:
+			var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+			match kind:
+				0:
+					BevelOperation.apply(mesh, [0], 0.3, 1)
+				1:
+					TriangulateOperation.apply(mesh, [0, 3])
+				2:
+					MergeFacesOperation.apply(mesh, mesh.edges[0].face_indices.duplicate())
+			edge_count = mesh.edges.size()
+			LoopCutOperation.apply(mesh, [ei], 0.3)
+			assert_bool(_is_watertight(mesh)).is_true()
+			for face: GoBuildFace in mesh.faces:
+				assert_int(face.uvs.size()).is_equal(face.vertex_indices.size())
+			ei += 1
+
+
+func test_cut_is_straight_on_both_sides_of_the_edge() -> void:
+	var mesh: GoBuildMesh = PlaneGenerator.generate(4.0, 4.0, 3, 3)
+	var old_count: int = mesh.vertices.size()
+	for ei: int in mesh.edges.size():
+		if mesh.compute_centroid([mesh.edges[ei].vertex_a, mesh.edges[ei].vertex_b]) \
+				.is_equal_approx(Vector3(0.5, 0, 0)):
+			LoopCutOperation.apply(mesh, [ei], 0.25)
+			break
+	assert_int(mesh.vertices.size()).is_equal(old_count + 5)
+	for vi: int in range(old_count, mesh.vertices.size()):
+		assert_float(mesh.vertices[vi].x).is_equal_approx(mesh.vertices[old_count].x, 1e-5)
+
+
+func test_hard_edges_stay_hard() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	var edge: GoBuildEdge = mesh.edges[0]
+	mesh.hard_edge_pairs = [Vector2i(
+			mini(edge.vertex_a, edge.vertex_b), maxi(edge.vertex_a, edge.vertex_b))]
+	mesh.rebuild_edges()
+	LoopCutOperation.apply(mesh, [0])
+	assert_int(mesh.edges.filter(func(each: GoBuildEdge) -> bool:
+			return each.is_hard).size()).is_equal(2)
