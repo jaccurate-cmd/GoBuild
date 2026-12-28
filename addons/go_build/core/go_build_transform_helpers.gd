@@ -11,6 +11,7 @@ const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh
 const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _EDGE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _SEL_MGR_SCRIPT       := preload("res://addons/go_build/core/selection_manager.gd")
+const _TEXTURE_LOCK_SCRIPT  := preload("res://addons/go_build/uv/texture_lock.gd")
 
 
 ## Return the grid-snap step: [param snap_step_override] if it is positive, otherwise
@@ -214,11 +215,14 @@ static func vertices_of(
 
 
 ## Put each vertex of the selection of [param node] where [param place] tells, both in mesh
-## space.  Does nothing if that is where they all are.
+## space.  Does nothing if that is where they all are.  With [param locks_textures], faces
+## take their textures along; see [TextureLock].
 static func place_selection(
-		node: GoBuildMeshInstance, title: String, ur: Object, place: Callable) -> void:
+		node: GoBuildMeshInstance, title: String, ur: Object, place: Callable,
+		locks_textures: bool = false) -> void:
 	var places: Dictionary = {}
-	for index: int in get_affected_vertex_indices(node):
+	var moving: Array[int] = get_affected_vertex_indices(node)
+	for index: int in moving:
 		var from: Vector3 = node.go_build_mesh.vertices[index]
 		var to: Vector3 = place.call(from)
 		if to.distance_to(from) > 1e-5:
@@ -227,8 +231,11 @@ static func place_selection(
 		return
 	node.apply_operation(title, func() -> void:
 			var mesh: GoBuildMesh = node.go_build_mesh
+			var lock := TextureLock.new(mesh, moving) if locks_textures else null
 			for index: int in places:
 				mesh.vertices[index] = places[index]
+			if lock != null:
+				lock.release()
 			mesh.rebuild_coincident_groups(), ur)
 
 

@@ -25,6 +25,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - **Only what is fully inside** — boxes and lassos need all corners of an edge or face
   - **Double-click angle** and **same material** — a double-click on a face goes on around
     curves, or stops at another material
+- **Texture lock** — **Lock moving** and **Lock scaling** in the Face Texture drawer. Faces take
+  their textures along when they are moved, rotated or scaled with the handles or the arrow
+  keys. Off by default; textures then keep their place and size, as before
 - `Ctrl+A` selects all vertices, edges or faces
 - **Select back-faces** in the Selection drawer. With it off, faces that point away from the
   camera cannot be selected, nor can vertices and edges that only have such faces, so that
@@ -243,6 +246,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   shared with `EdgeMergeOperation` rather than duplicated
 
 ### Fixed
+- Delete, `X`, `V`, `M` and `F` end a drag of the handles first. Pressed during one, they put its
+  unfinished state into their undo step
 - Double-clicks, boxes and lassos that select thousands of elements no longer freeze the editor
 - **Transform handles have the right size and shape.** They kept their old size when the view
   moved, while clicks went by the new one, so they had to be clicked beside where they were

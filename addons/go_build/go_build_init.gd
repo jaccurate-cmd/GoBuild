@@ -96,6 +96,7 @@ const _PATH_EXTRUDE   := preload(
 
 const _UV_UTILS       := preload("res://addons/go_build/uv/uv_projection_utils.gd")
 const _TEXTURE_AXES   := preload("res://addons/go_build/uv/texture_axes.gd")
+const _TEXTURE_LOCK   := preload("res://addons/go_build/uv/texture_lock.gd")
 const _HOTSPOT_RECT   := preload("res://addons/go_build/uv/go_build_hotspot_rect.gd")
 const _HOTSPOT_LAYOUT := preload("res://addons/go_build/uv/go_build_hotspot_layout.gd")
 const _PLANAR_UV      := preload("res://addons/go_build/uv/planar_projection.gd")

@@ -12,7 +12,7 @@
 | Plugin entry point | `addons/go_build/plugin.gd` | `EditorPlugin` root. Registers toolbar, panel dock, gizmo plugin; owns all viewport input routing. |
 | Core / UI | `addons/go_build/core/` | Editor panel, gizmo plugin & gizmo instances, picking logic, selection manager, mesh instance node. |
 | Mesh data model | `addons/go_build/mesh/` | `GoBuildMesh` resource, face/edge types, shape generators, modelling operations. |
-| UV algorithms | `addons/go_build/uv/` | Planar, box, cylindrical and spherical projection; per-face texture axes with align, fit and wrap (`texture_axes.gd`); parts of texture sheets (`hotspot_mapping.gd`); laying connected faces flat (`face_flattener.gd`); island tools. |
+| UV algorithms | `addons/go_build/uv/` | Planar, box, cylindrical and spherical projection; per-face texture axes with align, fit and wrap (`texture_axes.gd`); keeping textures on moved faces (`texture_lock.gd`); parts of texture sheets (`hotspot_mapping.gd`); laying connected faces flat (`face_flattener.gd`); island tools. |
 | Export writers | `addons/go_build/export/` | OBJ, GLB, collision builder, LOD generator *(Stage 7, not yet implemented)*. |
 | Tests | `tests/` | GdUnit4 suites mirroring the addon structure. |
 

@@ -16,8 +16,11 @@ const _DRAWER_SCRIPT_T    := preload("res://addons/go_build/core/go_build_drawer
 const _AXES_SCRIPT        := preload("res://addons/go_build/uv/texture_axes.gd")
 const _HOTSPOT_SCRIPT     := preload("res://addons/go_build/uv/hotspot_mapping.gd")
 const _WINDOW_SCRIPT      := preload("res://addons/go_build/uv/go_build_hotspot_window.gd")
+const _OPTIONS_SCRIPT_T   := preload("res://addons/go_build/core/go_build_selection_options.gd")
 const _ASSIGN_SCRIPT_T    := preload(
 		"res://addons/go_build/mesh/operations/material_assign_operation.gd")
+
+var _options := GoBuildSelectionOptions.new()
 
 # Controls — exposed for tests.
 var _scale_u_spin:  SpinBox = null
@@ -30,6 +33,8 @@ var _repeat_v_spin: SpinBox = null
 var _as_one_check:  CheckBox = null
 var _wrap_btn:      Button = null
 var _hotspot_btn:   Button = null
+## The switches of [GoBuildSelectionOptions] for textures, by option.
+var _lock_checks: Dictionary[StringName, CheckBox] = {}
 ## The switches for [enum HotspotMapping.Option], by option.
 var _hotspot_checks: Dictionary = {}
 # EditorResourcePicker, which only exists inside the editor.
@@ -97,7 +102,28 @@ func _ready() -> void:
 			"Continue the texture of the first selected face over the other selected faces,\n"
 			+ "unbroken around corners. Select the source face first, then Shift-click the rest.")
 	_op_entries.back().condition = _cond_face_multiple
+
+	var locks: GridContainer = _add_grid(2)
+	_lock_checks = {
+		&"lock_moving": _add_check(locks, "Lock moving",
+				"Faces take their textures along when you move or rotate them.\n"
+				+ "Otherwise they slide through the texture.\n"
+				+ "Faces that only move in part are never stretched."),
+		&"lock_scaling": _add_check(locks, "Lock scaling",
+				"Textures grow and shrink with the faces you scale.\n"
+				+ "Otherwise they keep their size."),
+	}
+	for option: StringName in _lock_checks:
+		_lock_checks[option].toggled.connect(
+				func(is_on: bool) -> void: _options.change(option, is_on))
 	_add_hotspot_controls()
+
+
+## Show the switches for textures in [param options], and change them from now on.
+func set_options(options: GoBuildSelectionOptions) -> void:
+	_options = options
+	for option: StringName in _lock_checks:
+		_lock_checks[option].set_pressed_no_signal(options.get(option))
 
 
 func _add_hotspot_controls() -> void:

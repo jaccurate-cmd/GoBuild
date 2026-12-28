@@ -766,6 +766,7 @@ func _sync_legacy_handles() -> void:
 ## Called by the plugin with the options that the viewport goes by.
 func set_selection_options(options: GoBuildSelectionOptions) -> void:
 	_selection_drawer.set_options(options)
+	_texture_drawer.set_options(options)
 
 
 ## Sync the normal visualiser checkboxes with the current gizmo plugin state.

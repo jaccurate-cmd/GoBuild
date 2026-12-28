@@ -16,6 +16,7 @@ const _EXTRUDE_SCRIPT       := preload(
 		"res://addons/go_build/mesh/operations/extrude_operation.gd")
 const _EDGE_EXTRUDE_SCRIPT  := preload(
 		"res://addons/go_build/mesh/operations/edge_extrude_operation.gd")
+const _TEXTURE_LOCK_SCRIPT  := preload("res://addons/go_build/uv/texture_lock.gd")
 
 ## The way each arrow points in the view, as steps to the right and upwards.
 const ARROWS: Dictionary = {
@@ -42,8 +43,10 @@ static func view_axes(axes: Basis, view: Basis) -> Array[Vector3]:
 
 ## Move the selection of [param node], or in Object mode the node, by [param move] in world
 ## space.  With [param extrudes], selected faces or edges are extruded that way instead.
+## With [param locks_textures], faces take their textures along; see [TextureLock].
 static func move(
-		node: GoBuildMeshInstance, move: Vector3, extrudes: bool, ur: Object) -> void:
+		node: GoBuildMeshInstance, move: Vector3, extrudes: bool, ur: Object,
+		locks_textures: bool = false) -> void:
 	var mode: SelectionManager.Mode = node.selection.get_mode()
 	if mode == SelectionManager.Mode.OBJECT:
 		if not extrudes:
@@ -53,18 +56,21 @@ static func move(
 		return
 	var by: Vector3 = node.global_basis.inverse() * move
 	if extrudes and mode != SelectionManager.Mode.VERTEX:
-		_extrude(node, by, ur)
+		_extrude(node, by, ur, locks_textures)
 	else:
 		GoBuildTransformHelpers.place_selection(node, "Nudge", ur,
-				func(vertex: Vector3) -> Vector3: return vertex + by)
+				func(vertex: Vector3) -> Vector3: return vertex + by, locks_textures)
 	if node.selection.has_pivot():
 		node.selection.pivot += by
 		node.update_gizmos()
 
 
 ## Rotate the selection of [param node] around its pivot, or in Object mode the node around
-## its origin, by [param angle] around [param axis] in world space.
-static func rotate(node: GoBuildMeshInstance, axis: Vector3, angle: float, ur: Object) -> void:
+## its origin, by [param angle] around [param axis] in world space.  With
+## [param locks_textures], faces take their textures along; see [TextureLock].
+static func rotate(
+		node: GoBuildMeshInstance, axis: Vector3, angle: float, ur: Object,
+		locks_textures: bool = false) -> void:
 	var from: Transform3D = node.global_transform
 	if node.selection.get_mode() == SelectionManager.Mode.OBJECT:
 		_transform_node(node, Transform3D(from.basis.rotated(axis, angle), from.origin),
@@ -76,7 +82,8 @@ static func rotate(node: GoBuildMeshInstance, axis: Vector3, angle: float, ur: O
 	# In world space, so that a stretched node does not bend what is rotated.
 	var turn: Basis = from.basis.inverse() * Basis(axis, angle) * from.basis
 	GoBuildTransformHelpers.place_selection(node, "Nudge Rotation", ur,
-			func(vertex: Vector3) -> Vector3: return center + turn * (vertex - center))
+			func(vertex: Vector3) -> Vector3: return center + turn * (vertex - center),
+			locks_textures)
 
 
 static func _transform_node(
@@ -90,7 +97,8 @@ static func _transform_node(
 
 
 ## Extrude the selected faces or edges by [param by], in mesh space.
-static func _extrude(node: GoBuildMeshInstance, by: Vector3, ur: Object) -> void:
+static func _extrude(
+		node: GoBuildMeshInstance, by: Vector3, ur: Object, locks_textures: bool) -> void:
 	var mode: SelectionManager.Mode = node.selection.get_mode()
 	var is_face: bool = mode == SelectionManager.Mode.FACE
 	var elements: Array[int] = node.selection.get_selected_faces() if is_face \
@@ -105,8 +113,12 @@ static func _extrude(node: GoBuildMeshInstance, by: Vector3, ur: Object) -> void
 			else:
 				moved = EdgeExtrudeOperation.apply(mesh, elements)
 				ends.assign(moved)
-			for index: int in GoBuildTransformHelpers.vertices_of(mesh, mode, moved):
+			var moving: Array[int] = GoBuildTransformHelpers.vertices_of(mesh, mode, moved)
+			var lock := TextureLock.new(mesh, moving) if locks_textures else null
+			for index: int in moving:
 				mesh.vertices[index] += by
+			if lock != null:
+				lock.release()
 			mesh.rebuild_coincident_groups(), ur)
 	if not ends.is_empty():
 		node.selection.set_selected_edges(ends)

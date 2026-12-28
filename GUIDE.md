@@ -188,6 +188,15 @@ In **Edge** mode, select edges that form a line or a loop and press **G**, or **
 - Edges can go as far as the next edge. There they lie on top of each other and move together from then on; stop a little earlier to keep them apart.
 - At most two of the selected edges may meet in one place.
 
+### Keeping textures on faces
+
+When you move a face, it normally slides through its texture, and when you scale it, the texture keeps its size. To change that, use the switches in the **Face Texture** drawer. They are remembered for the project.
+
+- **Lock moving**: faces take their textures along when you move, rotate or extrude them with the handles or the arrow keys.
+- **Lock scaling**: textures grow and shrink with the faces you scale.
+
+This works for faces that move with all their corners. Faces that only move in part, such as the walls below a roof that you raise, keep the size of their texture instead of stretching it. A locked face no longer follows **Auto UV**; use **To Grid** or **To Face** to lay its texture out anew. Inset, **Line Up**, **Snap to Grid**, **Drop to Surface** and resizing a whole mesh do not use the lock.
+
 ### Texturing with hotspots
 
 A hotspot material has one texture with many parts on it, such as planks, panels and trims. Mark the parts once, and GoBuild picks a fitting one for each face.

@@ -26,6 +26,7 @@ const _TRANSFORM_HELPERS_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
 const _VERTEX_SNAP_SCRIPT := preload("res://addons/go_build/core/go_build_vertex_snap.gd")
 const _HANDLES_SCRIPT := preload("res://addons/go_build/core/go_build_handles.gd")
+const _TEXTURE_LOCK_SCRIPT := preload("res://addons/go_build/uv/texture_lock.gd")
 
 ## Precision multiplier applied when Shift is held during a drag.
 const _PRECISION_MULTIPLIER_VAL: float = 0.1
@@ -67,6 +68,9 @@ var _vertex_target: Vector3 = Vector3.INF
 ## What the dragged mesh hides from vertex snap, once that is used.
 var _moved_cover: GoBuildVertexSnap.MovedCover = null
 
+## Holds the textures of the dragged faces, if they are locked.
+var _texture_lock: TextureLock = null
+
 var _overlay_anchor: Vector2 = Vector2.ZERO
 var _overlay_vp_size: Vector2 = Vector2.ZERO
 
@@ -101,6 +105,10 @@ func begin(op: GoBuildDragOperation, overlay_only: bool = false) -> void:
 		if op.node != null and is_instance_valid(op.node) and not op.moves_only_pivot:
 			op.node.begin_preview()
 			op.preview_mode = true
+			if op.locks_textures:
+				var moving: Array[int] = []
+				moving.assign(op.initial_vertex_positions.keys())
+				_texture_lock = TextureLock.new(op.node.go_build_mesh, moving)
 
 	var radial: bool = op.delta_mode == GoBuildDragOperation.DeltaMode.PARAM_RADIAL \
 			or op.delta_mode == GoBuildDragOperation.DeltaMode.INSET
@@ -204,6 +212,8 @@ func commit() -> void:
 		else:
 			GoBuildDebug.log("[GoBuild] DC.commit  gizmo mode  preview=%s" % op.preview_mode)
 			_flush_gizmo_apply_sync(op.node)
+			if _texture_lock != null:
+				_texture_lock.release()
 
 		if op.preview_mode:
 			op.node.end_preview()
@@ -858,6 +868,7 @@ func _flush_param_apply_sync(node: GoBuildMeshInstance, target_param: float) -> 
 
 func _end() -> void:
 	_tracker.end()
+	_texture_lock = null
 	_active = false
 	_overlay_only = false
 	_op = null

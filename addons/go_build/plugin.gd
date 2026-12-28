@@ -961,13 +961,14 @@ func _handle_nudge_in_global(key: InputEventKey) -> bool:
 			if not (key.echo and key.shift_pressed):
 				GoBuildNudge.move(_edited_node,
 						(axes[0] * arrow.x + axes[1] * arrow.y) * _grid.size(),
-						key.shift_pressed, get_undo_redo())
+						key.shift_pressed, get_undo_redo(),
+						_gizmo_plugin.selection_options.lock_moving)
 		KEY_MASK_ALT:
 			# What is on top goes the way of the arrow, to the side or away from the viewer.
 			var axis: Vector3 = axes[0].cross(axes[1]) if arrow.x != 0 else axes[0]
 			GoBuildNudge.rotate(_edited_node, axis,
 					-deg_to_rad(_gizmo_plugin.rot_snap_override) * (arrow.x + arrow.y),
-					get_undo_redo())
+					get_undo_redo(), _gizmo_plugin.selection_options.lock_moving)
 		KEY_MASK_CTRL when not _mode_takes_keys(SelectionManager.Mode.OBJECT):
 			line_up(arrow)
 		_:
@@ -1546,10 +1547,20 @@ func _handle_element_action_key(keycode: Key) -> int:
 	return -1  # Not a recognised action key.
 
 
+## Whether [method _handle_element_action_key] and V have elements to work on.  Ends a drag
+## first, or its unfinished state would go into their undo step.
+func _begin_element_action() -> bool:
+	if _edited_node == null or _panel == null \
+			or _edited_node.selection.get_mode() == SelectionManager.Mode.OBJECT:
+		return false
+	if _input_controller != null:
+		_input_controller.cancel_drag(_edited_node)
+	return true
+
+
 ## Intercept Delete / X in sub-element modes; pass through in Object mode.
 func _handle_delete_key() -> int:
-	if _edited_node != null and _panel != null \
-			and _edited_node.selection.get_mode() != SelectionManager.Mode.OBJECT:
+	if _begin_element_action():
 		_panel.trigger_delete()
 		return 1
 	return 0
@@ -1557,7 +1568,7 @@ func _handle_delete_key() -> int:
 
 ## Intercept M in Vertex and Edge mode; pass through in all other modes.
 func _handle_merge_key() -> int:
-	if _edited_node == null or _panel == null:
+	if not _begin_element_action():
 		return 0
 	match _edited_node.selection.get_mode():
 		SelectionManager.Mode.VERTEX: _panel.trigger_merge()
@@ -1568,7 +1579,7 @@ func _handle_merge_key() -> int:
 
 ## Intercept F in Edge mode only; triggers Bridge/Fill.  Pass through otherwise.
 func _handle_bridge_key() -> int:
-	if _edited_node != null and _panel != null \
+	if _begin_element_action() \
 			and _edited_node.selection.get_mode() == SelectionManager.Mode.EDGE:
 		_panel.trigger_bridge()
 		return 1
@@ -1577,8 +1588,7 @@ func _handle_bridge_key() -> int:
 
 ## Intercept V in Vertex or Edge mode; triggers Rip.  Pass through otherwise.
 func _handle_rip_key() -> int:
-	if _edited_node != null and _panel != null \
-			and _edited_node.selection.get_mode() != SelectionManager.Mode.OBJECT:
+	if _begin_element_action():
 		_panel.trigger_rip()
 		return 1
 	return 0

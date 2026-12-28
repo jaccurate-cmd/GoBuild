@@ -92,6 +92,9 @@ var initial_vertex_positions: Dictionary = {}
 
 var drag_centroid: Vector3 = Vector3.ZERO
 
+## Whether faces keep their textures; see [TextureLock].
+var locks_textures: bool = false
+
 ## Whether only the pivot is dragged, and the mesh stays as it is.
 var moves_only_pivot: bool = false
 ## [member SelectionManager.pivot] before the drag, to go back to.

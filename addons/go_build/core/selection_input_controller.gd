@@ -1616,6 +1616,13 @@ func _start_gizmo_drag_with_verts(
 	op.press_position = _handle_press_pos
 	op.is_shift_taken = Input.is_key_pressed(KEY_SHIFT)
 	op.snap_to_grid = _gizmo_plugin.grid.is_on
+	match op.delta_mode:
+		GoBuildDragOperation.DeltaMode.SCALE_AXIS, GoBuildDragOperation.DeltaMode.SCALE_UNIFORM:
+			op.locks_textures = _options().lock_scaling
+		GoBuildDragOperation.DeltaMode.INSET:
+			pass   # The texture goes on over the new faces around it.
+		_:
+			op.locks_textures = _options().lock_moving
 	_drag_controller.begin(op, false)
 	_seed_drag_controller_viewport()
 	return true

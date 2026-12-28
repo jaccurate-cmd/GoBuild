@@ -1,4 +1,4 @@
-## How elements are selected and shown in the viewport.  Remembered for the project.
+## How elements are selected, shown and moved in the viewport.  Remembered for the project.
 @tool
 class_name GoBuildSelectionOptions
 extends RefCounted
@@ -8,7 +8,7 @@ signal changed
 const _SECTION := "go_build_view"
 const _NAMES: Array[StringName] = [
 	&"select_backfaces", &"whole_only", &"tint_faces", &"double_click_angle",
-	&"double_click_material"]
+	&"double_click_material", &"lock_moving", &"lock_scaling"]
 
 ## When false, faces that are turned away from the camera cannot be selected, nor can vertices
 ## and edges that only have such faces.  Independent of X-ray mode.
@@ -25,6 +25,12 @@ var double_click_angle: float = 0.0
 
 ## Whether a double-click on a face stops where the material changes.
 var double_click_material: bool = false
+
+## Whether faces that are moved or turned take their textures along; see [TextureLock].
+var lock_moving: bool = false
+
+## Whether the textures of faces that are scaled are scaled with them.
+var lock_scaling: bool = false
 
 var _store: Object = null
 
