@@ -176,7 +176,7 @@ In **Edge** mode, select the open edges around two openings and press **Alt+B**,
 
 ### Sliding edges
 
-In **Edge** mode, select edges that form a line or a loop and press **G**, or **Slide** in the **Edge** drawer. Move the mouse and the edges slide along the faces beside them, such as a loop cut along a wall. The texture stays where it is.
+In **Edge** mode, select edges that form a line or a loop and press **G**, or **Slide** in the **Edge** drawer. Move the mouse and the edges slide along the faces beside them, such as a loop cut along a wall. Slide them all the way and they merge with the edges there, which is a quick way to remove a loop cut. The texture stays where it is.
 
 - Hold **Ctrl** to snap to tenths of the way, or **Shift** to go slower.
 - Click to accept, or press **Esc** or right-click to cancel.

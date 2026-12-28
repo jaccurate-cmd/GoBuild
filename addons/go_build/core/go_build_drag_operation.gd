@@ -42,6 +42,9 @@ var node: GoBuildMeshInstance = null
 var snapshot: Dictionary = {}
 var apply_fn: Callable = Callable()
 
+## See [member GoBuildParamPreview.finish_fn].
+var finish_fn: Callable = Callable()
+
 var action_name: String = ""
 var overlay_label: String = "Value"
 

@@ -127,7 +127,7 @@ needing to click a panel button.
 | `[` / `]` | Any | Finer / coarser grid | ✅ |
 | `D` / `Shift+D` | Face mode | Detach selected faces from the mesh / duplicate them in place | ✅ |
 | Click, `Space`, `Backspace`, `Enter` | While drawing walls | Add a point, begin a new line, take back a point, build. Drag a point to move it, or the middle of a wall to bend it into a curve, `Shift`+wheel raises or lowers the next points, or a point that is held with the left button, `Ctrl+Z` undoes a step, `Ctrl` no snap, `Esc` cancel | ✅ |
-| `G` | Edge mode | Slide selected edges along the faces beside them; `Ctrl` snaps to tenths of the way | ✅ |
+| `G` | Edge mode | Slide selected edges along the faces beside them, and merge them with the edges at the end of the way; `Ctrl` snaps to tenths of the way | ✅ |
 | `Y` | Edge mode | Bend selected edges into an arch. Drag height, wheel steps, `Alt`+wheel offset | ✅ |
 | `Alt+X` | Face mode | Extrude the selected faces along a `Path3D` | ✅ |
 | `Enter` / `Esc` | During a path extrude preview | Apply / cancel | ✅ |

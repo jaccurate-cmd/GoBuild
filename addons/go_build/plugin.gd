@@ -1975,6 +1975,7 @@ func begin_param_preview(preview: GoBuildParamPreview) -> void:
 	op.node = _edited_node
 	op.snapshot = preview.snapshot
 	op.apply_fn = preview.apply_fn
+	op.finish_fn = preview.finish_fn
 	op.action_name = preview.action_name
 	op.overlay_label = preview.param_label
 	op.delta_mode = GoBuildDragOperation.DeltaMode.PARAM_LINEAR if not preview.radial \

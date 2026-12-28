@@ -77,8 +77,9 @@ func _make_triangle() -> GoBuildMesh:
 # ---------------------------------------------------------------------------
 
 func test_merge_two_verts_positions_at_centroid() -> void:
-	# Merge v0=(0,0,0) and v2=(1,0,1): centroid = (0.5, 0, 0.5).
-	var mesh := _make_single_quad()
+	# Merge v0=(0,0,0) and v2=(1,0,1): centroid = (0.5, 0, 0.5).  The face between them is
+	# folded flat and goes away, and the one beside it stays.
+	var mesh := _make_two_quads()
 	var indices: Array[int] = [0, 2]
 	WeldOperation.apply_merge(mesh, indices)
 	# Find the vertex at centroid (or close enough).
@@ -266,3 +267,16 @@ func test_weld_rebuilds_edges() -> void:
 	for edge: GoBuildEdge in mesh.edges:
 		for fi: int in edge.face_indices:
 			assert_bool(fi < mesh.faces.size()).is_true()
+
+
+func test_merging_neighbours_leaves_no_repeated_corner() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	var edge: GoBuildEdge = mesh.edges[0]
+	WeldOperation.apply_merge(mesh, [edge.vertex_a, edge.vertex_b])
+	assert_int(mesh.faces.size()).is_equal(6)
+	var corners: int = 0
+	for face: GoBuildFace in mesh.faces:
+		assert_int(face.uvs.size()).is_equal(face.vertex_indices.size())
+		corners += face.vertex_indices.size()
+	assert_int(corners).is_equal(22)
+	assert_int(mesh.non_manifold_edges().size()).is_equal(0)

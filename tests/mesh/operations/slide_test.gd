@@ -350,3 +350,147 @@ func test_the_texture_stays_still() -> void:
 
 func _uv_at(point: Vector3) -> Vector2:
 	return Vector2(point.x * 0.5 + point.z * 0.1, point.z * 0.25 + 0.3)
+
+
+# ---------------------------------------------------------------------------
+# Joining
+# ---------------------------------------------------------------------------
+
+## Slide the line through [param points] by [param amount], to the side that has [param goal]
+## if it is all the way, join it, and return where its edges are now.
+func _slide_and_join(
+		mesh: GoBuildMesh, points: Array[Vector3], goal: Vector3, amount := 1.0) -> Array[int]:
+	var edges: Array[int] = _edges_along(mesh, points)
+	var rails: Array[SlideOperation.Rail] = SlideOperation.find_rails(mesh, edges)
+	var leads_right: bool = rails.any(func(rail: SlideOperation.Rail) -> bool:
+			return (mesh.vertices[rail.place] + rail.right.move).is_equal_approx(goal))
+	amount = amount if leads_right else -amount
+	SlideOperation.apply(mesh, rails, amount)
+	return SlideOperation.join(mesh, rails, amount, edges)
+
+
+## Give each face vertices of its own.
+func _split(mesh: GoBuildMesh) -> void:
+	var vertices: Array[Vector3] = []
+	for face: GoBuildFace in mesh.faces:
+		for i: int in face.vertex_indices.size():
+			vertices.append(mesh.vertices[face.vertex_indices[i]])
+			face.vertex_indices[i] = vertices.size() - 1
+	mesh.vertices = vertices
+	mesh.rebuild_edges()
+
+
+## Whether every edge has two faces, which go along it in opposite ways.
+func _is_watertight(mesh: GoBuildMesh) -> bool:
+	var ways: Dictionary = {}
+	for face: GoBuildFace in mesh.faces:
+		for i: int in face.vertex_indices.size():
+			var way := Vector2i(face.vertex_indices[i - 1], face.vertex_indices[i])
+			if way.x == way.y or ways.has(way):
+				return false
+			ways[way] = true
+	return ways.keys().all(func(way: Vector2i) -> bool: return ways.has(Vector2i(way.y, way.x)))
+
+
+func test_a_line_joins_the_one_it_reaches() -> void:
+	var mesh := _make_grid()
+	var edges: Array[int] = _slide_and_join(mesh,
+			[Vector3(-2, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 0), Vector3(1, 0, 0),
+				Vector3(2, 0, 0)], Vector3(0, 0, 1))
+	assert_int(mesh.faces.size()).is_equal(12)
+	assert_int(mesh.vertices.size()).is_equal(20)
+	assert_int(edges.size()).is_equal(4)
+	for ei: int in edges:
+		assert_int(mesh.edges[ei].face_indices.size()).is_equal(2)
+		assert_float(mesh.vertices[mesh.edges[ei].vertex_a].z).is_equal_approx(1.0, 1e-5)
+		assert_float(mesh.vertices[mesh.edges[ei].vertex_b].z).is_equal_approx(1.0, 1e-5)
+
+
+func test_nothing_is_joined_before_the_end() -> void:
+	var mesh := _make_grid()
+	var points: Array[Vector3] = [Vector3(0, 0, 0), Vector3(1, 0, 0)]
+	var edges: Array[int] = _edges_along(mesh, points)
+	assert_array(_slide_and_join(mesh, points, Vector3(0, 0, 1), 0.9999)).is_equal(edges)
+	assert_int(mesh.faces.size()).is_equal(16)
+
+
+## Faces that keep some of their area lose the corners that were merged, with their uvs.
+func test_a_single_edge_joins_and_leaves_triangles() -> void:
+	var mesh := _make_grid()
+	var edges: Array[int] = _slide_and_join(
+			mesh, [Vector3(0, 0, 0), Vector3(1, 0, 0)], Vector3(0, 0, 1))
+	assert_int(edges.size()).is_equal(1)
+	assert_int(mesh.faces.size()).is_equal(15)
+	var triangles: int = 0
+	for face: GoBuildFace in mesh.faces:
+		assert_int(face.uvs.size()).is_equal(face.vertex_indices.size())
+		assert_float(mesh.compute_face_area(face)).is_greater(0.1)
+		triangles += 1 if face.vertex_indices.size() == 3 else 0
+	assert_int(triangles).is_equal(2)
+
+
+func test_a_loop_cut_can_be_slid_away() -> void:
+	for shares_vertices: bool in [true, false]:
+		var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+		LoopCutOperation.apply(mesh, _edges_along(mesh, [Vector3(1, -1, 1), Vector3(1, 1, 1)]), 0.5)
+		if not shares_vertices:
+			_split(mesh)
+		assert_int(mesh.faces.size()).is_equal(10)
+		var edges: Array[int] = _slide_and_join(mesh,
+				[Vector3(1, 0, 1), Vector3(1, 0, -1), Vector3(-1, 0, -1), Vector3(-1, 0, 1),
+					Vector3(1, 0, 1)], Vector3(1, 1, 1))
+		assert_int(mesh.faces.size()).is_equal(6)
+		assert_int(edges.size()).is_equal(4)
+		assert_bool(_is_watertight(mesh)).is_equal(shares_vertices)
+
+
+func test_the_edge_of_a_box_can_be_slid_down_to_a_wedge() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	_slide_and_join(mesh, [Vector3(1, 1, 1), Vector3(-1, 1, 1)], Vector3(1, -1, 1))
+	assert_int(mesh.faces.size()).is_equal(5)
+	assert_int(mesh.vertices.size()).is_equal(6)
+	assert_bool(_is_watertight(mesh)).is_true()
+
+
+## Lines beside each other that go apart, or towards each other, do not mix up.
+func test_several_lines_join_at_once() -> void:
+	var mesh := _make_grid()
+	var edges: Array[int] = _edges_along(mesh, [Vector3(0, 0, -1), Vector3(1, 0, -1)])
+	edges.append_array(_edges_along(mesh, [Vector3(0, 0, 0), Vector3(1, 0, 0)]))
+	var rails: Array[SlideOperation.Rail] = SlideOperation.find_rails(mesh, edges)
+	SlideOperation.apply(mesh, rails, 1.0)
+	assert_int(SlideOperation.join(mesh, rails, 1.0, edges).size()).is_equal(2)
+	assert_int(mesh.faces.size()).is_equal(15)
+
+
+func test_an_edge_that_goes_away_leaves_the_one_there_selected() -> void:
+	var mesh: GoBuildMesh = PlaneGenerator.generate(2.0, 2.0, 1, 1)
+	_split(mesh)
+	var edges: Array[int] = _slide_and_join(
+			mesh, [Vector3(-1, 0, 1), Vector3(0, 0, 1), Vector3(1, 0, 1)], Vector3.ZERO)
+	assert_int(mesh.faces.size()).is_equal(2)
+	assert_int(edges.size()).is_equal(2)
+
+
+func test_small_shapes_far_away_only_join_what_they_reach() -> void:
+	var mesh: GoBuildMesh = CylinderGenerator.generate(0.02, 1.0, 16)
+	var upright: int = -1
+	for ei: int in mesh.edges.size():
+		var edge: GoBuildEdge = mesh.edges[ei]
+		if absf(mesh.vertices[edge.vertex_a].y - mesh.vertices[edge.vertex_b].y) > 0.9:
+			upright = ei
+	LoopCutOperation.apply(mesh, [upright], 0.5)
+	var loop: Array[int] = []
+	for ei: int in mesh.edges.size():
+		var edge: GoBuildEdge = mesh.edges[ei]
+		if absf(mesh.vertices[edge.vertex_a].y) + absf(mesh.vertices[edge.vertex_b].y) < 0.01:
+			loop.append(ei)
+	assert_int(loop.size()).is_equal(16)
+	var faces: int = mesh.faces.size()
+	for vi: int in mesh.vertices.size():
+		mesh.vertices[vi].x += 1200.0
+	mesh.rebuild_edges()
+	var rails: Array[SlideOperation.Rail] = SlideOperation.find_rails(mesh, loop)
+	SlideOperation.apply(mesh, rails, 1.0)
+	assert_int(SlideOperation.join(mesh, rails, 1.0, loop).size()).is_equal(16)
+	assert_int(mesh.faces.size()).is_equal(faces - 16)

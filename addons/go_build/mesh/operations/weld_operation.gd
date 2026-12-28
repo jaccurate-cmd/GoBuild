@@ -160,10 +160,14 @@ static func apply_remap_and_clean(mesh: GoBuildMesh, remap: Dictionary) -> void:
 static func apply_remap(mesh: GoBuildMesh, remap: Dictionary) -> void:
 	# Rewrite face indices through the remap.
 	for face: GoBuildFace in mesh.faces:
+		var is_changed: bool = false
 		for k: int in face.vertex_indices.size():
 			var old_vi: int = face.vertex_indices[k]
 			if remap.has(old_vi):
 				face.vertex_indices[k] = remap[old_vi]
+				is_changed = true
+		if is_changed:
+			_drop_repeated_corners(face)
 
 	mesh.remap_hard_edges(remap)
 
@@ -174,6 +178,22 @@ static func apply_remap(mesh: GoBuildMesh, remap: Dictionary) -> void:
 		if _has_enough_distinct_verts(face):
 			new_faces.append(face)
 	mesh.faces = new_faces
+
+
+## Remove the corners of [param face] that merging left without a use: those equal to the one
+## before them, and those where the outline turns straight back.
+static func _drop_repeated_corners(face: GoBuildFace) -> void:
+	var ring: Array[int] = face.vertex_indices
+	var at: int = 0
+	while at < ring.size() and ring.size() > 2:
+		if ring[at] != ring[at - 1] and ring[at - 1] != ring[(at + 1) % ring.size()]:
+			at += 1
+			continue
+		for uvs: Array[Vector2] in [face.uvs, face.uv2s]:
+			if uvs.size() == ring.size():
+				uvs.remove_at(at)
+		ring.remove_at(at)
+		at = 0
 
 
 ## Returns true when [param face] has at least 3 distinct vertex indices.

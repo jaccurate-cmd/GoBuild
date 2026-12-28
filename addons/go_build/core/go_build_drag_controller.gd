@@ -199,6 +199,8 @@ func commit() -> void:
 		GoBuildDebug.log("[DC] commit: action=%s param=%.4f" % [op.action_name, op.param])
 		if not _is_gizmo_mode():
 			_flush_param_apply_sync(op.node, op.param)
+			if op.finish_fn.is_valid():
+				op.finish_fn.call(op.param)
 		else:
 			GoBuildDebug.log("[GoBuild] DC.commit  gizmo mode  preview=%s" % op.preview_mode)
 			_flush_gizmo_apply_sync(op.node)

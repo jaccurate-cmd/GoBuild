@@ -3,8 +3,10 @@
 ##
 ## [method find_rails] works out once where each vertex can go, and [method apply] moves them
 ## there, as far as wanted.  Selected edges have to form lines or loops, also several.
+## [method join] then merges them with the edges that they have reached.
 ##
-## Modelled on the Edge Slide tool of s&box, where corners within a face stay behind.
+## Modelled on the Edge Slide tool of s&box, where corners within a face stay behind and
+## nothing is merged.
 @tool
 class_name SlideOperation
 extends RefCounted
@@ -14,6 +16,7 @@ const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _AXES_SCRIPT := preload("res://addons/go_build/uv/texture_axes.gd")
+const _WELD_SCRIPT := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
 
 
 ## How far a vertex can slide to one side.
@@ -120,6 +123,98 @@ static func apply(mesh: GoBuildMesh, rails: Array[Rail], amount: float) -> void:
 			face.uvs[i] += Vector2(texture.uv_axis_u.dot(move), texture.uv_axis_v.dot(move))
 	for vi: int in moves:
 		mesh.vertices[vi] += moves[vi]
+
+
+## Merge the vertices of [param rails], after [method apply] with the same [param amount], with
+## those that they have reached at the end of the way.  Faces that have no area left are
+## removed.  Returns where [param edge_indices] are now, without those that are gone.
+static func join(mesh: GoBuildMesh, rails: Array[Rail], amount: float,
+		edge_indices: Array[int]) -> Array[int]:
+	var remap: Dictionary = _find_reached(mesh, rails, amount) if absf(amount) >= 1.0 else {}
+	if remap.is_empty():
+		return edge_indices
+	var by_place: Dictionary = {}
+	var arrived: Dictionary = {}   # rail → all vertices in the place that it has reached
+	for rail: Rail in rails:
+		by_place[rail.place] = rail
+		arrived[rail] = rail.vertices.duplicate()
+		for vi: int in rail.vertices:
+			if remap.has(vi):
+				arrived[rail].append_array(mesh.get_coincident_vertices(remap[vi]))
+				break
+	var ends: Array = []   # the rails at both ends of each edge
+	for ei: int in edge_indices:
+		var a: Rail = by_place.get(mesh.coincident_groups[mesh.edges[ei].vertex_a])
+		var b: Rail = by_place.get(mesh.coincident_groups[mesh.edges[ei].vertex_b])
+		if a != null and b != null:
+			ends.append([a, b])
+	WeldOperation.apply_remap(mesh, remap)
+	var compacted: Dictionary = mesh.compact_vertices()
+	mesh.rebuild_edges()
+	for vi: int in remap:
+		compacted[vi] = compacted.get(remap[vi], -1)
+	var result: Dictionary = {}
+	for pair: Array in ends:
+		var found: Array[int] = _edges_between(
+				mesh, pair[0].vertices, pair[1].vertices, compacted)
+		if found.is_empty():
+			# Faces with vertices of their own took the edge with them, but not the one there.
+			found = _edges_between(
+					mesh, arrived[pair[0]], arrived[pair[1]], compacted).slice(0, 1)
+		for ei: int in found:
+			result[ei] = true
+	var edges: Array[int] = []
+	edges.assign(result.keys())
+	return edges
+
+
+## The edges from one of [param from] to one of [param to], of which [param now] tells the
+## present index.
+static func _edges_between(
+		mesh: GoBuildMesh, from: Array, to: Array, now: Dictionary) -> Array[int]:
+	var result: Array[int] = []
+	for a: int in from:
+		for b: int in to:
+			var ei: int = mesh.find_edge(now.get(a, -1), now.get(b, -1))
+			if ei != -1:
+				result.append(ei)
+	return result
+
+
+## The vertices to merge, each with the one that it becomes.
+static func _find_reached(mesh: GoBuildMesh, rails: Array[Rail], amount: float) -> Dictionary:
+	var moved: Dictionary = {}   # vertex → how far it went
+	for rail: Rail in rails:
+		var length: float = (rail.right if amount > 0.0 else rail.left).move.length()
+		if not is_zero_approx(length):
+			for vi: int in rail.vertices:
+				moved[vi] = length
+	var parent: Array[int] = []
+	parent.assign(range(mesh.vertices.size()))
+	var joined: Dictionary = {}
+	for vi: int in moved:
+		var at: Vector3 = mesh.vertices[vi]
+		# As exact as numbers are that far from the origin.
+		var reach: float = maxf(1e-5, 1e-6 * (at.length() + moved[vi]))
+		for fi: int in mesh.faces_of_vertex(vi):
+			for other: int in mesh.faces[fi].vertex_indices:
+				if mesh.coincident_groups[other] != mesh.coincident_groups[vi] \
+						and at.distance_to(mesh.vertices[other]) <= reach:
+					WeldOperation.union_roots(parent, vi, other)
+					joined[vi] = true
+					joined[other] = true
+	# Those that were there already stay as they are.
+	var kept: Dictionary = {}
+	for vi: int in joined:
+		var root: int = WeldOperation.find_root(parent, vi)
+		if not kept.has(root) or not moved.has(vi):
+			kept[root] = vi
+	var remap: Dictionary = {}
+	for vi: int in joined:
+		var target: int = kept[WeldOperation.find_root(parent, vi)]
+		if vi != target:
+			remap[vi] = target
+	return remap
 
 
 # ---------------------------------------------------------------------------

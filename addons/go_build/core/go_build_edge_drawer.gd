@@ -115,7 +115,8 @@ func _ready() -> void:
 
 	_slide_btn = _op_button("Slide",
 		"Slide selected edges along the faces beside them (G), such as a loop cut\n"
-		+ "along a wall.  Textures stay still.  Ctrl snaps to tenths of the way.\n"
+		+ "along a wall.  At the end of the way they merge with the edges there.\n"
+		+ "Textures stay still.  Ctrl snaps to tenths of the way.\n"
 		+ "Requires Edge mode with \u22651 edge selected; at most two of them may\n"
 		+ "meet in one place.")
 	_slide_btn.pressed.connect(_on_slide_pressed)
@@ -509,8 +510,8 @@ func _on_slide_pressed() -> void:
 		return
 	var node: GoBuildMeshInstance = _target
 	var gbm: GoBuildMesh = node.go_build_mesh
-	var rails: Array[SlideOperation.Rail] = SlideOperation.find_rails(
-			gbm, node.selection.get_selected_edges())
+	var edges: Array[int] = node.selection.get_selected_edges()
+	var rails: Array[SlideOperation.Rail] = SlideOperation.find_rails(gbm, edges)
 	if rails.is_empty():
 		push_warning("GoBuild: cannot slide, because more than two of the selected edges meet "
 				+ "in one place")
@@ -537,6 +538,13 @@ func _on_slide_pressed() -> void:
 	preview.radial           = false
 	preview.apply_fn         = func(amount: float) -> void:
 		SlideOperation.apply(node.go_build_mesh, rails, amount)
+		node.update_gizmos()
+	# Only at the end, so that the selected edges can be shown while they slide.
+	var slid_edges: Array[int] = []
+	preview.finish_fn        = func(amount: float) -> void:
+		slid_edges.assign(SlideOperation.join(node.go_build_mesh, rails, amount, edges))
+	preview.post_commit_fn   = func() -> void:
+		node.selection.set_selected_edges(slid_edges)
 		node.update_gizmos()
 	_plugin.call("begin_param_preview", preview)
 

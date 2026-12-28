@@ -80,6 +80,12 @@ var radial: bool = true
 ## regardless of whether the edge runs horizontally, vertically, or diagonally.
 var screen_direction: Vector2 = Vector2(1.0, 0.0)
 
+## Optional callback for a last change to the mesh when the preview is accepted, for one that
+## would get in the way of the preview.  Called after [member apply_fn], and part of the same
+## undo step.
+## Signature: [code](param: float) -> void[/code].
+var finish_fn: Callable = Callable()
+
 ## Optional callback invoked after a successful commit (LMB accept).
 ## Signature: [code]() -> void[/code].
 ## Used to update the selection (e.g. select the new edges after extrude).

@@ -47,7 +47,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   texture runs on from the first opening
 - **Slide edges** — `G` in Edge mode moves the selected edges along the faces beside them, for
   example to shift a loop cut along a wall. The edges follow the mouse, `Ctrl` snaps to
-  tenths of the way, and textures stay still. Works on lines and loops, also several at once
+  tenths of the way, and textures stay still. Works on lines and loops, also several at once.
+  Edges that go all the way merge with the ones there, and the faces in between are removed
 - **Invert selection** — `Ctrl`+`I` selects the vertices, edges or faces that are not selected
 - **Snap to grid** — `Ctrl`+`B` moves each selected vertex to the nearest corner of the grid
 - **Drop to surface** — `Page Down` drops the selected vertices onto what is below them, or in
@@ -227,6 +228,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   inside out, and got confused by corners where each face has its own vertex. It now says
   why when edges cannot be bridged, and continues the texture instead of stretching it
 - **Filling an opening** could make a face that looks inwards
+- **Merging vertices** left faces with the same corner twice, or folded flat
 - **Slide and Arch in the right-click menu** did nothing
 - **Snapping works the same in every tool.** It is on by default and `Ctrl` turns it off while
   held; before, `Ctrl` turned it on in some tools and off in others. The Snap box in the
