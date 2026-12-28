@@ -1,7 +1,8 @@
 ## Face texturing drawer for the GoBuild editor panel.
 ##
 ## Shows the texture scale and offset of the selected faces, and the buttons that
-## align, fit and wrap their textures.  The work itself is in [TextureAxes].
+## align, fit and wrap their textures, and that place them on the parts of a texture
+## sheet.  The work itself is in [TextureAxes] and [HotspotMapping].
 ##
 ## Everything here needs Face mode with a selection.
 @tool
@@ -13,6 +14,9 @@ const _SEL_MGR_SCRIPT_T   := preload("res://addons/go_build/core/selection_manag
 const _MESH_INST_SCRIPT_T := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _DRAWER_SCRIPT_T    := preload("res://addons/go_build/core/go_build_drawer.gd")
 const _AXES_SCRIPT        := preload("res://addons/go_build/uv/texture_axes.gd")
+const _HOTSPOT_SCRIPT     := preload("res://addons/go_build/uv/hotspot_mapping.gd")
+const _ASSIGN_SCRIPT_T    := preload(
+		"res://addons/go_build/mesh/operations/material_assign_operation.gd")
 
 # Controls — exposed for tests.
 var _scale_u_spin:  SpinBox = null
@@ -24,6 +28,11 @@ var _repeat_u_spin: SpinBox = null
 var _repeat_v_spin: SpinBox = null
 var _as_one_check:  CheckBox = null
 var _wrap_btn:      Button = null
+var _hotspot_btn:   Button = null
+## The switches for [enum HotspotMapping.Option], by option.
+var _hotspot_checks: Dictionary = {}
+# EditorResourcePicker, which only exists inside the editor.
+var _layout_picker: Control = null
 
 
 # ---------------------------------------------------------------------------
@@ -77,17 +86,46 @@ func _ready() -> void:
 	_repeat_u_spin = _add_spin(fit, 1.0, 100.0, 1.0, 1.0, "Repeats across the width when fitting.")
 	_repeat_v_spin = _add_spin(fit, 1.0, 100.0, 1.0, 1.0, "Repeats down the height when fitting.")
 
-	_as_one_check = CheckBox.new()
-	_as_one_check.text = "Treat selection as one"
-	_as_one_check.add_theme_font_size_override("font_size", 11)
-	_as_one_check.tooltip_text = (
+	_as_one_check = _add_check(_content, "Treat selection as one",
 			"Fit one texture across all selected faces, wrapped from the first one selected.")
-	_content.add_child(_as_one_check)
 
 	_wrap_btn = _add_button(_content, "Wrap", _on_wrap_pressed,
 			"Continue the texture of the first selected face over the other selected faces,\n"
 			+ "unbroken around corners. Select the source face first, then Shift-click the rest.")
 	_op_entries.back().condition = _cond_face_multiple
+	_add_hotspot_controls()
+
+
+func _add_hotspot_controls() -> void:
+	_content.add_child(HSeparator.new())
+	_layout_picker = _add_picker("GoBuildHotspotLayout", "Hotspots",
+			"Where the parts are on the texture of the first selected face's material.\n"
+			+ "Create a layout here, then click it to mark the parts in the Inspector.",
+			_on_layout_changed)
+	_hotspot_btn = _add_button(_content, "Apply Hotspot  (Alt+T)", trigger_hotspot,
+			"Give each selected face the part of its texture that suits its size best.\n"
+			+ "Press again for the next part that suits it equally well.")
+	var checks: GridContainer = _add_grid(2)
+	_hotspot_checks = {
+		HotspotMapping.Option.TILE: _add_check(checks, "Tile",
+				"Repeat parts that allow it along the face, instead of stretching them."),
+		HotspotMapping.Option.CONFORM: _add_check(checks, "Fill corners",
+				"Bend the texture on uneven four-sided faces, so it fills their corners."),
+		HotspotMapping.Option.MIRROR_U: _add_check(checks, "Mirror U",
+				"Mirror some of the faces, at random, across the texture's width."),
+		HotspotMapping.Option.MIRROR_V: _add_check(checks, "Mirror V",
+				"Mirror some of the faces, at random, down the texture's height."),
+	}
+	_hotspot_checks[HotspotMapping.Option.CONFORM].button_pressed = true
+
+
+func _add_check(parent: Control, text: String, tooltip: String) -> CheckBox:
+	var check := CheckBox.new()
+	check.text = text
+	check.add_theme_font_size_override("font_size", 11)
+	check.tooltip_text = tooltip
+	parent.add_child(check)
+	return check
 
 
 func _add_grid(columns: int) -> GridContainer:
@@ -154,6 +192,7 @@ func refresh_buttons() -> void:
 	var active: bool = _cond_face_any()
 	for spin: SpinBox in [_scale_u_spin, _scale_v_spin, _offset_u_spin, _offset_v_spin]:
 		spin.editable = active
+	_show_layout()
 	if not active:
 		return
 	var mesh: GoBuildMesh = _target.go_build_mesh
@@ -168,9 +207,66 @@ func refresh_buttons() -> void:
 	_offset_v_spin.set_value_no_signal(offset_uv.y)
 
 
+func _show_layout() -> void:
+	if _layout_picker == null:
+		return
+	var material: Material = _first_material()
+	_layout_picker.set("editable", material != null and not _is_imported(material))
+	_layout_picker.set("edited_resource", HotspotMapping.layout_of(material))
+
+
+## The material of the first selected face, or [code]null[/code].
+func _first_material() -> Material:
+	if not _cond_face_any() or _target.go_build_mesh == null:
+		return null
+	var first: int = _target.selection.get_selected_faces()[0]
+	if first >= _target.go_build_mesh.faces.size():
+		return null
+	return MaterialAssignOperation.material_of(_target.go_build_mesh, first)
+
+
+## Whether [param material] is part of an imported file, which would drop a layout again.
+static func _is_imported(material: Material) -> bool:
+	return FileAccess.file_exists(material.resource_path.get_slice("::", 0) + ".import")
+
+
 # ---------------------------------------------------------------------------
 # Handlers
 # ---------------------------------------------------------------------------
+
+func _on_layout_changed(layout: Resource) -> void:
+	var material: Material = _first_material()
+	if material == null or _plugin == null:
+		return
+	var ur: EditorUndoRedoManager = _plugin.get_undo_redo()
+	ur.create_action("Set Hotspot Layout", UndoRedo.MERGE_DISABLE, _target)
+	ur.add_do_method(material, "set_meta", HotspotMapping.LAYOUT_META, layout)
+	ur.add_undo_method(material, "set_meta", HotspotMapping.LAYOUT_META,
+			HotspotMapping.layout_of(material))
+	ur.commit_action()
+
+
+## Place the selected faces on the parts of their textures that suit them.
+func trigger_hotspot() -> void:
+	if not _cond_face_any() or _target.go_build_mesh == null:
+		return
+	var faces: Array[int] = _target.selection.get_selected_faces()
+	var skipped: int = faces.size() \
+			- HotspotMapping.faces_with_layout(_target.go_build_mesh, faces).size()
+	if skipped > 0 and Engine.is_editor_hint():
+		EditorInterface.get_editor_toaster().push_toast(
+				"%d of %d faces have a material without hotspots." % [skipped, faces.size()],
+				EditorToaster.SEVERITY_WARNING,
+				"Create a layout with parts under Hotspots in the Face Texture drawer.")
+	if skipped == faces.size():
+		return
+	var options: int = 0
+	for option: int in _hotspot_checks:
+		options |= option if _hotspot_checks[option].button_pressed else 0
+	# The seed is chosen here, so that redo leads to the same result.
+	_run_texture_op("Apply Hotspot", HotspotMapping.apply.bind(
+			_target.global_transform, options, randi()))
+
 
 ## Run [param edit], called with the mesh and the selected faces, as one undo step.
 func _run_texture_op(

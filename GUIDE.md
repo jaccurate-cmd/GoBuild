@@ -183,6 +183,21 @@ In **Edge** mode, select edges that form a line or a loop and press **G**, or **
 - Edges can go as far as the next edge. There they lie on top of each other and move together from then on; stop a little earlier to keep them apart.
 - At most two of the selected edges may meet in one place.
 
+### Texturing with hotspots
+
+A hotspot material has one texture with many parts on it, such as planks, panels and trims. Mark the parts once, and GoBuild picks a fitting one for each face.
+
+1. Give some faces the material, and select one of them in **Face** mode.
+2. In the **Face Texture** drawer, click the empty box beside **Hotspots** and choose **New GoBuildHotspotLayout**. Click the layout to open it in the Inspector.
+3. Set **Sheet Size** to the size in metres that the whole texture should have in the world, and **Resolution** to its size in pixels.
+4. Mark the parts: set the columns and rows under **Grid** and press **Fill From Grid**, which replaces all parts, or add them to **Parts** one by one with their position and size in pixels.
+5. Select faces and press **Alt + T**, or **Apply Hotspot** in the drawer. Press it again to go through other parts that fit equally well.
+
+- A part with **Can Rotate** may be turned a quarter. A part with **Can Tile** that spans the whole sheet repeats along the face while **Tile** is ticked in the drawer.
+- **Fill corners** bends the texture on uneven four-sided faces, so it fills their corners.
+- The texture stays attached to the corners, so it stretches when you resize a face. Press **Alt + T** again afterwards.
+- The layout belongs to the material and is saved with the scene. Save it as a file to use it for other materials too. Materials inside imported models have to be saved as their own file first.
+
 ### Lining things up
 
 These work on the selected vertices, edges or faces. The buttons are in the **General** drawer.
@@ -265,6 +280,7 @@ vertices, edges and faces. Undoing an edit also brings back what was selected be
 | **Double-click** a face | Select the flat area around it |
 | **Double-click**, **Ctrl + double-click** an edge | Select the edges in a line, select the loop |
 | **Alt + drag** a move handle | Snap to a vertex you can see, on any mesh |
+| **Alt + T** | Give faces the fitting parts of their texture (hotspots) |
 | **K** | Knife: click points to cut faces |
 | **Shift + X** | Clip: cut straight through the mesh |
 | **Home**, **Ctrl + Home**, **Ctrl + End** | Reset the pivot, center it, put it at the world origin |

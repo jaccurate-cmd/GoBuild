@@ -96,6 +96,8 @@ const _PATH_EXTRUDE   := preload(
 
 const _UV_UTILS       := preload("res://addons/go_build/uv/uv_projection_utils.gd")
 const _TEXTURE_AXES   := preload("res://addons/go_build/uv/texture_axes.gd")
+const _HOTSPOT_RECT   := preload("res://addons/go_build/uv/go_build_hotspot_rect.gd")
+const _HOTSPOT_LAYOUT := preload("res://addons/go_build/uv/go_build_hotspot_layout.gd")
 const _PLANAR_UV      := preload("res://addons/go_build/uv/planar_projection.gd")
 const _BOX_UV         := preload("res://addons/go_build/uv/box_projection.gd")
 const _CYL_UV         := preload("res://addons/go_build/uv/cylindrical_projection.gd")
@@ -108,6 +110,7 @@ const _UV_PICKER      := preload("res://addons/go_build/uv/uv_picker.gd")
 const _UV_PREPARE     := preload("res://addons/go_build/uv/uv_prepare_for_texturing.gd")
 const _UV_STITCH      := preload("res://addons/go_build/uv/uv_stitch_islands.gd")
 const _UV_VERTEX_XFORM := preload("res://addons/go_build/uv/uv_vertex_transform.gd")
+const _HOTSPOT_MAP    := preload("res://addons/go_build/uv/hotspot_mapping.gd")
 const _UV_WIREFRAME   := preload("res://addons/go_build/uv/uv_wireframe_export.gd")
 const _UV_CANVAS      := preload("res://addons/go_build/uv/go_build_uv_canvas.gd")
 

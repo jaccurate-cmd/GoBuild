@@ -428,6 +428,9 @@ func trigger_subdivide() -> void:
 func trigger_inset() -> void:
 	if _face_drawer != null: _face_drawer.trigger_inset()
 
+func trigger_hotspot() -> void:
+	if _texture_drawer != null: _texture_drawer.trigger_hotspot()
+
 func trigger_flat() -> void:
 	if _surface_drawer != null: _surface_drawer.trigger_flat()
 

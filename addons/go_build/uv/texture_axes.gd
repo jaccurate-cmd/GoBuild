@@ -87,7 +87,7 @@ static func align_to_grid(
 		mesh: GoBuildMesh, face_indices: Array[int],
 		transform: Transform3D, units_per_tile: float = 1.0) -> void:
 	for face: GoBuildFace in _faces(mesh, face_indices):
-		var facing: Vector3 = _nearest_axis(_world_normal(mesh, face, transform))
+		var facing: Vector3 = _nearest_axis(world_normal(mesh, face, transform))
 		_align_upright(face, transform, facing, units_per_tile)
 	apply(mesh, face_indices)
 
@@ -106,7 +106,7 @@ static func align_to_face(
 		mesh: GoBuildMesh, face_indices: Array[int],
 		transform: Transform3D, units_per_tile: float = 1.0) -> void:
 	for face: GoBuildFace in _faces(mesh, face_indices):
-		_align_upright(face, transform, _world_normal(mesh, face, transform), units_per_tile)
+		_align_upright(face, transform, world_normal(mesh, face, transform), units_per_tile)
 	apply(mesh, face_indices)
 
 
@@ -300,15 +300,22 @@ static func _ensure_axes(mesh: GoBuildMesh, face: GoBuildFace) -> void:
 	_align_upright(face, Transform3D.IDENTITY, normal, 1.0)
 
 
+## Which way is right and which way is down on a surface, to someone looking straight at
+## [param facing].  On floors, up is along -Z.
+static func upright_directions(facing: Vector3) -> Array[Vector3]:
+	var axis: Vector3 = _nearest_axis(facing)
+	var down: Vector3 = Vector3.DOWN if axis.y == 0.0 else Vector3.BACK * axis.y
+	var right: Vector3 = facing.cross(down).normalized()
+	return [right, right.cross(facing)]
+
+
 ## Store axes that show the texture upright to someone looking straight at
 ## [param facing].  On floors, the top of the texture points along -Z.
 static func _align_upright(
 		face: GoBuildFace, transform: Transform3D,
 		facing: Vector3, units_per_tile: float) -> void:
-	var axis: Vector3 = _nearest_axis(facing)
-	var down: Vector3 = Vector3.DOWN if axis.y == 0.0 else Vector3.BACK * axis.y
-	var right: Vector3 = facing.cross(down).normalized()
-	_set_world_axes(face, transform, right, right.cross(facing), units_per_tile)
+	var upright: Array[Vector3] = upright_directions(facing)
+	_set_world_axes(face, transform, upright[0], upright[1], units_per_tile)
 
 
 ## The world axis direction closest to [param normal].
@@ -331,7 +338,8 @@ static func _set_world_axes(
 	face.uv_offset = Vector2(u.dot(transform.origin), v.dot(transform.origin)) / units_per_tile
 
 
-static func _world_normal(
+## The normal of [param face] in the world, also right for scaled and mirrored nodes.
+static func world_normal(
 		mesh: GoBuildMesh, face: GoBuildFace, transform: Transform3D) -> Vector3:
 	return (transform.basis.inverse().transposed() * mesh.compute_face_normal(face)).normalized()
 

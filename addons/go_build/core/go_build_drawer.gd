@@ -130,6 +130,33 @@ func _setup_drawer(title: String, open: bool = false) -> void:
 	)
 
 
+## Add a labelled [EditorResourcePicker] for resources of [param base_type] to
+## [member _content].  Clicking the resource opens it in the Inspector.  Returns
+## [code]null[/code] outside the editor, where the picker does not exist.
+func _add_picker(
+		base_type: String, text: String, tooltip: String, on_changed: Callable) -> Control:
+	if not Engine.is_editor_hint():
+		return null
+	var row := HBoxContainer.new()
+	_content.add_child(row)
+	var label := Label.new()
+	label.text = text
+	label.tooltip_text = tooltip
+	label.mouse_filter = Control.MOUSE_FILTER_STOP
+	label.custom_minimum_size.x = 48
+	label.add_theme_font_size_override("font_size", 11)
+	row.add_child(label)
+	var picker := EditorResourcePicker.new()
+	picker.base_type = base_type
+	picker.tooltip_text = tooltip
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.resource_changed.connect(on_changed)
+	picker.resource_selected.connect(func(resource: Resource, _inspect: bool) -> void:
+			EditorInterface.edit_resource(resource))
+	row.add_child(picker)
+	return picker
+
+
 ## Create a standard disabled operation [Button] with full-width sizing.
 func _op_button(text: String, tooltip: String) -> Button:
 	var btn := Button.new()

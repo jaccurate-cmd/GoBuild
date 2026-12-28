@@ -168,6 +168,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "G (Face)", desc = "Thicken a sheet of faces"},
 			{key = "H / Shift + H (Face)", desc = "Hide selected / other faces"},
 			{key = "Alt + H (Face)", desc = "Unhide all faces"},
+			{key = "Alt + T (Face)", desc = "Apply hotspots (fitting texture parts)"},
 			{key = "Enter / Space", desc = "Walls: build / begin a new line"},
 			{key = "Shift + Wheel (Walls)", desc = "Raise / lower the next points"},
 			{key = "Hold Point + Shift + Wheel", desc = "Raise / lower that point"},

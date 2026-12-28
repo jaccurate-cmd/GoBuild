@@ -833,6 +833,7 @@ func _handle_face_in_global(key: InputEventKey) -> bool:
 		KEY_H:                  _panel.trigger_hide()
 		KEY_MASK_SHIFT | KEY_H: _panel.trigger_hide_others()
 		KEY_MASK_ALT | KEY_H:   _panel.trigger_unhide()
+		KEY_MASK_ALT | KEY_T:   _panel.trigger_hotspot()
 		_:                      return false
 	return true
 

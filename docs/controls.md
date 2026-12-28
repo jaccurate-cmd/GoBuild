@@ -134,6 +134,7 @@ needing to click a panel button.
 | `G` | Face mode | Thicken a sheet of faces; drag sets the thickness | ✅ |
 | `H` / `Shift+H` | Face mode | Hide the selected faces / all others | ✅ |
 | `Alt+H` | Face mode | Unhide all | ✅ |
+| `Alt+T` | Face mode | Place the selected faces on the hotspots of their textures; again for the next equally good ones | ✅ |
 | `Shift` + right-click | Any | Pick the material of the face under the cursor, on any mesh | ✅ |
 | `Ctrl` + right-drag | Any | Paint the picked material onto faces, on any mesh | ✅ |
 | Arrows | Any | Move by one grid step along the axis nearest to that direction in the view | ✅ |

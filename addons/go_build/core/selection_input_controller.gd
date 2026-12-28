@@ -83,6 +83,7 @@ const _DEFERRED_OPS: Dictionary = {
 	68: "trigger_arch",
 	73: "trigger_slide",
 	74: "trigger_bridge_steps",
+	75: "trigger_hotspot",
 }
 
 # ---------------------------------------------------------------------------
@@ -1897,6 +1898,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Auto Smooth", 36)
 				popup.add_separator()
 				popup.add_item("Add Texture", 37)
+				popup.add_item("Apply Hotspot  (Alt+T)", 75)
 				popup.add_separator()
 				popup.add_item("Delete", 10)
 

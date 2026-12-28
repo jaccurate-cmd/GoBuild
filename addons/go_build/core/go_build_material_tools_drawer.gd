@@ -47,7 +47,7 @@ func _ready() -> void:
 	_setup_drawer("Pick & Replace Material")
 	_content.visibility_changed.connect(refresh_buttons)
 
-	_picked_picker = _add_picker("Picked",
+	_picked_picker = _add_picker("Material", "Picked",
 		"Shift+right-click a face in the 3D view to pick its material, or choose one here.\n"
 		+ "Ctrl+right-drag over faces to paint them with it.",
 		func(material: Resource) -> void: picked = material)
@@ -58,7 +58,7 @@ func _ready() -> void:
 	_register_op(_apply_btn, func() -> bool: return picked != null and _cond_face_any_or_object())
 
 	_content.add_child(HSeparator.new())
-	_find_picker = _add_picker("Find",
+	_find_picker = _add_picker("Material", "Find",
 		"The material to replace.  Leave empty to find faces without a material.",
 		func(material: Resource) -> void: find = material)
 	_use_picked_btn = _op_button("Find Picked", "Look for the picked material.")
@@ -119,29 +119,6 @@ func pick(mesh: GoBuildMesh, face_index: int) -> void:
 func _cond_replace() -> bool:
 	return picked != null and not _matches.is_empty() \
 			and not MaterialAssignOperation.is_same_material(find, picked)
-
-
-func _add_picker(text: String, tooltip: String, on_changed: Callable) -> Control:
-	if not Engine.is_editor_hint():
-		return null
-	var row := HBoxContainer.new()
-	_content.add_child(row)
-	var label := Label.new()
-	label.text = text
-	label.tooltip_text = tooltip
-	label.mouse_filter = Control.MOUSE_FILTER_STOP
-	label.custom_minimum_size.x = 48
-	label.add_theme_font_size_override("font_size", 11)
-	row.add_child(label)
-	var picker := EditorResourcePicker.new()
-	picker.base_type = "Material"
-	picker.tooltip_text = tooltip
-	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	picker.resource_changed.connect(on_changed)
-	picker.resource_selected.connect(func(material: Resource, _inspect: bool) -> void:
-			EditorInterface.edit_resource(material))
-	row.add_child(picker)
-	return picker
 
 
 func _show_materials() -> void:
