@@ -81,7 +81,8 @@ static func apply(
 		for v: Vector2i in selected:
 			var fi: int = v.x
 			var vi: int = v.y
-			if fi < 0 or fi >= mesh.faces.size():
+			# Another tool can have removed the face or some of its corners.
+			if fi < 0 or fi >= mesh.faces.size() or vi >= mesh.faces[fi].uvs.size():
 				continue
 			positions_to_move[mesh.faces[fi].uvs[vi]] = true
 

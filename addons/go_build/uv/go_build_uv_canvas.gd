@@ -226,6 +226,8 @@ func set_target(node: MeshInstance3D) -> void:
 			_target.mesh_changed.disconnect(_on_mesh_changed)
 		if _target.selection.selection_changed.is_connected(_on_selection_changed):
 			_target.selection.selection_changed.disconnect(_on_selection_changed)
+	if node != _target:
+		_selected_uv_verts.clear()   # They are corners of the other mesh.
 	_target = node
 	if _target != null:
 		_target.mesh_changed.connect(_on_mesh_changed)
@@ -462,55 +464,31 @@ func _draw_tiled_texture(tex: Texture2D) -> void:
 ## selection fill so vertex dots are visually dominant.
 func _draw_faces() -> void:
 	var gbm: GoBuildMesh = _target.go_build_mesh
-	var selected: Array[int] = _target.selection.get_selected_faces()
-
-	var sel_set: Dictionary = {}
-	for fi: int in selected:
-		sel_set[fi] = true
-
 	var in_vertex_mode: bool = _uv_select_mode == UvSelectMode.VERTEX
-
-	if in_vertex_mode:
-		var isolate_vis := _get_isolate_visible_faces()
-		for fi: int in gbm.faces.size():
-			if _is_isolate_active() and not isolate_vis.has(fi):
-				continue
-			var face: GoBuildFace = gbm.faces[fi]
-			if face.uvs.size() < 3:
-				continue
-			var pts := PackedVector2Array()
-			for uv: Vector2 in face.uvs:
-				pts.append(_uv_to_canvas(uv))
-			var closed_pts: PackedVector2Array = pts + PackedVector2Array([pts[0]])
-			draw_polyline(closed_pts, _FACE_WIRE_COLOR, 1.0)
-		return
-
-	# Face mode drawing.
-	if not _is_isolate_active():
-		for fi: int in gbm.faces.size():
-			var face: GoBuildFace = gbm.faces[fi]
-			if face.uvs.size() < 3:
-				continue
-			if sel_set.has(fi):
-				continue
-			var pts := PackedVector2Array()
-			for uv: Vector2 in face.uvs:
-				pts.append(_uv_to_canvas(uv))
-			var closed_pts: PackedVector2Array = pts + PackedVector2Array([pts[0]])
-			draw_polyline(closed_pts, _FACE_WIRE_COLOR, 1.0)
-
+	var is_isolated: bool = _is_isolate_active()
+	# All lines of a colour in one call, as one for each face is slow with thousands of them.
+	var wires := PackedVector2Array()
+	var selected_wires := PackedVector2Array()
 	for fi: int in gbm.faces.size():
 		var face: GoBuildFace = gbm.faces[fi]
-		if face.uvs.size() < 3:
-			continue
-		if not sel_set.has(fi):
+		var is_selected: bool = _target.selection.is_face_selected(fi)
+		if face.uvs.size() < 3 or is_isolated and not is_selected:
 			continue
 		var pts := PackedVector2Array()
 		for uv: Vector2 in face.uvs:
 			pts.append(_uv_to_canvas(uv))
-		var closed_pts: PackedVector2Array = pts + PackedVector2Array([pts[0]])
-		draw_polygon(pts, PackedColorArray([_SEL_FILL_COLOR]))
-		draw_polyline(closed_pts, _SEL_WIRE_COLOR, 1.0)
+		var is_highlighted: bool = is_selected and not in_vertex_mode
+		if is_highlighted:
+			draw_polygon(pts, PackedColorArray([_SEL_FILL_COLOR]))
+		for i: int in pts.size():
+			if is_highlighted:
+				selected_wires.append_array([pts[i - 1], pts[i]])
+			else:
+				wires.append_array([pts[i - 1], pts[i]])
+	if not wires.is_empty():
+		draw_multiline(wires, _FACE_WIRE_COLOR, 1.0)
+	if not selected_wires.is_empty():
+		draw_multiline(selected_wires, _SEL_WIRE_COLOR, 1.0)
 
 
 ## Draw dots at every UV vertex; highlight selected ones.
@@ -524,28 +502,27 @@ func _draw_uv_vertices() -> void:
 	for v: Vector2i in _selected_uv_verts:
 		sel_set[v] = true
 
+	# By pixel, because faces share most corners.  Pixel → exact place.
+	var dots: Dictionary = {}
+	var selected_dots: Dictionary = {}
+	var visible_area := Rect2(Vector2.ZERO, size).grow(4.0)
 	var visible_faces := _get_isolate_visible_faces()
-
-	# Pass 1: unselected vertices.
 	for fi: int in gbm.faces.size():
-		if _is_isolate_active() and not visible_faces.has(fi):
+		if not visible_faces.is_empty() and not visible_faces.has(fi):
 			continue
-		var face: GoBuildFace = gbm.faces[fi]
-		for vi: int in face.uvs.size():
-			if sel_set.has(Vector2i(fi, vi)):
+		var uvs: Array[Vector2] = gbm.faces[fi].uvs
+		for vi: int in uvs.size():
+			var px := _uv_to_canvas(uvs[vi])
+			if not visible_area.has_point(px):
 				continue
-			var px := _uv_to_canvas(face.uvs[vi])
-			draw_circle(px, 3.0, _VTX_DOT_COLOR)
-
-	# Pass 2: selected vertices (drawn on top).
-	for fi: int in gbm.faces.size():
-		if _is_isolate_active() and not visible_faces.has(fi):
-			continue
-		var face: GoBuildFace = gbm.faces[fi]
-		for vi: int in face.uvs.size():
 			if sel_set.has(Vector2i(fi, vi)):
-				var px := _uv_to_canvas(face.uvs[vi])
-				draw_circle(px, 4.0, _VTX_SEL_COLOR)
+				selected_dots[px.round()] = px
+			else:
+				dots[px.round()] = px
+	for px: Vector2 in dots.values():
+		draw_circle(px, 3.0, _VTX_DOT_COLOR)
+	for px: Vector2 in selected_dots.values():
+		draw_circle(px, 4.0, _VTX_SEL_COLOR)
 
 
 ## Draw the transform gizmo for selected faces (move axis, rotate ring, scale handles).
@@ -1121,14 +1098,7 @@ func _do_click_select(canvas_pos: Vector2) -> void:
 		if fi >= 0:
 			var island: Array[int] = _ISLAND_SELECT_SCRIPT.select_island(
 				_target.go_build_mesh, fi)
-			if _shift_held:
-				for idx: int in island:
-					_target.selection.select_face(idx)
-			elif _ctrl_held:
-				for idx: int in island:
-					_target.selection.toggle_face(idx)
-			else:
-				_target.selection.set_selected_faces(island)
+			_select_faces(island)
 		else:
 			if not _shift_held and not _ctrl_held:
 				if not _is_isolate_active():
@@ -1180,13 +1150,35 @@ func _do_click_select(canvas_pos: Vector2) -> void:
 		if idx >= 0:
 			_cycle_index = idx
 
-	if _shift_held:
-		_target.selection.select_face(fi2)
-	elif _ctrl_held:
-		_target.selection.toggle_face(fi2)
-	else:
-		var faces: Array[int] = [fi2]
-		_target.selection.set_selected_faces(faces)
+	_select_faces([fi2])
+
+
+## Select [param faces], add them with Shift, or toggle them with Ctrl.  All at once, because
+## everything that shows the selection updates each time it changes.
+func _select_faces(faces: Array[int]) -> void:
+	var now: Array[int] = []
+	now.assign(_combine(_target.selection.get_selected_faces(), faces))
+	_target.selection.set_selected_faces(now)
+
+
+## Like [method _select_faces], for corners in Vertex mode.
+func _select_uv_verts(verts: Array[Vector2i]) -> void:
+	_selected_uv_verts.assign(_combine(_selected_uv_verts, verts))
+	queue_redraw()
+
+
+## What is selected when [param hits] are picked while [param selected] is selected, with the
+## modifier keys that are held.
+func _combine(selected: Array, hits: Array) -> Array:
+	if not _shift_held and not _ctrl_held:
+		return hits
+	var result: Dictionary = {}   # In order, and quick to look up.
+	for element: Variant in selected:
+		result[element] = true
+	for element: Variant in hits:
+		if _shift_held or not result.erase(element):
+			result[element] = true
+	return result.keys()
 
 
 # ---------------------------------------------------------------------------
@@ -1225,14 +1217,7 @@ func _finish_box_select() -> void:
 			_target.selection.clear()
 		return
 
-	if _shift_held:
-		for fi: int in hits:
-			_target.selection.select_face(fi)
-	elif _ctrl_held:
-		for fi: int in hits:
-			_target.selection.toggle_face(fi)
-	else:
-		_target.selection.set_selected_faces(hits)
+	_select_faces(hits)
 
 
 func _finish_box_select_vert(uv_rect: Rect2) -> void:
@@ -1241,7 +1226,7 @@ func _finish_box_select_vert(uv_rect: Rect2) -> void:
 	# In isolate mode, only pick vertices from visible (selected) faces.
 	var vis_set := _get_isolate_visible_faces()
 	for fi: int in gbm.faces.size():
-		if _is_isolate_active() and not vis_set.has(fi):
+		if not vis_set.is_empty() and not vis_set.has(fi):
 			continue
 		var face: GoBuildFace = gbm.faces[fi]
 		for vi: int in face.uvs.size():
@@ -1254,20 +1239,7 @@ func _finish_box_select_vert(uv_rect: Rect2) -> void:
 			queue_redraw()
 		return
 
-	if _shift_held:
-		for v: Vector2i in hits:
-			if not _selected_uv_verts.has(v):
-				_selected_uv_verts.append(v)
-	elif _ctrl_held:
-		for v: Vector2i in hits:
-			var idx := _selected_uv_verts.find(v)
-			if idx >= 0:
-				_selected_uv_verts.remove_at(idx)
-			else:
-				_selected_uv_verts.append(v)
-	else:
-		_selected_uv_verts = hits
-	queue_redraw()
+	_select_uv_verts(hits)
 
 
 # ---------------------------------------------------------------------------
@@ -1344,18 +1316,7 @@ func _do_click_select_vert(canvas_pos: Vector2) -> void:
 			queue_redraw()
 		return
 
-	if _shift_held:
-		if not _selected_uv_verts.has(hit):
-			_selected_uv_verts.append(hit)
-	elif _ctrl_held:
-		var idx := _selected_uv_verts.find(hit)
-		if idx >= 0:
-			_selected_uv_verts.remove_at(idx)
-		else:
-			_selected_uv_verts.append(hit)
-	else:
-		_selected_uv_verts = [hit]
-	queue_redraw()
+	_select_uv_verts([hit])
 
 
 # ---------------------------------------------------------------------------

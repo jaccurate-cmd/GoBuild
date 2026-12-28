@@ -256,6 +256,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   shared with `EdgeMergeOperation` rather than duplicated
 
 ### Fixed
+- The UV editor no longer freezes when Shift or Ctrl adds or removes thousands of faces, and it
+  draws large meshes with far fewer calls
+- Dragging UV corners no longer fails when some were left selected from another mesh
 - **Vertex paint Strength** blends towards the colour. Below 1 it painted a darker colour
   instead, and painting again made no difference. One stroke now changes a vertex by no more
   than the strength, in every blend mode, and the next stroke goes on from there
