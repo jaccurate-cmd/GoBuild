@@ -10,7 +10,7 @@
 ## - Left-drag on a selected island to transform its UVs.
 @tool
 class_name GoBuildUvCanvas
-extends Control
+extends GoBuildZoomCanvas
 
 ## Emitted when the background mode or material index changes (including
 ## auto-switch), so the panel can update its dropdown.
@@ -43,6 +43,7 @@ enum UvSelectMode {
 }
 
 # Self-preloads — compile-time type references.
+const _ZOOM_SCRIPT           := preload("res://addons/go_build/uv/go_build_zoom_canvas.gd")
 const _SEL_MGR_SCRIPT        := preload("res://addons/go_build/core/selection_manager.gd")
 const _FACE_SCRIPT           := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _MESH_SCRIPT           := preload("res://addons/go_build/mesh/go_build_mesh.gd")
@@ -82,21 +83,8 @@ const _ORIGIN_MARKER_COLOR := Color(1.0, 1.0, 1.0, 0.50)
 # ---------------------------------------------------------------------------
 # View state
 # ---------------------------------------------------------------------------
-const _ZOOM_MIN:     float = 40.0
-const _ZOOM_MAX:     float = 8000.0
-const _ZOOM_DEFAULT: float = 180.0
 const _CLICK_THRESHOLD: float = 8.0
 const _DBLCLICK_THRESHOLD: int = 400_000
-
-## Pixels per UV unit.
-var _zoom: float = _ZOOM_DEFAULT
-## Pan offset in pixels, relative to the canvas centre.
-var _pan: Vector2 = Vector2.ZERO
-
-## True while the user is middle-mouse dragging (pan view).
-var _pan_dragging:       bool    = false
-var _pan_drag_start:     Vector2 = Vector2.ZERO
-var _pan_drag_start_pan: Vector2 = Vector2.ZERO
 
 ## True while a Godot drag-and-drop operation hovers this control.
 var _file_drag_active:   bool    = false
@@ -714,25 +702,6 @@ func _draw_box_select() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Coordinate transform
-# ---------------------------------------------------------------------------
-
-## Map UV-space coordinates to canvas pixel coordinates.
-##
-## UV (0, 0) maps to the centre of the canvas offset by [member _pan].
-## [member _zoom] is the pixel size of one UV unit.
-func _uv_to_canvas(uv: Vector2) -> Vector2:
-	var centre := size * 0.5
-	return centre + _pan + uv * _zoom
-
-
-## Map canvas pixel coordinates back to UV space.
-func _canvas_to_uv(px: Vector2) -> Vector2:
-	var centre := size * 0.5
-	return (px - centre - _pan) / _zoom
-
-
-# ---------------------------------------------------------------------------
 # Background helpers
 # ---------------------------------------------------------------------------
 
@@ -920,22 +889,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func _handle_mouse_button(mb: InputEventMouseButton) -> void:
 	grab_focus()
-	# Zoom.
-	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-		_zoom_at(mb.position, 1.1)
-		accept_event()
-		return
-	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-		_zoom_at(mb.position, 1.0 / 1.1)
-		accept_event()
-		return
-
-	# Pan (middle mouse).
-	if mb.button_index == MOUSE_BUTTON_MIDDLE:
-		_pan_dragging = mb.pressed
-		if _pan_dragging:
-			_pan_drag_start = mb.position
-			_pan_drag_start_pan = _pan
+	if _handle_view_input(mb):
 		accept_event()
 		return
 
@@ -960,10 +914,7 @@ func _handle_mouse_motion(mm: InputEventMouseMotion) -> void:
 	_shift_held = mm.shift_pressed
 	_ctrl_held = mm.ctrl_pressed
 
-	# View pan.
-	if _pan_dragging:
-		_pan = _pan_drag_start_pan + (mm.position - _pan_drag_start)
-		queue_redraw()
+	if _handle_view_input(mm):
 		accept_event()
 		return
 
@@ -1454,19 +1405,4 @@ func _cancel_vert_drag() -> void:
 	_target.restore_and_bake(_vert_drag_state.snapshot)
 	_vert_dragging = false
 	_vert_drag_state = null
-	queue_redraw()
-
-
-# ---------------------------------------------------------------------------
-# Zoom
-# ---------------------------------------------------------------------------
-
-## Zoom toward [param cursor_pos] (canvas pixel coordinates).
-func _zoom_at(cursor_pos: Vector2, factor: float) -> void:
-	var new_zoom := clampf(_zoom * factor, _ZOOM_MIN, _ZOOM_MAX)
-	if new_zoom == _zoom:
-		return
-	var uv_under_cursor := (cursor_pos - (size * 0.5 + _pan)) / _zoom
-	_pan = cursor_pos - (size * 0.5) - uv_under_cursor * new_zoom
-	_zoom = new_zoom
 	queue_redraw()

@@ -15,6 +15,7 @@ const _MESH_INST_SCRIPT_T := preload("res://addons/go_build/core/go_build_mesh_i
 const _DRAWER_SCRIPT_T    := preload("res://addons/go_build/core/go_build_drawer.gd")
 const _AXES_SCRIPT        := preload("res://addons/go_build/uv/texture_axes.gd")
 const _HOTSPOT_SCRIPT     := preload("res://addons/go_build/uv/hotspot_mapping.gd")
+const _WINDOW_SCRIPT      := preload("res://addons/go_build/uv/go_build_hotspot_window.gd")
 const _ASSIGN_SCRIPT_T    := preload(
 		"res://addons/go_build/mesh/operations/material_assign_operation.gd")
 
@@ -33,6 +34,9 @@ var _hotspot_btn:   Button = null
 var _hotspot_checks: Dictionary = {}
 # EditorResourcePicker, which only exists inside the editor.
 var _layout_picker: Control = null
+var _edit_parts_btn: Button = null
+# Made when it is first needed.
+var _hotspot_window: GoBuildHotspotWindow = null
 
 
 # ---------------------------------------------------------------------------
@@ -100,8 +104,12 @@ func _add_hotspot_controls() -> void:
 	_content.add_child(HSeparator.new())
 	_layout_picker = _add_picker("GoBuildHotspotLayout", "Hotspots",
 			"Where the parts are on the texture of the first selected face's material.\n"
-			+ "Create a layout here, then click it to mark the parts in the Inspector.",
+			+ "Choose a saved layout here to share it between materials.",
 			_on_layout_changed)
+	_edit_parts_btn = _add_button(_content, "Edit Parts\u2026", _on_edit_parts_pressed,
+			"Draw the parts on the texture of the first selected face's material.\n"
+			+ "Gives the material a layout if it has none.")
+	_op_entries.back().condition = _cond_can_have_layout
 	_hotspot_btn = _add_button(_content, "Apply Hotspot  (Alt+T)", trigger_hotspot,
 			"Give each selected face the part of its texture that suits its size best.\n"
 			+ "Press again for the next part that suits it equally well.")
@@ -210,9 +218,13 @@ func refresh_buttons() -> void:
 func _show_layout() -> void:
 	if _layout_picker == null:
 		return
+	_layout_picker.set("editable", _cond_can_have_layout())
+	_layout_picker.set("edited_resource", HotspotMapping.layout_of(_first_material()))
+
+
+func _cond_can_have_layout() -> bool:
 	var material: Material = _first_material()
-	_layout_picker.set("editable", material != null and not _is_imported(material))
-	_layout_picker.set("edited_resource", HotspotMapping.layout_of(material))
+	return material != null and not _is_imported(material)
 
 
 ## The material of the first selected face, or [code]null[/code].
@@ -223,6 +235,21 @@ func _first_material() -> Material:
 	if first >= _target.go_build_mesh.faces.size():
 		return null
 	return MaterialAssignOperation.material_of(_target.go_build_mesh, first)
+
+
+## The main texture of [param material], or [code]null[/code].
+static func _texture_of(material: Material) -> Texture2D:
+	if material is BaseMaterial3D:
+		return (material as BaseMaterial3D).albedo_texture
+	var shader_material := material as ShaderMaterial
+	if shader_material == null or shader_material.shader == null:
+		return null
+	# ponytail: the first texture is a guess; let the user choose one if it is often wrong.
+	for uniform: Dictionary in shader_material.shader.get_shader_uniform_list():
+		var value: Variant = shader_material.get_shader_parameter(uniform.name)
+		if value is Texture2D:
+			return value
+	return null
 
 
 ## Whether [param material] is part of an imported file, which would drop a layout again.
@@ -246,6 +273,30 @@ func _on_layout_changed(layout: Resource) -> void:
 	ur.commit_action()
 
 
+func _on_edit_parts_pressed() -> void:
+	if _plugin == null or not _cond_can_have_layout():
+		return
+	var material: Material = _first_material()
+	var texture: Texture2D = _texture_of(material)
+	var layout: GoBuildHotspotLayout = HotspotMapping.layout_of(material)
+	if layout == null:
+		layout = GoBuildHotspotLayout.new()
+		if texture != null and texture.get_width() > 0 and texture.get_height() > 0:
+			layout.resolution = Vector2i(texture.get_size())
+			layout.sheet_size.y = layout.sheet_size.x * texture.get_height() / texture.get_width()
+		_on_layout_changed(layout)
+	if _hotspot_window == null:
+		_hotspot_window = GoBuildHotspotWindow.new()
+		add_child(_hotspot_window)
+		_hotspot_window.setup(_plugin.get_undo_redo())
+		# Undo would no longer reach changes made in the window.
+		_plugin.scene_changed.connect(_hotspot_window.hide.unbind(1))
+	var shown: String = material.resource_name
+	if shown.is_empty():
+		shown = material.resource_path.get_file()
+	_hotspot_window.edit(material, texture, shown if not shown.is_empty() else "Material")
+
+
 ## Place the selected faces on the parts of their textures that suit them.
 func trigger_hotspot() -> void:
 	if not _cond_face_any() or _target.go_build_mesh == null:
@@ -257,7 +308,7 @@ func trigger_hotspot() -> void:
 		EditorInterface.get_editor_toaster().push_toast(
 				"%d of %d faces have a material without hotspots." % [skipped, faces.size()],
 				EditorToaster.SEVERITY_WARNING,
-				"Create a layout with parts under Hotspots in the Face Texture drawer.")
+				"Mark parts with Edit Parts in the Face Texture drawer.")
 	if skipped == faces.size():
 		return
 	var options: int = 0

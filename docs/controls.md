@@ -135,6 +135,7 @@ needing to click a panel button.
 | `H` / `Shift+H` | Face mode | Hide the selected faces / all others | ✅ |
 | `Alt+H` | Face mode | Unhide all | ✅ |
 | `Alt+T` | Face mode | Place the selected faces on the hotspots of their textures; again for the next equally good ones | ✅ |
+| `[` / `]`, `F`, `Delete`, `Ctrl+A`, `Esc` | Hotspot window | Snap grid, show the whole texture, delete the selected parts, select all, cancel or select none; `Ctrl` while dragging ignores the grid | ✅ |
 | `Shift` + right-click | Any | Pick the material of the face under the cursor, on any mesh | ✅ |
 | `Ctrl` + right-drag | Any | Paint the picked material onto faces, on any mesh | ✅ |
 | Arrows | Any | Move by one grid step along the axis nearest to that direction in the view | ✅ |

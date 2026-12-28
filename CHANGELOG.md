@@ -198,7 +198,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   then goes straight around corners. The line turns red where the cut cannot go. Neighbouring faces
   get the new points too, so the surface stays watertight. `K`, or Cut in the Edge drawer
 - **Hotspots** — mark the parts of a texture sheet, such as planks or panels, once in a
-  `GoBuildHotspotLayout` on its material, by grid or by hand in the Inspector. Apply Hotspot
+  `GoBuildHotspotLayout` on its material. Edit Parts in the Face Texture drawer opens a
+  window to draw, move and resize them on the texture, or to fill in a grid. Apply Hotspot
   in the Face Texture drawer (`Alt+T`) then places each selected face on the part closest to
   its size; pressing it again moves on to the next equally good one. Parts can be turned,
   repeated along a face and mirrored at random. `HotspotMapping.apply(mesh, faces,

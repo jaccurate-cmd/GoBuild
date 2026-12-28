@@ -112,6 +112,9 @@ const _UV_STITCH      := preload("res://addons/go_build/uv/uv_stitch_islands.gd"
 const _UV_VERTEX_XFORM := preload("res://addons/go_build/uv/uv_vertex_transform.gd")
 const _HOTSPOT_MAP    := preload("res://addons/go_build/uv/hotspot_mapping.gd")
 const _UV_WIREFRAME   := preload("res://addons/go_build/uv/uv_wireframe_export.gd")
+const _ZOOM_CANVAS    := preload("res://addons/go_build/uv/go_build_zoom_canvas.gd")
+const _HOTSPOT_CANVAS := preload("res://addons/go_build/uv/go_build_hotspot_canvas.gd")
+const _HOTSPOT_WINDOW := preload("res://addons/go_build/uv/go_build_hotspot_window.gd")
 const _UV_CANVAS      := preload("res://addons/go_build/uv/go_build_uv_canvas.gd")
 
 # ── Layer 3: Core helpers (depend on mesh + selection) ───────────────────

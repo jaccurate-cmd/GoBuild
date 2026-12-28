@@ -36,15 +36,15 @@ const _SAME_UV: float = 0.0005
 @export_tool_button("Fill From Grid") var _fill_button: Callable = _on_fill_pressed
 
 
-## One part for each cell of a grid over the whole sheet.
-func grid_parts() -> Array[GoBuildHotspotRect]:
+## One part for each of [param cells], a grid of columns and rows over the whole sheet.
+func grid_parts(cells: Vector2i = grid) -> Array[GoBuildHotspotRect]:
 	var result: Array[GoBuildHotspotRect] = []
-	for y: int in grid.y:
-		for x: int in grid.x:
+	for y: int in cells.y:
+		for x: int in cells.x:
 			var cell := Vector2i(x, y)
-			var from: Vector2i = cell * resolution / grid
+			var from: Vector2i = cell * resolution / cells
 			var part := GoBuildHotspotRect.new()
-			part.area = Rect2i(from, (cell + Vector2i.ONE) * resolution / grid - from)
+			part.area = Rect2i(from, (cell + Vector2i.ONE) * resolution / cells - from)
 			if part.area.has_area():
 				result.append(part)
 	return result

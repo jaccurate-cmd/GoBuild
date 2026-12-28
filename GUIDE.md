@@ -188,15 +188,16 @@ In **Edge** mode, select edges that form a line or a loop and press **G**, or **
 A hotspot material has one texture with many parts on it, such as planks, panels and trims. Mark the parts once, and GoBuild picks a fitting one for each face.
 
 1. Give some faces the material, and select one of them in **Face** mode.
-2. In the **Face Texture** drawer, click the empty box beside **Hotspots** and choose **New GoBuildHotspotLayout**. Click the layout to open it in the Inspector.
-3. Set **Sheet Size** to the size in metres that the whole texture should have in the world, and **Resolution** to its size in pixels.
-4. Mark the parts: set the columns and rows under **Grid** and press **Fill From Grid**, which replaces all parts, or add them to **Parts** one by one with their position and size in pixels.
+2. In the **Face Texture** drawer, press **Edit Parts…**. A window opens with the texture.
+3. Set **Sheet size** to the size in metres that the whole texture should have in the world.
+4. Drag on the texture to draw a part. Drag a part to move it, or its edges to resize it. For evenly divided textures, set the columns and rows and press **Fill From Grid**, which replaces all parts.
 5. Select faces and press **Alt + T**, or **Apply Hotspot** in the drawer. Press it again to go through other parts that fit equally well.
 
-- A part with **Can Rotate** may be turned a quarter. A part with **Can Tile** that spans the whole sheet repeats along the face while **Tile** is ticked in the drawer.
+- In the window, edges snap to a grid. Press **[** and **]** to change it, or hold **Ctrl** to ignore it. **Shift**-click selects several parts, **Delete** removes them, and **F** shows the whole texture. **Ctrl + Z** works as usual.
+- Tick **Can rotate** for parts that may be turned a quarter. A part with **Can tile** that spans the whole sheet repeats along the face while **Tile** is ticked in the drawer.
 - **Fill corners** bends the texture on uneven four-sided faces, so it fills their corners.
 - The texture stays attached to the corners, so it stretches when you resize a face. Press **Alt + T** again afterwards.
-- The layout belongs to the material and is saved with the scene. Save it as a file to use it for other materials too. Materials inside imported models have to be saved as their own file first.
+- The layout belongs to the material and is saved with the scene. To use it for other materials too, save it as a file and choose it in the box beside **Hotspots**. Materials inside imported models have to be saved as their own file first.
 
 ### Lining things up
 
