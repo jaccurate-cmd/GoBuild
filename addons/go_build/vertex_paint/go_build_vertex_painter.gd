@@ -9,12 +9,15 @@
 ## - Channel mask toggles (R, G, B, A)
 ## - Blend mode dropdown (Mix, Add, Subtract, Multiply)
 ## - Greyscale paint toggle
-## - Brush radius and strength sliders
+## - Brush radius, strength and hardness, and whether it paints only the selection
 ## - Fill Selected / Fill All batch buttons
 ## - Isolate View section: visualise a component of the active target channel
 @tool
 class_name GoBuildVertexPainter
 extends VBoxContainer
+
+## Emitted when a stroke in progress has to stop: the target changes or painting is turned off.
+signal interrupted
 
 # Self-preloads — compile-time type references.
 const _SEL_MGR_SCRIPT_VP     := preload("res://addons/go_build/core/selection_manager.gd")
@@ -58,6 +61,8 @@ var _channel_a: CheckBox = null
 var _blend_mode: OptionButton = null
 var _radius_spin: SpinBox = null
 var _strength_spin: SpinBox = null
+var _hardness_spin: SpinBox = null
+var _limit_toggle: CheckBox = null
 var _fill_selected_btn: Button = null
 var _fill_all_btn: Button = null
 var _eyedropper_btn: Button = null
@@ -70,12 +75,6 @@ var _isolate_btn: Button = null
 
 ## Whether isolate view is active.
 var _isolate_active: bool = false
-
-## Stashed original vertex_colors when isolating a custom channel.
-## When isolate targets a custom channel, we copy that channel's data into
-## vertex_colors for the shader to read.  The original colors are restored
-## when isolate is turned off.
-var _isolate_original_colors: Array[Color] = []
 
 ## The shader material used for isolate view. Persisted so we can re-apply it
 ## after mesh replacements (bake, preview, undo) without recreating it each time.
@@ -93,13 +92,17 @@ func set_plugin(plugin: EditorPlugin) -> void:
 
 ## Set the active [GoBuildMeshInstance].  Pass [code]null[/code] to clear.
 func set_target(node: GoBuildMeshInstance) -> void:
-	# Disconnect mesh_changed from old target.
-	if _target != null and _target.mesh_changed.is_connected(_on_target_mesh_changed):
-		_target.mesh_changed.disconnect(_on_target_mesh_changed)
-	_target = node
-	# Reconnect to new target if isolate is active.
-	if _target != null and _isolate_active:
-		_target.mesh_changed.connect(_on_target_mesh_changed)
+	if node != _target or not is_instance_valid(_target):
+		interrupted.emit()
+		if is_instance_valid(_target):
+			_target.look_changed.disconnect(_apply_view_materials)
+			if is_paint_mode():
+				_leave_paint_view()
+		_target = node
+		if _target != null:
+			_target.look_changed.connect(_apply_view_materials)
+			if is_paint_mode():
+				_show_paint_view()
 	_refresh_buttons()
 
 
@@ -262,35 +265,21 @@ func _ready() -> void:
 	brush_label.add_theme_font_size_override("font_size", 11)
 	add_child(brush_label)
 
-	var radius_row := HBoxContainer.new()
-	var radius_label := Label.new()
-	radius_label.text = "Radius:"
-	radius_label.add_theme_font_size_override("font_size", 11)
-	radius_row.add_child(radius_label)
+	_radius_spin = _add_brush_spin("Radius:", 0.01, 10.0, 0.5, "Size of the brush (Alt+S)")
+	_strength_spin = _add_brush_spin("Strength:", 0.0, 1.0, 1.0,
+			"How far one stroke changes the colours (Alt+D).\n"
+			+ "Paint over them again to go further.")
+	_hardness_spin = _add_brush_spin("Hardness:", 0.0, 1.0, 0.5,
+			"How much of the brush paints at full strength.\n"
+			+ "From there it fades out to its edge.  1 is a hard edge.")
 
-	_radius_spin = SpinBox.new()
-	_radius_spin.min_value = 0.01
-	_radius_spin.max_value = 10.0
-	_radius_spin.step = 0.01
-	_radius_spin.value = 0.5
-	_radius_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	radius_row.add_child(_radius_spin)
-	add_child(radius_row)
-
-	var strength_row := HBoxContainer.new()
-	var strength_label := Label.new()
-	strength_label.text = "Strength:"
-	strength_label.add_theme_font_size_override("font_size", 11)
-	strength_row.add_child(strength_label)
-
-	_strength_spin = SpinBox.new()
-	_strength_spin.min_value = 0.0
-	_strength_spin.max_value = 1.0
-	_strength_spin.step = 0.01
-	_strength_spin.value = 1.0
-	_strength_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	strength_row.add_child(_strength_spin)
-	add_child(strength_row)
+	_limit_toggle = CheckBox.new()
+	_limit_toggle.text = "Only selected"
+	_limit_toggle.tooltip_text = (
+			"Paint only selected vertices, edges or faces.  Select them before turning\n"
+			+ "on Paint.  With nothing selected, the brush paints the whole mesh.")
+	_limit_toggle.add_theme_font_size_override("font_size", 11)
+	add_child(_limit_toggle)
 
 	add_child(HSeparator.new())
 
@@ -345,6 +334,26 @@ func _ready() -> void:
 	add_child(fill_grid)
 
 	_update_paint_toggle_style()
+
+
+## Add a row with a number for the brush, and return its box.
+func _add_brush_spin(
+		text: String, lowest: float, highest: float, value: float, tooltip: String) -> SpinBox:
+	var row := HBoxContainer.new()
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 11)
+	row.add_child(label)
+	var spin := SpinBox.new()
+	spin.min_value = lowest
+	spin.max_value = highest
+	spin.step = 0.01
+	spin.value = value
+	spin.tooltip_text = tooltip
+	spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spin)
+	add_child(row)
+	return spin
 
 
 # ---------------------------------------------------------------------------
@@ -404,6 +413,16 @@ func get_brush_strength() -> float:
 ## Set brush strength (used by S-drag resize).
 func set_brush_strength(v: float) -> void:
 	_strength_spin.value = v
+
+
+## How much of the brush radius paints at full strength, from 0 to 1.
+func get_brush_hardness() -> float:
+	return _hardness_spin.value
+
+
+## Whether the brush paints only what is selected.
+func is_limited_to_selection() -> bool:
+	return _limit_toggle.button_pressed
 
 
 ## Set the colour picker to [param c] (used by eyedropper).
@@ -477,27 +496,17 @@ func _on_paint_toggled() -> void:
 			_target.own_mesh()
 			_VC_OP_SCRIPT_VP._ensure_channel(
 				_target.go_build_mesh, _VC_OP_SCRIPT_VP.TargetChannel.COLOR)
-		if _isolate_active:
-			# Isolate takes priority over paint materials — just refresh isolate view.
-			_apply_isolate_view()
-			_switch_to_vertex_mode()
-		else:
-			_enable_vertex_color_display()
-			_switch_to_vertex_mode()
+		_show_paint_view()
+		_switch_to_vertex_mode()
 		if gizmo_plugin != null:
 			gizmo_plugin.show_vertex_colors = true
 	else:
-		# Turning paint mode off — also disable isolate.
-		if _isolate_active:
-			_isolate_active = false
-			_isolate_btn.button_pressed = false
-			_update_isolate_style()
-			if _target != null and _target.mesh_changed.is_connected(_on_target_mesh_changed):
-				_target.mesh_changed.disconnect(_on_target_mesh_changed)
-			_isolate_material = null
-			_VC_OP_SCRIPT_VP.restore_vertex_colors(
-				_target.go_build_mesh, _isolate_original_colors)
-		_restore_materials()
+		interrupted.emit()
+		_isolate_active = false
+		_isolate_btn.button_pressed = false
+		_update_isolate_style()
+		if _target != null:
+			_leave_paint_view()
 		if gizmo_plugin != null:
 			gizmo_plugin.show_vertex_colors = false
 
@@ -531,31 +540,49 @@ func _on_greyscale_toggled(pressed: bool) -> void:
 	_greyscale_spin.visible = pressed
 	_greyscale_value_label.visible = pressed
 	if _isolate_active:
-		_apply_isolate_view()
+		_show_paint_view()
 
 
 func _on_greyscale_value_changed(value: float) -> void:
 	_greyscale_value_label.text = "%.2f" % value
 
 
-## Switch the target to vertex selection mode so vertex gizmos are visible.
+## Switch the target to vertex selection mode so vertex gizmos are visible, unless that would
+## lose a selection to paint on.
 func _switch_to_vertex_mode() -> void:
 	if _target == null:
 		return
-	_target.selection.set_mode(SelectionManager.Mode.VERTEX)
+	if _target.selection.is_empty():
+		_target.selection.set_mode(SelectionManager.Mode.VERTEX)
 	_target.update_gizmos()
 
 
-## Ensure vertex colours are visible on all materials when paint mode activates.
-## Forces [code]vertex_color_use_as_albedo = true[/code] on every [BaseMaterial3D]
-## and initializes [member GoBuildMesh.vertex_colors] if empty.
-func _enable_vertex_color_display() -> void:
+## Show the target the way painting needs it: with its vertex colours, or in the isolate view
+## with the target channel.  The mesh itself stays as it is.
+func _show_paint_view() -> void:
 	if _target == null or _target.go_build_mesh == null:
 		return
-	var gbm: GoBuildMesh = _target.go_build_mesh
-	_VC_OP_SCRIPT_VP._ensure_channel(gbm, _VC_OP_SCRIPT_VP.TargetChannel.COLOR)
+	_target.shown_channel = (get_target_channel() if _isolate_active \
+			else _VC_OP_SCRIPT_VP.TargetChannel.COLOR) as VertexColorOperation.TargetChannel
+	_target.refresh_look()   # Puts the materials on it too.
+
+
+## Go back to how the target looks without painting.
+func _leave_paint_view() -> void:
+	_target.shown_channel = _VC_OP_SCRIPT_VP.TargetChannel.COLOR
+	_clear_material_overrides()
 	_target.bake()
-	_apply_paint_materials()
+	_target.update_gizmos()
+
+
+## Put the materials that painting needs on the target, over its own.  Baking takes them off.
+func _apply_view_materials() -> void:
+	if not is_paint_mode() or _target == null:
+		return
+	if _isolate_active:
+		_apply_isolate_material()
+	else:
+		_apply_paint_materials()
 
 
 ## Apply material overrides that enable vertex colour display for painting.
@@ -567,24 +594,14 @@ func _apply_paint_materials() -> void:
 		return
 	for i: int in am.get_surface_count():
 		var orig: Material = am.surface_get_material(i)
-		if orig is BaseMaterial3D:
-			var dup: BaseMaterial3D = (orig as BaseMaterial3D).duplicate()
-			dup.vertex_color_use_as_albedo = true
-			_target.set_surface_override_material(i, dup)
-		elif orig == null:
-			var mat := StandardMaterial3D.new()
-			mat.vertex_color_use_as_albedo = true
-			mat.albedo_color = Color.WHITE
-			_target.set_surface_override_material(i, mat)
-
-
-## Remove paint-mode material overrides, restoring original surface materials.
-func _restore_materials() -> void:
-	if _target == null:
-		return
-	_clear_material_overrides()
-	_target.bake()
-	_target.update_gizmos()
+		if orig != null and not orig is BaseMaterial3D:
+			_target.set_surface_override_material(i, null)   # Not that of the isolate view.
+			continue
+		var mat: BaseMaterial3D = orig.duplicate() if orig != null else StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		if _target._edit_cull_override:
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_target.set_view_material(i, mat)
 
 
 ## Remove all surface override materials set during paint mode or isolate view.
@@ -691,11 +708,11 @@ func _on_fill_selected_pressed() -> void:
 
 func _on_target_channel_changed(_index: int) -> void:
 	if _isolate_active:
-		_apply_isolate_view()
+		_show_paint_view()
 
 func _on_channel_toggled(_pressed: bool) -> void:
 	if _isolate_active:
-		_apply_isolate_view()
+		_show_paint_view()
 
 
 func _on_isolate_toggled(_pressed: bool = false) -> void:
@@ -707,72 +724,7 @@ func _on_isolate_toggled(_pressed: bool = false) -> void:
 		return
 	_isolate_active = _isolate_btn.button_pressed
 	_update_isolate_style()
-	if _isolate_active:
-		if _target != null and not _target.mesh_changed.is_connected(_on_target_mesh_changed):
-			_target.mesh_changed.connect(_on_target_mesh_changed)
-		_apply_isolate_view()
-	else:
-		if _target != null and _target.mesh_changed.is_connected(_on_target_mesh_changed):
-			_target.mesh_changed.disconnect(_on_target_mesh_changed)
-		_apply_isolate_view()
-
-
-func _on_target_mesh_changed() -> void:
-	if _isolate_active:
-		_refresh_isolate_after_bake()
-
-
-## Whether isolate view is currently active.
-func is_isolate_active() -> bool:
-	return _isolate_active
-
-
-## Re-apply the isolate view after the mesh data has changed (e.g. after a paint stroke).
-func refresh_isolate_view() -> void:
-	if _isolate_active:
-		_apply_isolate_view()
-
-
-## Re-apply the stored isolate shader material as surface overrides on the
-## current mesh.  Called after mesh replacements (begin_preview, bake) that
-## assign a new ArrayMesh, which loses any surface override materials.
-func reapply_isolate_overrides() -> void:
-	if _isolate_active:
-		_apply_isolate_overrides()
-
-
-## Copy custom channel data into vertex_colors for the shader to read.
-## Call before [method GoBuildMeshInstance.bake_preview] during painting when
-## isolating a custom channel.  Does NOT bake or reconnect signals.
-func sync_isolate_vertex_colors() -> void:
-	if _target == null or _target.go_build_mesh == null:
-		return
-	if not _isolate_active:
-		return
-	var target: int = get_target_channel()
-	if target == _VC_OP_SCRIPT_VP.TargetChannel.COLOR:
-		return
-	if _isolate_original_colors.is_empty():
-		return
-	_target.own_mesh()
-	_VC_OP_SCRIPT_VP.sync_channel_to_vertex_colors(
-		_target.go_build_mesh, target as _VC_OP_SCRIPT_VP.TargetChannel)
-
-
-## Lightweight refresh after a mesh bake.  Syncs custom channel vertex colours
-## if needed, and re-applies the shader overrides on the new mesh.  Called via the
-## [signal mesh_changed] signal so we never need to manually call this.
-func _refresh_isolate_after_bake() -> void:
-	if _target == null or _target.go_build_mesh == null:
-		return
-	var target: int = get_target_channel()
-	# If isolating a custom channel, sync vertex colors and rebake.
-	# For the Color target, the mesh already has the right vertex colors —
-	# just re-apply the shader overrides on the new mesh.
-	if target != _VC_OP_SCRIPT_VP.TargetChannel.COLOR and not _isolate_original_colors.is_empty():
-		sync_isolate_vertex_colors()
-		_target.bake_silently()
-	_apply_isolate_overrides()
+	_show_paint_view()
 
 
 func _update_isolate_style() -> void:
@@ -798,80 +750,26 @@ func _update_isolate_style() -> void:
 		_isolate_btn.remove_theme_stylebox_override("hover")
 
 
-## Apply or remove the isolate view.
-## When active, overrides all surface materials with a shader that isolates the
-## target channel using the active channel mask. The real mesh is never replaced —
-## only material overrides change.
-## When inactive, clears the overrides and restores normal or paint-mode rendering.
-func _apply_isolate_view() -> void:
-	if _target == null or _target.go_build_mesh == null:
-		return
-	_target.own_mesh()
-
-	if not _isolate_active:
-		_isolate_material = null
-		_VC_OP_SCRIPT_VP.restore_vertex_colors(
-			_target.go_build_mesh, _isolate_original_colors)
-		_clear_material_overrides()
-		_target.bake_silently()
-		if _paint_toggle != null and _paint_toggle.button_pressed:
-			_apply_paint_materials()
-		return
-
-	var target: int = get_target_channel()
-	var mask: int = get_channel_mask()
-	var greyscale: bool = _greyscale_toggle != null and _greyscale_toggle.button_pressed
-	var show_r: float = 1.0 if (mask & _VC_OP_SCRIPT_VP.CHANNEL_R) != 0 else 0.0
-	var show_g: float = 1.0 if (mask & _VC_OP_SCRIPT_VP.CHANNEL_G) != 0 else 0.0
-	var show_b: float = 1.0 if (mask & _VC_OP_SCRIPT_VP.CHANNEL_B) != 0 else 0.0
-	var show_a: float = 1.0 if (mask & _VC_OP_SCRIPT_VP.CHANNEL_A) != 0 else 0.0
-	# Alpha-only automatically becomes greyscale.
-	var only_alpha: bool = show_a > 0.5 and show_r < 0.5 and show_g < 0.5 and show_b < 0.5
-	if only_alpha:
-		greyscale = true
-
-	# Restore original vertex_colors before potentially replacing them with a
-	# different custom channel.  Without this, switching from Custom 0 to Custom 1
-	# would stash Custom-0-as-vertex_colors as "original", losing the real colours.
-	_VC_OP_SCRIPT_VP.restore_vertex_colors(
-		_target.go_build_mesh, _isolate_original_colors)
-
-	# Ensure the target channel data exists before baking.
-	_VC_OP_SCRIPT_VP._ensure_channel(
-		_target.go_build_mesh, target as _VC_OP_SCRIPT_VP.TargetChannel)
-
-	# When isolating a custom channel, copy that channel into vertex_colors
-	# so the shader can read it from COLOR.  The original colors are stashed
-	# in _isolate_original_colors for restoration when isolate is turned off.
-	if target != _VC_OP_SCRIPT_VP.TargetChannel.COLOR:
-		_isolate_original_colors = _VC_OP_SCRIPT_VP.swap_channel_to_vertex_colors(
-			_target.go_build_mesh, target as _VC_OP_SCRIPT_VP.TargetChannel)
-
-	# Build or update the isolate shader material.
-	if _isolate_material == null or _isolate_material.shader == null:
-		var shader := Shader.new()
-		shader.code = _ISOLATE_SHADER_CODE
-		_isolate_material = ShaderMaterial.new()
-		_isolate_material.shader = shader
-	_isolate_material.set_shader_parameter("show_channels", Color(show_r, show_g, show_b, show_a))
-	_isolate_material.set_shader_parameter("greyscale", greyscale)
-
-	# Bake the real mesh so vertex colors are up to date, then apply overrides.
-	_target.bake_silently()
-	_apply_isolate_overrides()
-
-
-## Apply the stored isolate shader material as surface overrides on the current mesh.
-## Called after every mesh replacement (bake, begin_preview, end_preview) to keep
-## the isolate view visible.
-func _apply_isolate_overrides() -> void:
-	if _isolate_material == null or _target == null:
-		return
+## Override all surface materials with a shader that shows the active channels only.
+func _apply_isolate_material() -> void:
 	var am := _target.mesh as ArrayMesh
 	if am == null:
 		return
+	var mask: int = get_channel_mask()
+	if _isolate_material == null:
+		_isolate_material = ShaderMaterial.new()
+		_isolate_material.shader = Shader.new()
+		_isolate_material.shader.code = _ISOLATE_SHADER_CODE
+	_isolate_material.set_shader_parameter("show_channels", Color(
+			1.0 if mask & _VC_OP_SCRIPT_VP.CHANNEL_R else 0.0,
+			1.0 if mask & _VC_OP_SCRIPT_VP.CHANNEL_G else 0.0,
+			1.0 if mask & _VC_OP_SCRIPT_VP.CHANNEL_B else 0.0,
+			1.0 if mask & _VC_OP_SCRIPT_VP.CHANNEL_A else 0.0))
+	# Alpha on its own is always shown as grey.
+	_isolate_material.set_shader_parameter("greyscale",
+			_greyscale_toggle.button_pressed or mask == _VC_OP_SCRIPT_VP.CHANNEL_A)
 	for si: int in am.get_surface_count():
-		_target.set_surface_override_material(si, _isolate_material)
+		_target.set_view_material(si, _isolate_material)
 
 
 func _on_fill_all_pressed() -> void:

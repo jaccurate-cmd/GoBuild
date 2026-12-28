@@ -658,6 +658,12 @@ func set_uv_panel(panel: GoBuildUvPanel) -> void:
 # Internal
 # ---------------------------------------------------------------------------
 
+## End the previews that go back to an older mesh later, before something else changes it.
+func end_previews() -> void:
+	_uv_drawer.cancel_preview()
+	_general_drawer.commit_auto_uv_params()
+
+
 func _refresh() -> void:
 	if _materials_drawer != null:
 		_materials_drawer.refresh()

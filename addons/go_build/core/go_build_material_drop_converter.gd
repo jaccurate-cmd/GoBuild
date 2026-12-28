@@ -274,7 +274,7 @@ static func extract_override_material(node: GoBuildMeshInstance) -> Material:
 		return null
 	for si: int in am.get_surface_count():
 		var override_mat: Material = node.get_surface_override_material(si)
-		if override_mat != null:
+		if override_mat != null and not GoBuildMeshInstance.is_view_material(override_mat):
 			return override_mat
 	return null
 
@@ -292,6 +292,7 @@ static func _clear_surface_overrides(node: GoBuildMeshInstance) -> void:
 		return
 	for si: int in am.get_surface_count():
 		node.set_surface_override_material(si, null)
+	node.look_changed.emit()   # Puts the materials for painting back.
 
 
 ## Clear overrides without rebaking.  Used when we're about to rebake anyway.

@@ -28,6 +28,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Texture lock** — **Lock moving** and **Lock scaling** in the Face Texture drawer. Faces take
   their textures along when they are moved, rotated or scaled with the handles or the arrow
   keys. Off by default; textures then keep their place and size, as before
+- **Soft vertex paint brush** — **Hardness** sets how much of the brush paints at full
+  strength before it fades out to the edge. The inner circle of the cursor shows it. 0.5 by
+  default; 1 is a hard edge, as before
+- **Only selected** in the Vertex Paint panel keeps the brush to selected vertices, edges or
+  faces. Turning on Paint no longer drops the selection
 - `Ctrl+A` selects all vertices, edges or faces
 - **Select back-faces** in the Selection drawer. With it off, faces that point away from the
   camera cannot be selected, nor can vertices and edges that only have such faces, so that
@@ -246,6 +251,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   shared with `EdgeMergeOperation` rather than duplicated
 
 ### Fixed
+- **Vertex paint Strength** blends towards the colour. Below 1 it painted a darker colour
+  instead, and painting again made no difference. One stroke now changes a vertex by no more
+  than the strength, in every blend mode, and the next stroke goes on from there
+- Joining corners averages their vertex colours. It made them brighter, and new shapes began
+  with colours above white. Subdividing no longer makes half-transparent colours more opaque
+- A paint stroke that misses the mesh, or changes no colour, no longer adds an undo step
+- Vertex colours stay visible during and after a stroke on meshes without a material
+- **Isolate view** no longer changes the mesh. Undo, saving, or selecting another mesh while a
+  custom channel was shown could replace the vertex colours with that channel
+- Paint materials stay on all surfaces while painting, and with back faces shown. They are no
+  longer saved with the scene, exported, or applied to selected faces after dragging something
+- Painting while the settings of a UV projection are open no longer loses the paint
+- Releasing the mouse with `Alt` held ends a paint stroke. The brush went on painting without a
+  button down
+- The paint brush is no longer three times too large on mirrored nodes
 - Delete, `X`, `V`, `M` and `F` end a drag of the handles first. Pressed during one, they put its
   unfinished state into their undo step
 - Double-clicks, boxes and lassos that select thousands of elements no longer freeze the editor

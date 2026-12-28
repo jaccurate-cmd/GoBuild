@@ -214,6 +214,18 @@ A hotspot material has one texture with many parts on it, such as planks, panels
 - The texture stays attached to the corners, so it stretches when you resize a face. Press **Alt + T** again afterwards.
 - The layout belongs to the material and is saved with the scene. To use it for other materials too, save it as a file and choose it in the box beside **Hotspots**. Materials inside imported models have to be saved as their own file first.
 
+### Painting vertex colours
+
+Colours are painted onto vertices and blend across the faces between them, so a mesh needs enough vertices for fine detail.
+
+1. To paint only a part of the mesh, select vertices, edges or faces first, and tick **Only selected** in the **Vertex Paint** panel. With nothing selected, the brush paints the whole mesh.
+2. Press **Paint**, choose a colour, and drag over the mesh with the left mouse button.
+
+- **Strength** is how far one stroke goes towards the colour, however often it passes over the same place. Paint again to go further.
+- **Hardness** is how much of the brush paints at full strength, shown by the inner circle. From there it fades out to the edge.
+- **Alt + S** and **Alt + D** with the mouse change the size and strength. **Alt**-click picks up a colour.
+- Faces that share corners share their colours too, so painting a selected face also tints the edges of the faces joined to it.
+
 ### Lining things up
 
 These work on the selected vertices, edges or faces. The buttons are in the **General** drawer.

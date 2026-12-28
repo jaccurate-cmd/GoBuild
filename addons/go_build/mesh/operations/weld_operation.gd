@@ -55,7 +55,7 @@ static func apply_merge(mesh: GoBuildMesh, vertex_indices: Array[int]) -> void:
 	# Average vertex colours across the merge group.
 	var has_colors: bool = mesh.vertex_colors.size() == mesh.vertices.size()
 	if has_colors:
-		var avg_color := Color.TRANSPARENT
+		var avg_color := Color(0.0, 0.0, 0.0, 0.0)
 		for vi: int in valid:
 			avg_color += mesh.vertex_colors[vi]
 		mesh.vertex_colors[canonical] = avg_color / float(valid.size())
@@ -114,7 +114,7 @@ static func apply_weld_by_threshold(mesh: GoBuildMesh, threshold: float = 0.0001
 		centroid /= float(sorted_m.size())
 		mesh.vertices[canonical] = centroid
 		if has_colors:
-			var avg_color := Color.TRANSPARENT
+			var avg_color := Color(0.0, 0.0, 0.0, 0.0)
 			for vi: int in sorted_m:
 				avg_color += mesh.vertex_colors[vi]
 			mesh.vertex_colors[canonical] = avg_color / float(sorted_m.size())

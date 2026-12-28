@@ -280,3 +280,19 @@ func test_merging_neighbours_leaves_no_repeated_corner() -> void:
 		corners += face.vertex_indices.size()
 	assert_int(corners).is_equal(22)
 	assert_int(mesh.non_manifold_edges().size()).is_equal(0)
+
+
+func test_joined_corners_get_the_average_colour() -> void:
+	var red := Color(1.0, 0.0, 0.0, 0.5)
+	for join: Callable in [
+			func(m: GoBuildMesh) -> void: WeldOperation.apply_weld_by_threshold(m, 0.0001),
+			func(m: GoBuildMesh) -> void: WeldOperation.apply_merge(m, [0, 1, 2]),
+			func(m: GoBuildMesh) -> void: SubdivideOperation.apply(m, [0])]:
+		var mesh := _make_two_quads()
+		mesh.vertex_colors.resize(mesh.vertices.size())
+		mesh.vertex_colors.fill(red)
+		join.call(mesh)
+		for color: Color in mesh.vertex_colors:
+			assert_bool(color.is_equal_approx(red)).is_true()
+	assert_bool(CubeGenerator.generate(1.0, 1.0, 1.0).vertex_colors.all(
+			func(color: Color) -> bool: return color == Color.WHITE)).is_true()

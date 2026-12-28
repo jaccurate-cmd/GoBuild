@@ -361,7 +361,7 @@ static func _average_vertex_data(
 ) -> void:
 	var count: float = float(members.size())
 	if mesh.vertex_colors.size() == mesh.vertices.size():
-		var avg := Color.TRANSPARENT
+		var avg := Color(0.0, 0.0, 0.0, 0.0)
 		for vi: int in members:
 			avg += mesh.vertex_colors[vi]
 		mesh.vertex_colors[canonical] = avg / count

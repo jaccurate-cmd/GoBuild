@@ -80,7 +80,7 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 		centroid /= float(vc)
 		var c_idx: int = mesh.append_vertex_default(centroid)
 		if not mesh.vertex_colors.is_empty():
-			var avg_color := Color.BLACK
+			var avg_color := Color(0.0, 0.0, 0.0, 0.0)
 			for vi: int in face.vertex_indices:
 				avg_color += mesh.vertex_colors[vi]
 			mesh.vertex_colors[c_idx] = avg_color / float(vc)

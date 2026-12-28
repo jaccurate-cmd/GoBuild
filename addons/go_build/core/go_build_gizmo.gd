@@ -160,7 +160,8 @@ func _redraw() -> void:
 			_draw_edges(gbm, sel, edge_mat, plugin.mat_edge_selected_ribbon,
 					cam_forward, open_mat, unjoined_mat)
 			_draw_face_centres(gbm, sel, plugin.mat_face_normal,
-					plugin.mat_face_fill if plugin.selection_options.tint_faces else null)
+					plugin.mat_face_fill if plugin.selection_options.tint_faces \
+					and not plugin.show_vertex_colors else null)
 
 	if had_legend != [shows_open_edges, shows_unjoined_edges]:
 		plugin.request_redraw()
@@ -172,7 +173,9 @@ func _redraw() -> void:
 		_draw_vertex_normals(gbm, plugin.mat_normal_vertex)
 
 	# Draw the 3-axis translate handle whenever any sub-element is selected.
-	if sel.get_mode() != SelectionManager.Mode.OBJECT and not sel.is_empty():
+	# Not while painting, when it cannot be dragged and would cover the colours.
+	if sel.get_mode() != SelectionManager.Mode.OBJECT and not sel.is_empty() \
+			and not plugin.show_vertex_colors:
 		var centroid: Vector3 = GoBuildTransformHelpers.selection_center(node)
 		if centroid.is_finite():
 			_draw_transform_handles(node.global_transform * centroid, cam, plugin)
@@ -468,7 +471,10 @@ func _draw_vertices(
 	# When paint mode is active, tint unselected vertex cubes by their vertex colour.
 	var plugin = _manual_plugin_ref if _manual_plugin_ref != null else get_plugin()
 	var paint_mode: bool = plugin != null and plugin.show_vertex_colors
-	var has_colors: bool = paint_mode and gbm.vertex_colors.size() == gbm.vertices.size()
+	var colors: Array[Color] = []
+	if paint_mode:
+		colors = (get_node_3d() as GoBuildMeshInstance).shown_colors()
+	var has_colors: bool = paint_mode and colors.size() == gbm.vertices.size()
 	var colors_normal := PackedColorArray()
 
 	# group_id → { "pos": Vector3, "selected": bool, "color": Color, "count": int }
@@ -479,7 +485,7 @@ func _draw_vertices(
 			continue
 		var group_id: int = gbm.coincident_groups[idx] if has_groups else idx
 		var is_sel: bool = sel.is_vertex_selected(idx)
-		var vert_color: Color = gbm.vertex_colors[idx] if has_colors else Color.WHITE
+		var vert_color: Color = colors[idx] if has_colors else Color.WHITE
 		if group_data.has(group_id):
 			if is_sel and not group_data[group_id]["selected"]:
 				group_data[group_id]["selected"] = true

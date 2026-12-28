@@ -14,6 +14,9 @@ extends MeshInstance3D
 ## The panel subscribes to this to keep the stats label in sync.
 signal mesh_changed
 
+## Emitted after [member mesh] was filled or its materials were set, also by previews.
+signal look_changed
+
 enum CollisionType { CONCAVE, CONVEX }
 
 # Self-preload: Godot's startup script scan processes core/ files alphabetically,
@@ -25,7 +28,12 @@ const _BOX_UV_SCRIPT           := preload("res://addons/go_build/uv/box_projecti
 const _CYLINDRICAL_UV_SCRIPT   := preload("res://addons/go_build/uv/cylindrical_projection.gd")
 const _SPHERICAL_UV_SCRIPT     := preload("res://addons/go_build/uv/spherical_projection.gd")
 const _TEXTURE_AXES_SCRIPT     := preload("res://addons/go_build/uv/texture_axes.gd")
+const _VC_OP_SCRIPT            := \
+		preload("res://addons/go_build/mesh/operations/vertex_color_operation.gd")
 const _MESH_SCRIPT             := preload("res://addons/go_build/mesh/go_build_mesh.gd")
+## Marks the materials of [method set_view_material].
+const _VIEW_META := &"go_build_view"
+
 const _FACE_SCRIPT             := preload("res://addons/go_build/mesh/go_build_face.gd")
 
 # ---------------------------------------------------------------------------
@@ -122,6 +130,10 @@ const _FACE_SCRIPT             := preload("res://addons/go_build/mesh/go_build_f
 ## selected. The gizmo and panel both hold a reference to this object.
 var selection: SelectionManager = SelectionManager.new()
 
+## The channel of the mesh that is shown as its vertex colours.  Only changes how this node
+## looks, from the next bake on; [member go_build_mesh] keeps its own colours.
+var shown_channel: VertexColorOperation.TargetChannel = VertexColorOperation.TargetChannel.COLOR
+
 var _collision_body: StaticBody3D = null
 var _collision_shape: CollisionShape3D = null
 
@@ -129,6 +141,9 @@ var _collision_shape: CollisionShape3D = null
 ## override materials so back-faces are visible in the editor viewport.
 ## Enabled by the plugin while this node is being edited; never exported.
 var _edit_cull_override: bool = false
+
+## [member shown_channel] during [method hide_edit_view].
+var _hidden_channel: VertexColorOperation.TargetChannel = VertexColorOperation.TargetChannel.COLOR
 
 ## Persistent ArrayMesh used during parameter-preview so [member mesh] is never
 ## reassigned (which would trigger Godot's inspector property notification).
@@ -155,6 +170,10 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_EDITOR_PRE_SAVE:
+		hide_edit_view()
+	elif what == NOTIFICATION_EDITOR_POST_SAVE:
+		show_edit_view()
 	if what == NOTIFICATION_PREDELETE and go_build_mesh != null:
 		go_build_mesh.users.erase(get_instance_id())
 
@@ -212,16 +231,38 @@ func bake_silently() -> void:
 	_update_collision_shape()
 
 
+## The colours of [member shown_channel], one per vertex, or none if the mesh has no colours.
+func shown_colors(source: GoBuildMesh = go_build_mesh) -> Array[Color]:
+	var colors: Array[Color] = _VC_OP_SCRIPT._get_channel(source, shown_channel)
+	if shown_channel == VertexColorOperation.TargetChannel.COLOR \
+			or colors.size() == source.vertices.size():
+		return colors
+	var blank: Array[Color] = []
+	blank.resize(source.vertices.size())
+	blank.fill(Color(0.0, 0.0, 0.0, 0.0))
+	return blank
+
+
+func _bake_shown_into(target: ArrayMesh, source: GoBuildMesh = go_build_mesh) -> void:
+	var own_colors: Array[Color] = source.vertex_colors
+	source.vertex_colors = shown_colors(source)
+	source.bake_into(target)
+	source.vertex_colors = own_colors
+
+
 func _bake_internal(emit_changed: bool) -> void:
 	if go_build_mesh == null:
 		mesh = null
 		if emit_changed:
 			mesh_changed.emit()
 		return
-	mesh = go_build_mesh.bake()
+	var baked := ArrayMesh.new()
+	_bake_shown_into(baked)
+	mesh = baked
 	_ensure_vertex_alpha_materials()
 	if _edit_cull_override:
 		_apply_cull_overrides()
+	look_changed.emit()
 	if emit_changed:
 		mesh_changed.emit()
 
@@ -241,9 +282,10 @@ func bake_in_place() -> void:
 	if target == null:
 		target = ArrayMesh.new()
 		mesh = target
-	go_build_mesh.bake_into(target)
+	_bake_shown_into(target)
 	if _edit_cull_override:
 		_apply_cull_overrides()
+	look_changed.emit()
 	mesh_changed.emit()
 
 
@@ -256,6 +298,10 @@ func begin_preview() -> void:
 		return  # Already in preview mode.
 	_preview_mesh = ArrayMesh.new()
 	mesh = _preview_mesh
+
+
+func is_previewing() -> bool:
+	return _preview_mesh != null
 
 
 ## End preview mode: clear the persistent preview mesh reference.
@@ -279,7 +325,8 @@ func bake_preview() -> void:
 		# Preview mode not initialised — fall back gracefully.
 		bake()
 		return
-	go_build_mesh.bake_into(_preview_mesh)
+	_bake_shown_into(_preview_mesh)
+	look_changed.emit()
 
 
 ## Show [param source] on this node in place of [member go_build_mesh], which is left
@@ -287,7 +334,8 @@ func bake_preview() -> void:
 ## [method bake] or [method bake_silently] to go back.
 func show_preview(source: GoBuildMesh) -> void:
 	begin_preview()
-	source.bake_into(_preview_mesh)
+	_bake_shown_into(_preview_mesh, source)
+	look_changed.emit()
 
 
 ## Create a node with the same settings, transform and groups as this one that owns
@@ -535,6 +583,49 @@ func set_edit_cull_override(enabled: bool) -> void:
 		_apply_cull_overrides()
 	else:
 		_clear_cull_overrides()
+	look_changed.emit()
+
+
+## Put [param material] over a surface only for editing.  It is not saved or exported, nor
+## taken for a material that the user dropped on the node.
+func set_view_material(surface: int, material: Material) -> void:
+	material.set_meta(_VIEW_META, true)
+	set_surface_override_material(surface, material)
+
+
+static func is_view_material(material: Material) -> bool:
+	return material != null and material.has_meta(_VIEW_META)
+
+
+## Look as outside the editor, for saving or exporting: without [member shown_channel] and
+## the materials of [method set_view_material].  Then call [method show_edit_view].
+func hide_edit_view() -> void:
+	if shown_channel != VertexColorOperation.TargetChannel.COLOR:
+		_hidden_channel = shown_channel
+		shown_channel = VertexColorOperation.TargetChannel.COLOR
+		refresh_look()
+	for i: int in get_surface_override_material_count():
+		if is_view_material(get_surface_override_material(i)):
+			set_surface_override_material(i, null)
+
+
+func show_edit_view() -> void:
+	if _hidden_channel != VertexColorOperation.TargetChannel.COLOR:
+		shown_channel = _hidden_channel
+		_hidden_channel = VertexColorOperation.TargetChannel.COLOR
+		refresh_look()
+		return
+	if _edit_cull_override:
+		_apply_cull_overrides()
+	look_changed.emit()
+
+
+## Bake again after a change of [member shown_channel], also during a preview.
+func refresh_look() -> void:
+	if is_previewing():
+		bake_preview()
+	else:
+		bake_silently()
 
 
 ## Apply [constant BaseMaterial3D.CULL_DISABLED] surface override materials.
@@ -559,14 +650,14 @@ func _apply_cull_overrides() -> void:
 			dup.vertex_color_use_as_albedo = true
 			if has_alpha:
 				dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			set_surface_override_material(i, dup)
+			set_view_material(i, dup)
 		else:
 			var mat := StandardMaterial3D.new()
 			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			mat.albedo_color = Color(0.7, 0.85, 1.0, 0.6)
 			mat.vertex_color_use_as_albedo = true
-			set_surface_override_material(i, mat)
+			set_view_material(i, mat)
 
 
 ## Clear all surface override materials set by [method _apply_cull_overrides].

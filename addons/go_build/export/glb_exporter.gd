@@ -88,6 +88,7 @@ static func export_file(
 		hidden = mesh_instance.go_build_mesh.faces.filter(
 				func(face: GoBuildFace) -> bool: return face.hidden)
 	_set_hidden(mesh_instance, hidden, false)
+	mesh_instance.hide_edit_view()
 
 	# GLTFDocument traverses every child, so the physics body has to come out first.
 	var detached: Array[Node] = mesh_instance.get_non_exportable_children()
@@ -115,6 +116,7 @@ static func export_file(
 	for node: Node in detached:
 		mesh_instance.add_child(node, true, Node.INTERNAL_MODE_BACK)
 	_set_hidden(mesh_instance, hidden, true)
+	mesh_instance.show_edit_view()
 
 	if err != OK:
 		push_warning("GlbExporter: GLTFDocument.append_from_scene failed with error %d" % err)

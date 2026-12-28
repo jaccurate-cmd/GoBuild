@@ -221,6 +221,7 @@ func _enter_tree() -> void:
 
 	_paint_brush = _PAINT_BRUSH_SCRIPT.new()
 	_paint_brush.setup(self, _vc_painter)
+	_paint_brush.stroke_starting.connect(_panel.end_previews)
 
 	_gizmo_plugin = _GIZMO_PLUGIN_SCRIPT.new()
 	_gizmo_plugin.setup(self)
@@ -1367,16 +1368,14 @@ func _draw_brush_cursor_overlay(overlay: Control) -> void:
 		fallback_radius = clampf(fallback_radius, 4.0, 60.0)
 		overlay.draw_arc(draw_pos, fallback_radius, 0.0, TAU, 64,
 			Color(1.0, 1.0, 1.0, 0.35), 1.0, true)
-		var fb_strength: float = _vc_painter.get_brush_strength()
-		var fb_inner: float = fallback_radius * fb_strength
+		var fb_inner: float = fallback_radius * _brush_ring_fraction()
 		if fb_inner > 1.0:
 			overlay.draw_arc(draw_pos, fb_inner, 0.0, TAU, 64,
 					Color(1.0, 0.85, 0.35, 0.35), 1.0, true)
 		_draw_paint_mode_info(overlay)
 		return
 	var radius: float = _vc_painter.get_brush_radius()
-	var avg_scale: float = (_edited_node.scale.x + _edited_node.scale.y + _edited_node.scale.z) / 3.0
-	var local_radius: float = radius / avg_scale if avg_scale > 0.001 else radius
+	var local_radius: float = GoBuildVertexPaintBrush.local_radius(_edited_node, radius)
 	var local_hit: Vector3 = _edited_node.to_local(world_pos)
 	var offset_local: Vector3 = local_hit + Vector3(local_radius, 0.0, 0.0)
 	var offset_world: Vector3 = _edited_node.to_global(offset_local)
@@ -1386,14 +1385,19 @@ func _draw_brush_cursor_overlay(overlay: Control) -> void:
 	screen_radius = clampf(screen_radius, 4.0, 400.0)
 	var color: Color = Color(1.0, 1.0, 1.0, 0.7)
 	overlay.draw_arc(draw_pos, screen_radius, 0.0, TAU, 64, color, 1.5, true)
-	# Strength inner circle: fills from centre to strength percentage of the radius.
-	var strength: float = _vc_painter.get_brush_strength()
-	var inner_radius: float = screen_radius * strength
+	var inner_radius: float = screen_radius * _brush_ring_fraction()
 	if inner_radius > 1.0:
 		overlay.draw_arc(draw_pos, inner_radius, 0.0, TAU, 64,
 				Color(1.0, 0.85, 0.35, 0.55), 1.0, true)
 	# Paint mode info label.
 	_draw_paint_mode_info(overlay)
+
+
+## The size of the inner circle of the brush cursor: the part that paints at full strength, or
+## the strength while that is adjusted.
+func _brush_ring_fraction() -> float:
+	return _vc_painter.get_brush_strength() if _paint_brush.is_resizing_strength() \
+			else _vc_painter.get_brush_hardness()
 
 
 ## Draw the paint mode info overlay (bottom-left of viewport).
@@ -1410,7 +1414,12 @@ func _draw_paint_mode_info(overlay: Control) -> void:
 	var blend_name: String = blend_names.get(blend_id, "Mix")
 	var radius_str: String = "R: %.2f" % _vc_painter.get_brush_radius()
 	var strength_str: String = "S: %.0f%%" % (_vc_painter.get_brush_strength() * 100.0)
-	var line1: String = "Paint | %s | %s | %s" % [blend_name, radius_str, strength_str]
+	var line1: String = "Paint | %s | %s | %s | H: %.0f%%" % [
+			blend_name, radius_str, strength_str, _vc_painter.get_brush_hardness() * 100.0]
+	if _vc_painter.is_limited_to_selection():
+		line1 += " | Whole mesh, nothing selected" \
+				if _edited_node == null or _edited_node.selection.is_empty() \
+				else " | Only selected"
 	var line2: String = "Alt+Click=Eyedropper  Alt+S=Size  Alt+D=Strength  Shift+A=Cycle Blend"
 	var line3: String = "Alt+Q/W/E/R=Channels  Alt+T=Isolate  Alt+1-5=Target"
 	var y: float = overlay.size.y - m - 18.0 - 18.0 - 18.0
