@@ -267,7 +267,7 @@ static func find_nearest_face(
 		gbm: GoBuildMesh,
 		cull_backfaces: bool = false,
 ) -> int:
-	return _nearest_face_hit(camera, click_pos, node, gbm, cull_backfaces)["face"]
+	return nearest_face_hit(camera, click_pos, node, gbm, cull_backfaces)["face"]
 
 
 ## Return the face seen at [param click_pos] among all [param nodes], as
@@ -284,7 +284,7 @@ static func find_visible_face(
 		if not node.is_visible_in_tree() or node.get_aabb().intersects_ray(
 				inverse * from, inverse.basis * direction) == null:
 			continue
-		var hit: Dictionary = _nearest_face_hit(
+		var hit: Dictionary = nearest_face_hit(
 				camera, click_pos, node, node.go_build_mesh, not node._edit_cull_override)
 		if hit["face"] == -1:
 			continue
@@ -300,7 +300,7 @@ static func find_visible_face(
 ## Returns [code]{"face": int, "t": float, "point": Vector3}[/code] for the
 ## nearest hit, with the point in mesh space, or face [code]-1[/code] at distance
 ## [constant INF] on a miss.  Shared by the three public face queries.
-static func _nearest_face_hit(
+static func nearest_face_hit(
 		camera: Camera3D,
 		click_pos: Vector2,
 		node: GoBuildMeshInstance,
@@ -364,7 +364,7 @@ static func nearest_face_distance(
 		gbm: GoBuildMesh,
 		cull_backfaces: bool = false,
 ) -> float:
-	return _nearest_face_hit(camera, click_pos, node, gbm, cull_backfaces)["t"]
+	return nearest_face_hit(camera, click_pos, node, gbm, cull_backfaces)["t"]
 
 
 ## Return the world-space hit point on the nearest face along the camera ray
@@ -382,7 +382,7 @@ static func nearest_face_world_hit(
 		gbm: GoBuildMesh,
 		cull_backfaces: bool = false,
 ) -> Vector3:
-	var hit: Dictionary = _nearest_face_hit(camera, click_pos, node, gbm, cull_backfaces)
+	var hit: Dictionary = nearest_face_hit(camera, click_pos, node, gbm, cull_backfaces)
 	return node.to_global(hit["point"]) if hit["face"] >= 0 else Vector3.INF
 
 
@@ -599,7 +599,7 @@ static func _is_point_seen(
 		return seen.is_point_seen(point)
 	# Godot 4.4: slower, and only [param gbm] hides anything.
 	var screen_pos: Vector2 = camera.unproject_position(point)
-	var hit: Dictionary = _nearest_face_hit(camera, screen_pos, node, gbm, true)
+	var hit: Dictionary = nearest_face_hit(camera, screen_pos, node, gbm, true)
 	var from: Vector3 = camera.project_ray_origin(screen_pos)
 	return hit["face"] == -1 or from.distance_to(point) \
 			<= from.distance_to(node.global_transform * hit["point"]) + 0.001

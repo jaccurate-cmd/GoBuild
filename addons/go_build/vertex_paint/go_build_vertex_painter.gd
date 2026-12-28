@@ -63,6 +63,7 @@ var _radius_spin: SpinBox = null
 var _strength_spin: SpinBox = null
 var _hardness_spin: SpinBox = null
 var _limit_toggle: CheckBox = null
+var _back_faces_toggle: CheckBox = null
 var _fill_selected_btn: Button = null
 var _fill_all_btn: Button = null
 var _eyedropper_btn: Button = null
@@ -273,13 +274,12 @@ func _ready() -> void:
 			"How much of the brush paints at full strength.\n"
 			+ "From there it fades out to its edge.  1 is a hard edge.")
 
-	_limit_toggle = CheckBox.new()
-	_limit_toggle.text = "Only selected"
-	_limit_toggle.tooltip_text = (
+	_limit_toggle = _add_brush_check("Only selected",
 			"Paint only selected vertices, edges or faces.  Select them before turning\n"
 			+ "on Paint.  With nothing selected, the brush paints the whole mesh.")
-	_limit_toggle.add_theme_font_size_override("font_size", 11)
-	add_child(_limit_toggle)
+	_back_faces_toggle = _add_brush_check("Paint back faces",
+			"Also paint faces in the brush that are turned away from the one under the\n"
+			+ "cursor, such as the other side of a thin wall, or the floor beside it.")
 
 	add_child(HSeparator.new())
 
@@ -356,6 +356,16 @@ func _add_brush_spin(
 	return spin
 
 
+## Add a switch for the brush, and return it.
+func _add_brush_check(text: String, tooltip: String) -> CheckBox:
+	var check := CheckBox.new()
+	check.text = text
+	check.tooltip_text = tooltip
+	check.add_theme_font_size_override("font_size", 11)
+	add_child(check)
+	return check
+
+
 # ---------------------------------------------------------------------------
 # Public helpers
 # ---------------------------------------------------------------------------
@@ -423,6 +433,11 @@ func get_brush_hardness() -> float:
 ## Whether the brush paints only what is selected.
 func is_limited_to_selection() -> bool:
 	return _limit_toggle.button_pressed
+
+
+## Whether the brush also paints faces that are turned away from the one under the cursor.
+func paints_back_faces() -> bool:
+	return _back_faces_toggle.button_pressed
 
 
 ## Set the colour picker to [param c] (used by eyedropper).

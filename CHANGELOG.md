@@ -33,6 +33,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   default; 1 is a hard edge, as before
 - **Only selected** in the Vertex Paint panel keeps the brush to selected vertices, edges or
   faces. Turning on Paint no longer drops the selection
+- The paint brush leaves out faces turned away from the one under the cursor, such as the other
+  side of a thin wall. **Paint back faces** in the Vertex Paint panel paints them too, as before
 - `Ctrl+A` selects all vertices, edges or faces
 - **Select back-faces** in the Selection drawer. With it off, faces that point away from the
   camera cannot be selected, nor can vertices and edges that only have such faces, so that

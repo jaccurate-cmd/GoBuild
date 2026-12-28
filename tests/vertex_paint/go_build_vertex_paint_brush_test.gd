@@ -561,3 +561,27 @@ func test_all_surfaces_keep_the_paint_look_during_a_stroke() -> void:
 	brush.cancel_stroke()
 	node.set_edit_cull_override(false)
 	assert_object(node.get_surface_override_material(1)).is_not_null()
+
+
+func test_the_far_side_of_a_wall_is_left_alone() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 0.1)
+	var near: Callable = func(vi: int) -> bool: return mesh.vertices[vi].z > 0.0
+	for turn: Basis in [Basis.IDENTITY, Basis(Vector3(1.0, 2.0, 3.0).normalized(), 0.7)]:
+		var turned: GoBuildMesh = mesh.copy()
+		for vi: int in turned.vertices.size():
+			turned.vertices[vi] = turn * turned.vertices[vi]
+		var amounts: Dictionary = GoBuildVertexPaintBrush.vertices_in_brush(
+				turned, Vector3.ZERO, 10.0)
+		assert_int(amounts.size()).is_equal(8)
+		GoBuildVertexPaintBrush.leave_out_turned_away(turned, amounts, turn * Vector3.BACK, {})
+		assert_int(amounts.size()).is_equal(4)
+		assert_bool(amounts.keys().all(near)).is_true()
+
+
+func test_hidden_faces_do_not_make_a_vertex_paintable() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	var amounts: Dictionary = GoBuildVertexPaintBrush.vertices_in_brush(mesh, Vector3.ZERO, 10.0)
+	for face: GoBuildFace in mesh.faces:
+		face.hidden = mesh.compute_face_normal(face).y > 0.9
+	GoBuildVertexPaintBrush.leave_out_turned_away(mesh, amounts, Vector3.UP, {})
+	assert_dict(amounts).is_empty()

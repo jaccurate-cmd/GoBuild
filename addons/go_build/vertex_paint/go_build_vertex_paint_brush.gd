@@ -30,6 +30,9 @@ const _HELPERS_SCRIPT_PB   := \
 const _VC_OP_SCRIPT_PB      := \
 		preload("res://addons/go_build/mesh/operations/vertex_color_operation.gd")
 
+## Faces nearer than this to a right angle with the painted one count as turned away.
+const _MIN_FACING := 0.001
+
 var _plugin: EditorPlugin = null
 var _painter: GoBuildVertexPainter = null
 var _active: bool = false
@@ -38,6 +41,7 @@ var _snapshot: Dictionary = {}
 var _painted_vertices: Dictionary = {}  # As for paint_vertices().
 var _painted_way: Array = []   # Colour, blend mode, channels and target of _painted_vertices.
 var _has_painted: bool = false
+var _normals: Dictionary = {}   # Face → normal, as far as the stroke needed them.
 var _limit: Dictionary = {}   # The vertices that the stroke may paint, or empty for all.
 var _cursor_screen_pos: Vector2 = Vector2.INF
 var _cursor_world_pos: Vector3 = Vector3.INF
@@ -73,6 +77,9 @@ func begin_stroke(node: GoBuildMeshInstance) -> void:
 ## Apply paint at the given world position, with the colour, blend mode, channels and
 ## strength of the painter panel.  [param hardness] is as for [method vertices_in_brush].
 ##
+## Unless [param facing] is zero, only vertices with a face turned to that direction in mesh
+## space, so that the far side of a thin wall is left alone.
+##
 ## One stroke changes a vertex by no more than the strength, however often it passes over it.
 ## Another stroke goes on from there.
 func paint_at(
@@ -85,6 +92,7 @@ func paint_at(
 		strength: float,
 		target: int = _VC_OP_SCRIPT_PB.TargetChannel.COLOR,
 		hardness: float = 1.0,
+		facing: Vector3 = Vector3.ZERO,
 ) -> void:
 	if not _active or node == null or node != _node or node.go_build_mesh == null:
 		return
@@ -96,6 +104,8 @@ func paint_at(
 	var local_pos: Vector3 = node.to_local(world_pos)
 	var amounts: Dictionary = vertices_in_brush(
 			mesh, local_pos, local_radius(node, radius), hardness, _limit)
+	if not facing.is_zero_approx():
+		leave_out_turned_away(mesh, amounts, facing, _normals)
 	for vi: int in amounts:
 		amounts[vi] *= strength
 	if paint_vertices(
@@ -127,6 +137,24 @@ static func vertices_in_brush(
 		result[vi] = 1.0 if distance <= hard_radius \
 				else inverse_lerp(reach, hard_radius, distance)
 	return result
+
+
+## Erase the vertices from [param amounts] that have no visible face turned to
+## [param facing].  [param normals] keeps the normals of faces for the next call.
+static func leave_out_turned_away(
+		mesh: GoBuildMesh, amounts: Dictionary, facing: Vector3, normals: Dictionary) -> void:
+	for vi: int in amounts.keys():
+		var is_turned_to: bool = false
+		for fi: int in mesh.faces_of_vertex(vi):
+			if mesh.faces[fi].hidden:
+				continue
+			if not normals.has(fi):
+				normals[fi] = mesh.compute_face_normal(mesh.faces[fi])
+			if facing.dot(normals[fi]) > _MIN_FACING:
+				is_turned_to = true
+				break
+		if not is_turned_to:
+			amounts.erase(vi)
 
 
 ## Paint the vertices of [param amounts], which maps each to how much, from 0 to 1.
@@ -208,6 +236,7 @@ func _forget_stroke() -> void:
 	_node = null
 	_snapshot = {}
 	_painted_vertices.clear()
+	_normals.clear()
 
 
 func is_active() -> bool:
@@ -292,10 +321,11 @@ func _handle_motion(camera: Camera3D, event: InputEvent, node: GoBuildMeshInstan
 	_mouse_2d_pos = mm.position
 	if _active and not mm.button_mask & MOUSE_BUTTON_MASK_LEFT:   # Released elsewhere.
 		end_stroke(_plugin.get_undo_redo())
-	_cursor_world_pos = PickingHelper.nearest_face_world_hit(
-		camera, mm.position, node, node.go_build_mesh, true)
-	if _active and _cursor_world_pos != Vector3.INF:
-		_paint_brush_dab(node, camera, _cursor_world_pos)
+	var hit: Dictionary = PickingHelper.nearest_face_hit(
+			camera, mm.position, node, node.go_build_mesh, true)
+	_cursor_world_pos = node.to_global(hit["point"]) if hit["face"] >= 0 else Vector3.INF
+	if _active and hit["face"] >= 0:
+		_paint_brush_dab(node, hit)
 		return 1
 	# Let camera navigation (right/middle click) pass through.
 	# Left-button drag is handled by _handle_click.
@@ -313,10 +343,10 @@ func _handle_click(camera: Camera3D, event: InputEvent, node: GoBuildMeshInstanc
 			_eyedrop(camera, mb.position, node)
 			return 1
 		begin_stroke(node)
-		var world_pos: Vector3 = PickingHelper.nearest_face_world_hit(
-			camera, mb.position, node, node.go_build_mesh, true)
-		if world_pos != Vector3.INF:
-			_paint_brush_dab(node, camera, world_pos)
+		var hit: Dictionary = PickingHelper.nearest_face_hit(
+				camera, mb.position, node, node.go_build_mesh, true)
+		if hit["face"] >= 0:
+			_paint_brush_dab(node, hit)
 	else:
 		end_stroke(_plugin.get_undo_redo())
 	return 1
@@ -348,10 +378,12 @@ func get_mouse_2d_pos() -> Vector2:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-## Paint a single dab at [param world_pos] using the current painter settings.
-func _paint_brush_dab(node: GoBuildMeshInstance, _camera: Camera3D, world_pos: Vector3) -> void:
+## Paint a single dab at [param hit], from [method PickingHelper.nearest_face_hit], using the
+## current painter settings.
+func _paint_brush_dab(node: GoBuildMeshInstance, hit: Dictionary) -> void:
+	var mesh: GoBuildMesh = node.go_build_mesh
 	paint_at(
-		node, world_pos,
+		node, node.to_global(hit["point"]),
 		_painter.get_brush_radius(),
 		_painter.get_paint_color(),
 		_painter.get_blend_mode(),
@@ -359,6 +391,8 @@ func _paint_brush_dab(node: GoBuildMeshInstance, _camera: Camera3D, world_pos: V
 		_painter.get_brush_strength(),
 		_painter.get_target_channel(),
 		_painter.get_brush_hardness(),
+		Vector3.ZERO if _painter.paints_back_faces() \
+				else mesh.compute_face_normal(mesh.faces[hit["face"]]),
 	)
 
 

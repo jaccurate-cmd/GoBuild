@@ -223,6 +223,7 @@ Colours are painted onto vertices and blend across the faces between them, so a 
 
 - **Strength** is how far one stroke goes towards the colour, however often it passes over the same place. Paint again to go further.
 - **Hardness** is how much of the brush paints at full strength, shown by the inner circle. From there it fades out to the edge.
+- The brush leaves out faces turned 90° or more away from the one under the cursor, so it does not reach the other side of a thin wall, nor the floor beside it. Tick **Paint back faces** to paint everything within the brush.
 - **Alt + S** and **Alt + D** with the mouse change the size and strength. **Alt**-click picks up a colour.
 - Faces that share corners share their colours too, so painting a selected face also tints the edges of the faces joined to it.
 
