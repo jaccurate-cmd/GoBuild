@@ -49,7 +49,7 @@ Status legend: ✅ Complete · 🔧 In Progress · 📋 Planned · ❌ Removed /
 |---|---|---|
 | `SelectionManager` — mode + element selection state | ✅ Complete | `core/selection_manager.gd`; 28 unit tests |
 | Edit-mode toolbar (Object / Vertex / Edge / Face) | ✅ Complete | Radio buttons in GoBuildPanel; synced via `mode_changed` signal; `GoBuildMeshInstance.switch_mode` keeps the selection with `SelectionHelpers.convert_elements`, also past Object mode |
-| Keyboard shortcuts 1/2/3/4 (mode switch) | ✅ Complete | Global `_input` in `plugin.gd` — intercepts before Godot's orthographic view shortcuts |
+| Keyboard shortcuts 1/2/3/4 (mode switch) | ✅ Complete | `GoBuildShortcuts`, from the global `_input` — intercepts before Godot's orthographic view shortcuts |
 | Viewport gizmos (`EditorNode3DGizmoPlugin`) | ✅ Complete | `GoBuildGizmoPlugin` + `GoBuildGizmo`; vertex/edge/face overlays with selected/unselected colour coding |
 | Click-picking (select element on click) | ✅ Complete | `PickingHelper` — screen-space vertex/edge + Möller–Trumbore face; Shift=add, Ctrl=toggle; also through a handle that is not dragged; vertex/edge occlusion when X-ray off; back faces are left out with **Select back-faces** off (`GoBuildSelectionOptions`); 13 unit tests |
 | Drag select | ✅ Complete | A left-drag that starts on the mesh selects what the mouse passes over (`SelectionInputController._drag_select_at`), in edge mode from anywhere on the surface; Shift=additive, Ctrl=deselect; Alt draws a box instead |

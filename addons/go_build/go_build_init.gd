@@ -204,6 +204,7 @@ const _VC_PAINTER     := preload(
 		"res://addons/go_build/vertex_paint/go_build_vertex_painter.gd")
 const _VC_BRUSH       := preload(
 		"res://addons/go_build/vertex_paint/go_build_vertex_paint_brush.gd")
+const _SHORTCUTS      := preload("res://addons/go_build/core/go_build_shortcuts.gd")
 
 # ── Layer 7: Export (depends on mesh instance) ─────────────────────────────
 

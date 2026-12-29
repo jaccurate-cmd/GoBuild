@@ -45,10 +45,10 @@ const _CONTROLLER_SCRIPT    := preload(
 		"res://addons/go_build/core/selection_input_controller.gd")
 const _TOOL_PINNER_SCRIPT   := preload(
 		"res://addons/go_build/core/node3d_editor_tool_pinner.gd")
-const _PIVOT_SCRIPT := preload("res://addons/go_build/core/go_build_pivot.gd")
 const _SEL_HISTORY_SCRIPT  := preload(
 		"res://addons/go_build/core/go_build_selection_history.gd")
 const _LAST_MOVE_SCRIPT     := preload("res://addons/go_build/core/go_build_last_move.gd")
+const _SHORTCUTS_SCRIPT     := preload("res://addons/go_build/core/go_build_shortcuts.gd")
 const _DRAG_CTRL_SCRIPT    := preload(
 		"res://addons/go_build/core/go_build_drag_controller.gd")
 const _DRAG_OP_SCRIPT       := preload(
@@ -70,13 +70,6 @@ const _DROP_CONVERTER_SCRIPT := preload(
 const _EXPORT_INSPECTOR_SCRIPT := preload(
 		"res://addons/go_build/export/go_build_export_inspector_plugin.gd")
 const _ICON                 := preload("res://addons/go_build/go_build.svg")
-
-
-## EditorSettings keys for the four mode-switch shortcuts.
-const _SHORTCUT_OBJECT := "gobuild/shortcuts/object_mode"
-const _SHORTCUT_VERTEX := "gobuild/shortcuts/vertex_mode"
-const _SHORTCUT_EDGE   := "gobuild/shortcuts/edge_mode"
-const _SHORTCUT_FACE   := "gobuild/shortcuts/face_mode"
 
 ## Where the grid is remembered between sessions, per project and user.
 const _GRID_METADATA := "go_build_grid"
@@ -113,6 +106,7 @@ var _export_inspector: GoBuildExportInspectorPlugin = null
 var _input_controller: SelectionInputController  = null
 var _selection_history: GoBuildSelectionHistory = null
 var _last_move: GoBuildLastMove               = null
+var _shortcuts: GoBuildShortcuts              = null
 var _drag_controller: GoBuildDragController       = null
 var _shape_draw_controller: GoBuildShapeDrawController = null
 var _cut_controller: GoBuildCutController = null
@@ -169,12 +163,6 @@ var _object_uv_bake_scheduled: bool              = false
 ## Node targeted by the pending object-mode UV bake.
 var _object_uv_pending_node: GoBuildMeshInstance = null
 
-# Mode-switch shortcuts (initialised in _enter_tree via EditorSettings).
-var _shortcut_object: Shortcut
-var _shortcut_vertex: Shortcut
-var _shortcut_edge:   Shortcut
-var _shortcut_face:   Shortcut
-
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -187,7 +175,6 @@ func _enter_tree() -> void:
 		_MESH_INSTANCE_SCRIPT,
 		_ICON,
 	)
-	_init_shortcuts()
 
 	_project_settings = GoBuildProjectSettings.load_or_create()
 	# Notify the editor filesystem so the file appears in the dock immediately
@@ -253,6 +240,8 @@ func _enter_tree() -> void:
 	_selection_history.node_wanted.connect(_select_node)
 	_last_move = _LAST_MOVE_SCRIPT.new(get_undo_redo())
 	_drag_controller.moved.connect(func(by: Vector3) -> void: _last_move.move = by)
+	_shortcuts = _SHORTCUTS_SCRIPT.new(
+			self, _panel, _gizmo_plugin, _input_controller, _grid, _last_move)
 
 	_build_toolbar()
 	_build_draw_overlay()
@@ -457,6 +446,7 @@ func _exit_tree() -> void:
 
 	_grid_view.hide()
 	_input_controller = null
+	_shortcuts = null
 	_object_uv_bake_scheduled = false
 	_object_uv_pending_node = null
 	set_process(false)
@@ -684,7 +674,7 @@ func _input(event: InputEvent) -> void:
 	if _shape_draw_controller != null and _shape_draw_controller.is_active():
 		if event is InputEventKey:
 			var key := event as InputEventKey
-			if (key.keycode == KEY_ESCAPE or _panel_takes_keys()) \
+			if (key.keycode == KEY_ESCAPE or _shortcuts.panel_takes_keys()) \
 					and _shape_draw_controller.handle_key(key):
 				if not _shape_draw_controller.is_active():
 					_hide_draw_param_strip()
@@ -767,13 +757,7 @@ func _input(event: InputEvent) -> void:
 	if _input_controller.handle_global_input(event):
 		get_viewport().set_input_as_handled()
 		return
-	if not (event is InputEventKey):
-		return
-	var key := event as InputEventKey
-	if not key.pressed:
-		return
-	# Only arrows repeat while they are held.
-	if _handle_nudge_in_global(key) or (not key.echo and _handle_global_key(key)):
+	if event is InputEventKey and _shortcuts.handle_global(event):
 		get_viewport().set_input_as_handled()
 
 
@@ -791,132 +775,8 @@ func _is_event_in_viewport(event: InputEvent, vp: SubViewport) -> bool:
 	return vp_rect.has_point(mouse_event.global_position)
 
 
-## Dispatch the key shortcuts that have to be claimed in the global _input
-## callback, before the editor's own shortcuts get a chance at them.
-## Returns [code]true[/code] if the event was consumed.
-func _handle_global_key(key: InputEventKey) -> bool:
-	if _handle_delete_in_global(key) or _handle_grid_in_global(key) \
-			or _handle_preview_in_global(key) \
-			or _handle_face_in_global(key) or _handle_edge_in_global(key) \
-			or _handle_pivot_in_global(key) or _handle_align_in_global(key):
-		return true
-	return _handle_mode_switch_in_global(key)
-
-
-## Handle the Delete shortcut in the global _input callback so it never reaches
-## the Scene dock's "Delete Node(s)" shortcut while a sub-element selection is
-## being edited.  Only claims the key while the 3D viewport holds keyboard
-## focus, so deleting nodes or files from the docks still works.
-## Returns [code]true[/code] if the event was consumed.
-func _handle_delete_in_global(key: InputEventKey) -> bool:
-	if key.keycode != KEY_DELETE:
-		return false
-	if not _viewport_3d_has_focus():
-		return false
-	return _handle_delete_key() != 0
-
-
-## Handle [code][[/code] and [code]][/code], which step the grid size.  Global so they
-## also work while drawing a shape with nothing selected.
-func _handle_grid_in_global(key: InputEventKey) -> bool:
-	if key.keycode != KEY_BRACKETLEFT and key.keycode != KEY_BRACKETRIGHT:
-		return false
-	if key.get_modifiers_mask() != 0 or _snap_btn == null or not _viewport_3d_has_focus():
-		return false
-	var index: int = GoBuildTransformHelpers.next_snap_preset(
-			GoBuildGrid.SIZES,
-			_grid.size(),
-			-1 if key.keycode == KEY_BRACKETLEFT else 1)
-	if index != -1:
-		_snap_btn.select(index)
-		_on_snap_selected(index)
-		update_overlays()
-	return true
-
-
-## Handle the keys of the previews that the panel shows.  Global because no single node is edited
-## meanwhile, and because a click on one of its buttons leaves the focus in the panel,
-## where Enter would press that button again.
-func _handle_preview_in_global(key: InputEventKey) -> bool:
-	return _panel_takes_keys() and _panel.handle_preview_key(key)
-
-
-## Handle the shortcuts that only exist in Face mode.  Global because H would otherwise
-## go on to the Scene dock and hide the whole node.
-func _handle_face_in_global(key: InputEventKey) -> bool:
-	if not _mode_takes_keys(SelectionManager.Mode.FACE):
-		return false
-	match key.get_keycode_with_modifiers():
-		KEY_D:                  _panel.trigger_detach()
-		KEY_MASK_SHIFT | KEY_D: _panel.trigger_duplicate()
-		# Also without a selection, or they would copy or cut the whole node.
-		KEY_MASK_CTRL | KEY_C:  _panel.trigger_copy()
-		KEY_MASK_CTRL | KEY_X:  _panel.trigger_cut_out()
-		KEY_MASK_CTRL | KEY_V when _panel.can_paste(): _panel.trigger_paste()
-		KEY_G:                  _panel.trigger_thicken()
-		KEY_MASK_ALT | KEY_X:   _panel.trigger_extrude_along_path()
-		KEY_H:                  _panel.trigger_hide()
-		KEY_MASK_SHIFT | KEY_H: _panel.trigger_hide_others()
-		KEY_MASK_ALT | KEY_H:   _panel.trigger_unhide()
-		KEY_MASK_ALT | KEY_T:   _panel.trigger_hotspot()
-		_:                      return false
-	return true
-
-
-## Handle the shortcuts that only exist in Edge mode.  Global because Y would otherwise
-## switch the editor's own snapping.
-func _handle_edge_in_global(key: InputEventKey) -> bool:
-	if not _mode_takes_keys(SelectionManager.Mode.EDGE):
-		return false
-	match key.get_keycode_with_modifiers():
-		KEY_Y:                _panel.trigger_arch()
-		KEY_G:                _panel.trigger_slide()
-		KEY_I:                _panel.trigger_snap_edges()
-		KEY_MASK_ALT | KEY_L: _panel.trigger_snap_corner()
-		KEY_MASK_ALT | KEY_B: _panel.trigger_bridge_steps()
-		_:                    return false
-	return true
-
-
-## Handle the keys of the pivot.  Global because T would otherwise switch the coordinates that
-## the editor's own handles follow.
-func _handle_pivot_in_global(key: InputEventKey) -> bool:
-	if _edited_node == null or _mode_takes_keys(SelectionManager.Mode.OBJECT) \
-			or not _mode_takes_keys(_edited_node.selection.get_mode()):
-		return false
-	match key.get_keycode_with_modifiers():
-		KEY_T:                    edit_pivot()
-		KEY_HOME:                 _edited_node.selection.place_pivot(Vector3.INF)
-		KEY_MASK_CTRL | KEY_HOME: GoBuildPivot.center(_edited_node)
-		KEY_MASK_CTRL | KEY_END:  GoBuildPivot.to_world_origin(_edited_node)
-		_:                        return false
-	return true
-
-
-## Handle the keys that select the rest, line up the selection or move it again.  Global because
-## PgDn would otherwise go to the editor, which always drops the whole node, by its collision.
-func _handle_align_in_global(key: InputEventKey) -> bool:
-	# With several nodes selected, none of them is edited.
-	if _edited_node == null and key.get_keycode_with_modifiers() == KEY_PAGEDOWN \
-			and _panel_takes_keys() and not _is_tool_active():
-		return _panel.trigger_drop()
-	if _edited_node == null or not _mode_takes_keys(_edited_node.selection.get_mode()):
-		return false
-	var is_object: bool = _edited_node.selection.get_mode() == SelectionManager.Mode.OBJECT
-	match key.get_keycode_with_modifiers():
-		KEY_PAGEDOWN when GoBuildDrop.can_drop():
-			drop_to_surface()
-		KEY_MASK_CTRL | KEY_A when not is_object:
-			_panel.trigger_select_all()
-		KEY_MASK_CTRL | KEY_I when not is_object:
-			_panel.trigger_invert()
-		KEY_MASK_CTRL | KEY_B when not is_object:
-			snap_to_grid()
-		KEY_MASK_CTRL | KEY_R when not _last_move.move.is_zero_approx():
-			_last_move.repeat(_gizmo_plugin.selection_options.lock_moving)
-		_:
-			return false
-	return true
+func get_edited_node() -> GoBuildMeshInstance:
+	return _edited_node
 
 
 ## Move the selected vertices, edges or faces onto the grid.
@@ -936,14 +796,14 @@ func drop_to_surface() -> void:
 ## Flatten the selection against its furthest vertex in the direction of [param arrow], steps
 ## to the right and upwards in the view.
 func line_up(arrow: Vector2i) -> void:
-	var axes: Array[Vector3] = _view_axes()
+	var axes: Array[Vector3] = view_axes()
 	GoBuildAlign.line_up(
 			_edited_node, axes[0] * arrow.x + axes[1] * arrow.y, get_undo_redo())
 
 
 ## The camera of the 3D view that was used last.
 func view_camera() -> Camera3D:
-	var view: SubViewport = _focused_3d_view()
+	var view: SubViewport = GoBuildShortcuts.focused_3d_view(get_viewport())
 	var camera: Camera3D = view.get_camera_3d() if view != null else _clicked_camera
 	if not is_instance_valid(camera):
 		camera = EditorInterface.get_editor_viewport_3d(0).get_camera_3d()
@@ -951,7 +811,7 @@ func view_camera() -> Camera3D:
 
 
 ## The axes that arrows go along, right and up in the 3D view that was used last.
-func _view_axes() -> Array[Vector3]:
+func view_axes() -> Array[Vector3]:
 	var is_world: bool = \
 			_gizmo_plugin.transform_space == GoBuildGizmoPlugin.TransformSpace.WORLD
 	return GoBuildNudge.view_axes(
@@ -959,121 +819,18 @@ func _view_axes() -> Array[Vector3]:
 			view_camera().global_basis)
 
 
-## Handle the arrows, which move the selection, with Shift extrude it, with Alt rotate it and
-## with Ctrl line it up.  Global because they would otherwise move the focus out of the 3D view.
-func _handle_nudge_in_global(key: InputEventKey) -> bool:
-	if not GoBuildNudge.ARROWS.has(key.keycode) or _edited_node == null \
-			or not _viewport_3d_has_focus() \
-			or not _mode_takes_keys(_edited_node.selection.get_mode()):
-		return false
-	var arrow: Vector2i = GoBuildNudge.ARROWS[key.keycode]
-	var axes: Array[Vector3] = _view_axes()
-	match key.get_modifiers_mask():
-		0, KEY_MASK_SHIFT:
-			# Each extrusion adds faces, so holding the key does not repeat it.
-			if not (key.echo and key.shift_pressed):
-				_last_move.move = (axes[0] * arrow.x + axes[1] * arrow.y) * _grid.size()
-				GoBuildNudge.move(_edited_node, _last_move.move, key.shift_pressed,
-						get_undo_redo(), _gizmo_plugin.selection_options.lock_moving)
-		KEY_MASK_ALT:
-			# What is on top goes the way of the arrow, to the side or away from the viewer.
-			var axis: Vector3 = axes[0].cross(axes[1]) if arrow.x != 0 else axes[0]
-			GoBuildNudge.rotate(_edited_node, axis,
-					-deg_to_rad(_gizmo_plugin.rot_snap_override) * (arrow.x + arrow.y),
-					get_undo_redo(), _gizmo_plugin.selection_options.lock_moving)
-		KEY_MASK_CTRL when not _mode_takes_keys(SelectionManager.Mode.OBJECT):
-			line_up(arrow)
-		_:
-			return false
-	return true
-
-
 ## Show the handle that moves the pivot of the selection.
 func edit_pivot() -> void:
-	_set_transform_mode(GoBuildGizmoPlugin.TransformMode.PIVOT)
-
-
-## Whether keys are meant for the elements of the edited mesh, in [param mode].
-func _mode_takes_keys(mode: SelectionManager.Mode) -> bool:
-	return _edited_node != null and _panel_takes_keys() and not _is_tool_active() \
-			and _edited_node.selection.get_mode() == mode
-
-
-## Whether keys are meant for the 3D view or the panel.  Not while a mouse button is
-## down, when they fly the camera.
-func _panel_takes_keys() -> bool:
-	if _panel == null or Input.get_mouse_button_mask() != 0 or _text_input_has_focus():
-		return false
-	var focus: Control = get_viewport().gui_get_focus_owner()
-	return focus == null or _panel.is_ancestor_of(focus) or _viewport_3d_has_focus()
+	set_transform_mode(GoBuildGizmoPlugin.TransformMode.PIVOT)
 
 
 ## Whether something is being drawn, dragged or painted, so the mesh must be left alone.
-func _is_tool_active() -> bool:
+func is_tool_active() -> bool:
 	return (_shape_draw_controller != null and _shape_draw_controller.is_active()) \
 			or (_line_tool != null and _line_tool.is_active()) \
 			or (_cut_controller != null and _cut_controller.is_active()) \
 			or (_drag_controller != null and _drag_controller.is_active()) \
 			or (_vc_painter != null and _vc_painter.is_paint_mode())
-
-
-## Return [code]true[/code] if keyboard focus currently sits inside one of the
-## 3D editor viewports.
-func _viewport_3d_has_focus() -> bool:
-	return _focused_3d_view() != null
-
-
-## The 3D view with the keyboard focus, or [code]null[/code].  Its input surface is a sibling
-## of the SubViewport's container, so the shared Node3DEditorViewport parent is what we test.
-func _focused_3d_view() -> SubViewport:
-	var focus: Control = get_viewport().gui_get_focus_owner()
-	if focus == null:
-		return null
-	for i: int in 4:
-		var vp: SubViewport = EditorInterface.get_editor_viewport_3d(i)
-		if vp == null:
-			continue
-		var container: Node = vp.get_parent()
-		if container == null:
-			continue
-		var editor_viewport: Node = container.get_parent()
-		if editor_viewport != null and editor_viewport.is_ancestor_of(focus):
-			return vp
-	return null
-
-
-## Handle mode-switch shortcuts (1-4) and grow/shrink (Ctrl+=/Ctrl+-) in the
-## global _input callback so they take priority over Godot's built-in viewport
-## shortcuts.  Returns [code]true[/code] if the event was consumed.
-func _handle_mode_switch_in_global(key: InputEventKey) -> bool:
-	if _edited_node == null:
-		return false
-	if _text_input_has_focus():
-		return false
-	# Grow/Shrink: Ctrl+= / Ctrl+- (only in sub-element modes).
-	if key.ctrl_pressed and _panel != null \
-			and _edited_node.selection.get_mode() != SelectionManager.Mode.OBJECT:
-		match key.keycode:
-			KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
-				_panel.trigger_grow()
-				return true
-			KEY_MINUS, KEY_KP_SUBTRACT:
-				_panel.trigger_shrink()
-				return true
-	# Mode-switch keys (1-4).
-	if _shortcut_object.matches_event(key):
-		switch_mode(SelectionManager.Mode.OBJECT)
-		return true
-	if _shortcut_vertex.matches_event(key):
-		switch_mode(SelectionManager.Mode.VERTEX)
-		return true
-	if _shortcut_edge.matches_event(key):
-		switch_mode(SelectionManager.Mode.EDGE)
-		return true
-	if _shortcut_face.matches_event(key):
-		switch_mode(SelectionManager.Mode.FACE)
-		return true
-	return false
 
 
 func _on_editor_focus_regained() -> void:
@@ -1101,26 +858,6 @@ func _on_editor_focus_regained() -> void:
 		add_node_3d_gizmo_plugin(_gizmo_plugin)
 
 	_force_gizmo_redraw_deferred(_edited_node)
-
-
-## Returns [code]true[/code] if a text-input control (LineEdit, SpinBox, TextEdit,
-## or CodeEdit) currently holds keyboard focus, indicating that shortcut keys
-## should not be processed.  This prevents mode switches (1-4), transform
-## shortcuts (W/E/R), and action keys (Delete/X/M/F) from firing while the
-## user is typing in a GoBuild spinbox, the Inspector, or any other text field.
-func _text_input_has_focus() -> bool:
-	var focus := get_viewport().gui_get_focus_owner()
-	if focus == null:
-		return false
-	if focus is LineEdit:
-		return true
-	if focus is SpinBox:
-		return true
-	if focus is TextEdit:
-		return true
-	if focus is CodeEdit:
-		return true
-	return false
 
 
 # ---------------------------------------------------------------------------
@@ -1189,7 +926,7 @@ func _edit(object: Object) -> void:
 		_uv_panel.set_target(_edited_node)
 	if _vc_painter:
 		_vc_painter.set_target(_edited_node)
-	_refresh_panel_context()
+	refresh_panel_context()
 
 
 func _force_gizmo_redraw_deferred(node: Node3D) -> void:
@@ -1236,7 +973,7 @@ func _make_visible(visible: bool) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Viewport input — keyboard shortcuts
+# Viewport input — keys go to GoBuildShortcuts
 # ---------------------------------------------------------------------------
 
 func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
@@ -1271,9 +1008,10 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 		update_overlays()
 		if tool_result != 0 or not event is InputEventKey:
 			return tool_result
-	var key_result: int = _handle_keyboard(event)
-	if key_result != 0:
-		return key_result
+	if event is InputEventKey:
+		var key_result: int = _shortcuts.handle_in_view(event)
+		if key_result != 0:
+			return key_result
 	if _input_controller == null:
 		return 0
 	return _input_controller.process_input(_edited_node, camera, event)
@@ -1497,128 +1235,9 @@ func _hide_draw_param_strip() -> void:
 			drawer.hide_param_strip()
 
 
-func _handle_keyboard(event: InputEvent) -> int:
-	if not (event is InputEventKey):
-		return 0
-	var key := event as InputEventKey
-	if key.echo:
-		return 0
-	# Refresh the overlay hint on any Shift / Ctrl / Alt state change.
-	# V is consumed below in _handle_action_key so it never reaches native
-	# editor physical-mode — but Alt state changes still need overlay refresh.
-	match key.keycode:
-		KEY_SHIFT, KEY_CTRL, KEY_ALT:
-			update_overlays()
-			_refresh_panel_context()
-			return 0
-	if not key.pressed:
-		return 0
-	if key.keycode == KEY_ESCAPE:
-		if _input_controller != null and \
-				(_input_controller.has_active_drag() or _input_controller.has_active_press()):
-			_input_controller.cancel_drag(_edited_node)
-			if _edited_node:
-				_edited_node.update_gizmos()
-			return 1
-	return _handle_keyboard_shortcut(key)
-
-
-func _handle_keyboard_shortcut(key: InputEventKey) -> int:
-	# Mode-switch (1-4) and grow/shrink (Ctrl+=/Ctrl+-) are handled in
-	# _handle_mode_switch_in_global via _input so they take priority over
-	# Godot's built-in viewport orthographic shortcuts (1-6).
-	if _text_input_has_focus():
-		return 0
-	if key.keycode == KEY_X and key.shift_pressed:
-		if _panel != null:
-			_panel.trigger_clip()
-		return 1
-	if key.keycode == KEY_M and key.shift_pressed:
-		if _panel != null:
-			_panel.trigger_mirror()
-		return 1
-	var handled: int = _handle_action_key(key.keycode)
-	if handled != -1:
-		return handled
-	return 0
-
-
-## Handle single-key action shortcuts (W/E/R transform modes, Delete/X, M, F).
-## Returns 1 if consumed, 0 if passed through, -1 if not matched.
-func _handle_action_key(keycode: Key) -> int:
-	match keycode:
-		KEY_W:             return _set_transform_mode(GoBuildGizmoPlugin.TransformMode.TRANSLATE)
-		KEY_E:             return _set_transform_mode(GoBuildGizmoPlugin.TransformMode.ROTATE)
-		KEY_R:             return _set_transform_mode(GoBuildGizmoPlugin.TransformMode.SCALE)
-		KEY_V:             return _handle_rip_key()
-		KEY_K:             return _handle_cut_key()
-		KEY_N:             return _handle_normal_vis_key()
-	# Element-mode action keys — handled by helpers to keep return count low.
-	var result: int = _handle_element_action_key(keycode)
-	return result
-
-
-## Handle Delete/X/M/F shortcuts that operate on the current element selection.
-## Returns 1 if consumed, 0 if passed through, -1 if not matched.
-func _handle_element_action_key(keycode: Key) -> int:
-	match keycode:
-		KEY_DELETE, KEY_X: return _handle_delete_key()
-		KEY_M:             return _handle_merge_key()
-		KEY_F:             return _handle_bridge_key()
-	return -1  # Not a recognised action key.
-
-
-## Whether [method _handle_element_action_key] and V have elements to work on.  Ends a drag
-## first, or its unfinished state would go into their undo step.
-func _begin_element_action() -> bool:
-	if _edited_node == null or _panel == null \
-			or _edited_node.selection.get_mode() == SelectionManager.Mode.OBJECT:
-		return false
-	if _input_controller != null:
-		_input_controller.cancel_drag(_edited_node)
-	return true
-
-
-## Intercept Delete / X in sub-element modes; pass through in Object mode.
-func _handle_delete_key() -> int:
-	if _begin_element_action():
-		_panel.trigger_delete()
-		return 1
-	return 0
-
-
-## Intercept M in Vertex and Edge mode; pass through in all other modes.
-func _handle_merge_key() -> int:
-	if not _begin_element_action():
-		return 0
-	match _edited_node.selection.get_mode():
-		SelectionManager.Mode.VERTEX: _panel.trigger_merge()
-		SelectionManager.Mode.EDGE:   _panel.trigger_merge_edges()
-		_:                            return 0
-	return 1
-
-
-## Intercept F in Edge mode only; triggers Bridge/Fill.  Pass through otherwise.
-func _handle_bridge_key() -> int:
-	if _begin_element_action() \
-			and _edited_node.selection.get_mode() == SelectionManager.Mode.EDGE:
-		_panel.trigger_bridge()
-		return 1
-	return 0
-
-
-## Intercept V in Vertex or Edge mode; triggers Rip.  Pass through otherwise.
-func _handle_rip_key() -> int:
-	if _begin_element_action():
-		_panel.trigger_rip()
-		return 1
-	return 0
-
-
-## Intercept K; toggles the interactive cut tool.  Pressing it while the tool
-## is armed leaves the tool, which makes the key a round trip rather than a
-## one-way door.
-func _handle_cut_key() -> int:
+## Begin the interactive cut tool, or leave it if it is active.  Returns 1 if there is
+## something to cut, for a key that was consumed.
+func toggle_cut_tool() -> int:
 	if _cut_controller == null or _edited_node == null or _panel == null:
 		return 0
 	if _cut_controller.is_active():
@@ -1628,20 +1247,8 @@ func _handle_cut_key() -> int:
 	return 1
 
 
-## Intercept N; toggles face normal visualiser on/off.
-func _handle_normal_vis_key() -> int:
-	if _gizmo_plugin == null:
-		return 0
-	_gizmo_plugin.show_face_normals = not _gizmo_plugin.show_face_normals
-	if _edited_node != null:
-		_edited_node.update_gizmos()
-	if _panel != null and _panel.has_method("_sync_normal_toggles"):
-		_panel._sync_normal_toggles()
-	return 1
-
-
-## Intercept = / + in sub-element modes; triggers Grow Selection.
-func _set_transform_mode(mode: GoBuildGizmoPlugin.TransformMode) -> int:
+## Show the handles of [param mode].  Returns 1, for a key that was consumed.
+func set_transform_mode(mode: GoBuildGizmoPlugin.TransformMode) -> int:
 	if _gizmo_plugin == null:
 		return 0
 	if _input_controller != null:
@@ -1651,7 +1258,7 @@ func _set_transform_mode(mode: GoBuildGizmoPlugin.TransformMode) -> int:
 	if _edited_node:
 		_edited_node.update_gizmos()
 	update_overlays()
-	_refresh_panel_context()
+	refresh_panel_context()
 	# W/E/R shortcuts fire via _shortcut_input on the Window root, which runs
 	# before _forward_3d_gui_input — so the native W/E/R button may press itself
 	# before GoBuild returns 1 to consume the event.  Defer a re-press of V so
@@ -1663,30 +1270,8 @@ func _set_transform_mode(mode: GoBuildGizmoPlugin.TransformMode) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Shortcut initialisation
+# Settings that the panel changes
 # ---------------------------------------------------------------------------
-
-func _init_shortcuts() -> void:
-	var es := EditorInterface.get_editor_settings()
-	_shortcut_object = _require_shortcut(es, _SHORTCUT_OBJECT, KEY_1)
-	_shortcut_vertex = _require_shortcut(es, _SHORTCUT_VERTEX, KEY_2)
-	_shortcut_edge   = _require_shortcut(es, _SHORTCUT_EDGE,   KEY_3)
-	_shortcut_face   = _require_shortcut(es, _SHORTCUT_FACE,   KEY_4)
-
-
-func _require_shortcut(es: EditorSettings, setting: String, default_key: Key) -> Shortcut:
-	if es.has_setting(setting):
-		var existing: Variant = es.get_setting(setting)
-		if existing is Shortcut:
-			return existing as Shortcut
-	var ev := InputEventKey.new()
-	ev.keycode = default_key
-	var sc := Shortcut.new()
-	sc.events = [ev]
-	es.set_setting(setting, sc)
-	es.set_initial_value(setting, sc, false)
-	return sc
-
 
 ## Return the shared [GoBuildProjectSettings] resource for this project.
 ## Used by the panel and operations to access the global palette library.
@@ -1936,7 +1521,7 @@ func _build_panel_context() -> String:
 
 
 ## Push the current panel context label text to the panel.
-func _refresh_panel_context() -> void:
+func refresh_panel_context() -> void:
 	if _panel == null:
 		return
 	_panel.update_context(_build_panel_context())
@@ -2052,7 +1637,7 @@ func begin_param_preview(preview: GoBuildParamPreview) -> void:
 
 	_drag_controller.begin_with_initial_apply(op)
 	_input_controller.begin_param_preview(preview, _edited_node)
-	_refresh_panel_context()
+	refresh_panel_context()
 	update_overlays()
 
 
@@ -2095,6 +1680,15 @@ func _on_snap_selected(index: int) -> void:
 	EditorInterface.get_editor_settings().set_project_metadata(
 			_GRID_METADATA, "size", _grid.chosen_size)
 	update_overlays()
+
+
+## Make the grid finer or coarser by one step, as [param direction] tells: -1 or 1.
+func step_grid(direction: int) -> void:
+	var index: int = GoBuildTransformHelpers.next_snap_preset(
+			GoBuildGrid.SIZES, _grid.size(), direction)
+	if index != -1:
+		_snap_btn.select(index)
+		_on_snap_selected(index)
 
 
 func _on_snap_toggled(is_on: bool) -> void:
@@ -2145,7 +1739,7 @@ func _on_mode_changed(mode: SelectionManager.Mode) -> void:
 			_drag_controller.cancel()
 		_input_controller.clear_hover(_edited_node)
 		_input_controller.cancel_box_select(_edited_node)
-	_refresh_panel_context()
+	refresh_panel_context()
 	if mode != SelectionManager.Mode.OBJECT:
 		_was_in_edit_mode = true
 		call_deferred("_suppress_native_gizmo")
@@ -2190,7 +1784,7 @@ func _disconnect_node_signals() -> void:
 # ---------------------------------------------------------------------------
 
 ## Delegates to [member _tool_pinner] to press the Physical/V button once.
-## Called deferred from mode-change handlers and [method _set_transform_mode].
+## Called deferred from mode-change handlers and [method set_transform_mode].
 func _suppress_native_gizmo() -> void:
 	if _tool_pinner != null:
 		_tool_pinner.suppress()

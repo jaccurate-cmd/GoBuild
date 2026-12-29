@@ -26,9 +26,16 @@ Owns:
 - Viewport input routing (`_forward_3d_gui_input`)
 - Box-select tracking state
 - Handle-drag lifecycle (begin / update / commit / cancel)
-- Mode-switch shortcuts (1/2/3/4, W/E/R)
 - Hover highlight tracking
 - `EditorUndoRedoManager` integration
+
+### `core/go_build_shortcuts.gd` — keyboard shortcuts
+
+- `GoBuildShortcuts` decides which key does what. `plugin.gd` passes it the keys: from `_input`
+  to `handle_global`, ahead of the editor's own shortcuts, and from `_forward_3d_gui_input` to
+  `handle_in_view`
+- `panel_takes_keys` tells whether keys are meant for GoBuild, by what has the keyboard focus
+- The keys of vertex painting, and those of a tool in use, stay with these
 
 ### `core/go_build_gizmo_plugin.gd` — GizmoPlugin
 
@@ -56,7 +63,7 @@ Owns:
 
 - `GoBuildNudge.view_axes` tells which axes are right and up in the view; `move` and `rotate`
   change the selection, or the node in Object mode, as one undo step each
-- `plugin.gd` claims the arrows only while a 3D view has the focus
+- `GoBuildShortcuts` claims the arrows only while a 3D view has the focus
 
 ### `core/go_build_align.gd` and `core/go_build_drop.gd` — lining up and dropping
 

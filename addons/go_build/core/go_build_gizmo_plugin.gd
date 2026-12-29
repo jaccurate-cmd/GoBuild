@@ -7,7 +7,7 @@ class_name GoBuildGizmoPlugin
 extends EditorNode3DGizmoPlugin
 
 ## Transform mode enum — controls which handles are drawn and which drag is applied.
-## Switched by W (Translate), E (Rotate), R (Scale), T (Pivot) intercepted in plugin.gd.
+## Switched by W (Translate), E (Rotate), R (Scale), T (Pivot) handled by GoBuildShortcuts.
 ## Declared before all const to satisfy gdlint class-definitions-order (enum < const).
 enum TransformMode { TRANSLATE = 0, ROTATE = 1, SCALE = 2, PIVOT = 3 }
 
