@@ -18,6 +18,10 @@ const _MESH_INST_SCRIPT_E     := preload("res://addons/go_build/core/go_build_me
 const _DRAWER_SCRIPT_E        := preload("res://addons/go_build/core/go_build_drawer.gd")
 const _MESH_SCRIPT_E          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _EDGE_SCRIPT_E          := preload("res://addons/go_build/mesh/go_build_edge.gd")
+const _WELD_SCRIPT_E          := \
+		preload("res://addons/go_build/mesh/operations/weld_operation.gd")
+const _CONNECT_SCRIPT_E       := \
+		preload("res://addons/go_build/mesh/operations/connect_operation.gd")
 const _PARAM_PREVIEW_SCRIPT_E := preload("res://addons/go_build/core/go_build_param_preview.gd")
 const _EDGE_EXTRUDE_SCRIPT_E  := \
 		preload("res://addons/go_build/mesh/operations/edge_extrude_operation.gd")
@@ -73,7 +77,7 @@ var _arch_offset_spin: SpinBox = null
 
 
 func _ready() -> void:
-	_setup_drawer("Edge")
+	_setup_drawer("Edge", true)
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -191,6 +195,21 @@ func _ready() -> void:
 	_snap_corner_btn.pressed.connect(trigger_snap_corner)
 	grid.add_child(_snap_corner_btn)
 	_register_op(_snap_corner_btn, _cond_edge_corner)
+
+	var connect_btn: Button = _op_button("Connect",
+		"Join the middles of selected edges with new edges across the faces they\n"
+		+ "share (C).\n"
+		+ "Requires Edge mode with \u22652 edges selected.")
+	connect_btn.pressed.connect(trigger_connect)
+	grid.add_child(connect_btn)
+	_register_op(connect_btn, _cond_edge_several)
+
+	var collapse_btn: Button = _op_button("Collapse",
+		"Shrink selected edges to a point. Connected ones share it (Shift+O).\n"
+		+ "Requires Edge mode with \u22651 edge selected.")
+	collapse_btn.pressed.connect(trigger_collapse)
+	grid.add_child(collapse_btn)
+	_register_op(collapse_btn, _cond_edge_any)
 
 	_merge_line_btn = _op_button("Merge Line",
 		"Join collinear edges by removing the vertex between them.\n"
@@ -319,6 +338,30 @@ func trigger_snap_corner() -> void:
 	_run_op("Snap Edges to Corner", func(mesh: GoBuildMesh) -> void:
 			corner.assign(SnapCornerOperation.apply(mesh, edges[0], edges[1])))
 	_make_select_edges_fn(_target, corner).call()
+
+
+## Join the middles of the selected edges, and select the new edges.
+func trigger_connect() -> void:
+	if not _cond_edge_several() or _plugin == null:
+		return
+	var edges: Array[int] = _target.selection.get_selected_edges()
+	var added: Array[int] = []
+	_run_op("Connect Edges", func(mesh: GoBuildMesh) -> void:
+			added.assign(ConnectOperation.connect_edges(mesh, edges)))
+	if added.is_empty():
+		push_warning("GoBuild: nothing connected. No two of the edges belong to the same face")
+	_make_select_edges_fn(_target, added).call()
+
+
+## Shrink each connected group of selected edges to a point.
+func trigger_collapse() -> void:
+	if not _cond_edge_any() or _plugin == null:
+		return
+	var ends: Array = _target.selection.get_selected_edges().map(func(ei: int) -> Array[int]:
+			var edge: GoBuildEdge = _target.go_build_mesh.edges[ei]
+			return [edge.vertex_a, edge.vertex_b])
+	_run_op("Collapse Edges", func(mesh: GoBuildMesh) -> void:
+			WeldOperation.apply_collapse(mesh, ends))
 
 
 ## Equivalent to pressing the Merge Line button.

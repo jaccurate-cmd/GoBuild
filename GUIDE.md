@@ -43,13 +43,17 @@ GoBuild lets you grab any of these pieces — one at a time, or many at once —
 
 ## The GoBuild Panel
 
-The GoBuild panel lives in your dock (usually bottom-left). It has three sections:
+The GoBuild panel lives in your dock (usually bottom-left). At the top are the mode buttons and the status. The sections below change with the mode:
 
-| Section | What it does |
+| Mode | Sections |
 |---|---|
-| **Edit Mode** | Four buttons that control what you're editing — the whole object, vertices, edges, or faces. |
-| **Create Shape** | One-click buttons to drop a new shape into your scene. |
-| **Status / Stats** | Shows the name and vertex/face/edge count of the currently selected mesh. |
+| **Object** | **Create Shape** and **Object** |
+| **Vertex**, **Edge** | The one for that mode, and **Selection** |
+| **Face** | **Face**, **Face Texture** and **Selection** |
+| **Object** and **Face** | **Face UV**, **Surface**, **Materials** and **Pick & Replace Material** |
+| Always | **General** and **Project Mesh** |
+
+Click the title of a section to open or close it. It stays that way when you switch modes.
 
 If the panel says *"No mesh selected."*, you haven't clicked a GoBuildMeshInstance in the scene tree yet.
 
@@ -88,6 +92,8 @@ GoBuild has four modes. You switch between them using the buttons in the panel o
 
 **Switching modes keeps your selection.** Selected faces become their edges or corners, and edges become their two ends. The other way round, an edge is selected if both its ends were, and a face if all its corners or edges were. So a single corner selects no face; **Ctrl + Z** brings it back. Object mode selects no elements, but your selection returns when you leave it, unless the mesh got other faces in the meantime.
 
+Hold **Shift** with the mode key to select everything that the selection touches instead, such as all faces around a corner. In Face mode, hold **Alt** to select only the outline of the faces.
+
 > **Tip:** If you press 2/3/4 but nothing appears in the viewport, make sure you actually have a `GoBuildMeshInstance` selected in the scene tree first.
 
 > **Linux / NumLock tip:** If your 1–4 keys are also triggering Godot camera views (ortho front/top etc.), your system may be reporting regular number keys as numpad events. The fix is to rebind the mode shortcuts to keys that don't conflict — see the **Rebinding mode keys** section below.
@@ -108,7 +114,9 @@ Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to 
 | **Select an edge loop** | **Ctrl + double-click** an edge. On a box, it selects the outline of the face you click on. Add **Shift** to either to keep what is selected. |
 | **Select everything** | **Ctrl + A**. |
 | **Invert the selection** | **Ctrl + I** selects everything that is not selected. |
-| **Clear selection** | Left-click on empty space (no modifier). |
+| **Clear selection** | **Esc**, or left-click on empty space (no modifier). |
+| **Loop**, **ring** | **L**, **Shift + L**. In Edge mode, **Ctrl + G** selects the edges that lead away from the selected ones. |
+| **Look at the selection** | **Shift + A** points the camera at it. |
 | **Drag select** | Left-click on the mesh and **drag** over elements. Everything the cursor passes over is selected. |
 | **Drag select additive** | Hold **Shift** while dragging. |
 | **Drag deselect** | Hold **Ctrl** while dragging. If you start on an element that is not selected, it selects instead. |
@@ -158,6 +166,16 @@ When at least one element is selected, three **coloured arrow handles** appear a
 
 ---
 
+### Bevelling corners and edges
+
+In **Vertex** mode, select one or more corners and press **B**, or **Bevel** in the **Vertex** drawer. Move the mouse to set how far to cut along each edge, then click. Right-click cancels. Each corner is replaced by a flat face, and the new vertices stay selected.
+
+The cut stops where it meets the next corner, or the cut of a neighbouring corner. At that point the vertices are joined.
+
+In **Edge** mode, **B** bevels the selected edges. Set how round they become with **Bevel segments** in the **Edge** drawer.
+
+---
+
 ### Merging vertices
 
 In **Vertex** mode, **Merge** (**M**) turns the selected vertices into one, in the middle between them.
@@ -174,7 +192,7 @@ After an extrusion by dragging, it moves the new faces further and does not extr
 
 ### Moving with the arrow keys
 
-Click in the 3D view, then press an arrow key to move the selection by one grid step. It goes along the axis closest to that direction in your view. Hold **Shift** to extrude faces or edges by one step instead, or **Alt** to rotate by the **Rot** step in the toolbar. In Object mode the arrows move and rotate the whole mesh.
+Click in the 3D view, then press an arrow key to move the selection by one grid step. It goes along the axis closest to that direction in your view. Hold **Shift** to extrude faces or edges by one step instead, or **Alt** to rotate by the **Rot** step in the toolbar. In Object mode the arrows move and rotate the whole mesh, and with **Shift** held as well, a copy of it.
 
 ### Cutting faces with the knife
 
@@ -191,13 +209,22 @@ Press **K**, or **Cut** in the **Edge** drawer, and click points on the mesh. St
 
 Press **Shift+X**, or **Clip** in the **General** drawer, and drag a line over the mesh. **Shift+X** then switches between keeping the front, the back, both as two meshes, or both as one mesh. The last one only cuts the faces along the line and leaves the mesh whole. With faces selected in Face mode, only those are cut or removed, and they stay selected; the other faces are left as they are. The tool remembers your choice until you close the editor.
 
+With a line drawn, **F** and **G** turn the plane around the line by a quarter. This also works in the Mirror tool.
+
+### Dividing and joining
+
+- **Connect** (**C**) in Vertex mode joins the selected corners of a face with a new edge. In Edge mode it joins the middles of the selected edges. A new edge that would run outside its face is left out.
+- **Slice** (**Alt + D**) in Face mode divides four-sided faces into a grid. Set the number of pieces both ways in the **Face** drawer.
+- **Collapse** (**Shift + O**) shrinks edges or faces to a point. Connected ones share the point.
+- **Snap to Last** (**I**) in Vertex mode moves the selected vertices onto the one you selected last. Press **M** after it to join them.
+
 ### Bridging openings
 
 In **Edge** mode, select the open edges around two openings and press **Alt+B**, or **Bridge Steps** in the **Edge** drawer, to connect them with a tunnel. Drag to bend it, use the wheel for the number of steps and **Alt**+wheel to twist it, then click. Lines of open edges, such as the edges of a floor and a wall, work too. **F** connects them without a curve, and closes a single opening with a face.
 
 ### Insetting faces
 
-In **Face** mode, select faces and press **Inset** in the **Face** drawer, or hold **Shift** and drag a handle of the Scale gizmo, to put a border around them, such as the frame of a window. The border has the same width all around, in metres. Faces that share an edge get one border together, also around a corner. The texture stays where it is.
+In **Face** mode, select faces and press **Shift + I**, or **Inset** in the **Face** drawer, or hold **Shift** and drag a handle of the Scale gizmo, to put a border around them, such as the frame of a window. The border has the same width all around, in metres. Faces that share an edge get one border together, also around a corner. The texture stays where it is.
 
 - **Inset rings** in the drawer, or the wheel while you set the width with the button, divides the border into more rings.
 - **Separate borders** in the drawer gives every selected face its own border, such as for a row of panels or windows. Turn it on before you start.
@@ -221,6 +248,10 @@ When you move a face, it normally slides through its texture, and when you scale
 - **Lock scaling**: textures grow and shrink with the faces you scale.
 
 This works for faces that move with all their corners. Faces that only move in part, such as the walls below a roof that you raise, keep the size of their texture instead of stretching it. A locked face no longer follows **Auto UV**; use **To Grid** or **To Face** to lay its texture out anew. Inset, **Line Up**, **Snap to Grid**, **Drop to Surface** and resizing a whole mesh do not use the lock.
+
+### Aligning textures
+
+The **Face Texture** drawer aligns the texture to the grid (**Ctrl + Shift + T**), the face (**Ctrl + Shift + F**) or the view (**V**), rotates it (**Alt + Q**, **Alt + S**), and fits it to the face (**Ctrl + number pad .**). To shift it to the left, right, top, bottom or center of the face, hold **Ctrl** and press **4**, **6**, **8**, **2** or **5** on the number pad. If a texture jumps between faces, **Weld UVs** (**Shift + U**) closes the seams at the selection.
 
 ### Texturing with hotspots
 
@@ -280,6 +311,17 @@ In **Object mode**, **Page Down** drops the whole mesh with its children until i
 
 Dropping goes by what you see, not by collision, and works on meshes, CSG shapes and Terrain3D. It needs Godot 4.5 or later.
 
+### Working with whole meshes
+
+In **Object mode**, with one or several meshes selected, the **Object** drawer has:
+
+- **Flip ↔** (**Shift + L**) and **Flip ↕** (**Shift + I**), which mirror them in place as you see them.
+- **Make Copies**, a row of copies, each moved and turned a bit further. Nodes below the meshes are not copied.
+- **Select Alike** (**Shift + O**), which finds all meshes built the same way, such as copies, also if they were bent.
+- **Merge** (**M**), **Separate** (**Alt + N**), **Center Origin** (**End**), **Bake Rotation**, **Bake Scale** and **Flip Normals** (**Shift + N**).
+
+To split selected faces off into a node of their own, use **To New Node** (**Alt + N**) in Face mode. **Shift + B** draws the shape you drew last once more.
+
 ### Project Mesh
 
 Use this to lay a mesh over something, such as a road over hills or a patch of moss over rocks. Give the mesh enough vertices first, for example with **Subdivide**, because only vertices move.
@@ -332,7 +374,7 @@ Place the pivot to turn a door around its hinge, or to scale from one side:
 2. Drag its handles, or hold **Space** and click a corner or a point on any GoBuild mesh. **Shift + wheel** goes through the corners of the selection.
 3. Press **E** to rotate or **R** to scale around it.
 
-The pivot follows when you move the selection, and goes back to the middle when you select something else or press **Home**. The same actions are buttons in the **General** drawer. To rotate the whole object around it in Object mode, first press **Origin to Sel.** in the **Object** drawer.
+The pivot follows when you move the selection, and goes back to the middle when you select something else or press **Home**. The same actions are buttons in the **General** drawer. **Origin Here** beside them moves the node's origin to the pivot. To rotate the whole object around it in Object mode, first press **Origin to Sel.** in the **Object** drawer.
 
 ---
 
@@ -358,7 +400,10 @@ vertices, edges and faces. Undoing an edit also brings back what was selected be
 | **2** | Switch to Vertex mode |
 | **3** | Switch to Edge mode |
 | **4** | Switch to Face mode |
+| **Shift + 1–4**, **Alt + 1–4** | Also select what is touched, select the outline of faces |
+| **Esc** | Deselect everything |
 | **T** | Move the pivot |
+| **Alt + G**, **/** | Snap on or off, lengths on or off |
 | **Arrows** | Move by one grid step |
 | **Ctrl + R** | Repeat the last move |
 | **Shift + arrows** | Extrude faces or edges by one grid step |
@@ -381,6 +426,8 @@ vertices, edges and faces. Undoing an edit also brings back what was selected be
 | **Alt + Shift + left-drag**, **Alt + Ctrl + left-drag** | Lasso select, lasso deselect |
 | **Ctrl+Z** | Undo |
 | **Ctrl+Shift+Z** | Redo |
+
+These are the most used ones. The overview in the editor lists all of them.
 
 ### Rebinding mode keys
 

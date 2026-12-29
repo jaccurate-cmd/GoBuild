@@ -20,6 +20,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **The panel shows only the sections for the current mode**: Create Shape and Object in Object
+  mode, and Vertex, Edge or Face in theirs. Open and closed sections stay as you left them
+- **Connect** (`C`) joins selected vertices, or the middles of selected edges, across their faces
+- **Collapse** (`Shift+O`) shrinks connected edges or faces to a point
+- **Slice** (`Alt+D`) divides four-sided faces into a grid
+- **Snap to Last** (`I` in Vertex mode) moves vertices onto the one selected last
+- **To New Node** (`Alt+N` in Face mode), **Weld UVs** (`Shift+U`), **Select Ribs** (`Ctrl+G`),
+  and **Frame Selection** (`Shift+A`)
+- **Shift the texture to a side** or the center of each face (`Ctrl` + number pad)
+- In Object mode: **Flip** sideways or upside down, **Flip Normals**, **Bake Rotation**,
+  **Select Alike**, and **Make Copies** with a step and a turn. `Shift`+arrows moves a copy and
+  `Alt+Shift`+arrows rotates one
+- `Shift` with a mode key also selects what the selection touches, `Alt` the outline of faces
+- `F` / `G` turn the plane of the Clip and Mirror tools around the drawn line
+- Keys for what only had buttons, such as `Esc` deselect, `L` loop, `Backspace` dissolve,
+  `Shift+I` inset, `H` / `J` hard and soft edges, `Alt+G` snap and `/` lengths. All are in the
+  shortcut overview
+- **Bevel** for vertices: cuts off the selected corners, with a live preview. `B` in Vertex mode,
+  and now also in Edge mode for the edge bevel
 - **Repeat the last move** with `Ctrl+R`, on the same selection, another one, or a copy. Works
   on vertices, edges and faces, and on whole nodes in Object mode
 - **Snap to Corner** (`Alt+L` in Edge mode): extends or shortens the faces of two open edges,
@@ -257,6 +276,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   or imported. Auto UV leaves these faces alone; projecting a face again clears it
 
 ### Changed
+- **Origin to Sel.** is now **Origin Here** in the General section, next to the pivot buttons, and
+  splitting off selected faces moved from **Separate** to **To New Node** in the Face section
 - **Inset makes an even border**, with a width in metres that snaps to the grid. It used to
   shrink each face by a percentage, so long faces got uneven borders. Selected faces that share
   an edge get one border together, or each its own with **Separate borders**. **Inset rings**

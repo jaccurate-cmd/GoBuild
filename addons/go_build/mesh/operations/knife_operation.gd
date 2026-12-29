@@ -473,14 +473,19 @@ func _is_inside(fi: int, from: Vector3, to: Vector3) -> bool:
 
 
 func _contains(fi: int, point: Vector3) -> bool:
-	var normal: Vector3 = mesh.compute_face_normal(mesh.faces[fi])
+	return is_in_face(mesh, fi, point)
+
+
+## Whether [param point], in the plane of face [param fi] of [param of_mesh], is inside it.
+static func is_in_face(of_mesh: GoBuildMesh, fi: int, point: Vector3) -> bool:
+	var normal: Vector3 = of_mesh.compute_face_normal(of_mesh.faces[fi])
 	if normal.is_zero_approx():
 		return false
 	var to_flat: Basis = Basis.looking_at(
 			normal, Vector3.UP if absf(normal.y) < 0.9 else Vector3.RIGHT).inverse()
 	var outline := PackedVector2Array()
-	for vi: int in mesh.faces[fi].vertex_indices:
-		var corner: Vector3 = to_flat * mesh.vertices[vi]
+	for vi: int in of_mesh.faces[fi].vertex_indices:
+		var corner: Vector3 = to_flat * of_mesh.vertices[vi]
 		outline.append(Vector2(corner.x, corner.y))
 	var flat: Vector3 = to_flat * point
 	return Geometry2D.is_point_in_polygon(Vector2(flat.x, flat.y), outline)

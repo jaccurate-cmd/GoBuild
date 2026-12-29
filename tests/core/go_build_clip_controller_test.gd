@@ -247,3 +247,15 @@ func test_mirror_copy_needs_no_contact_with_the_mesh() -> void:
 	_draw(controller, Vector3(3, 1, 1), Vector3(3, 1, -1))
 	_press(controller, KEY_ENTER)
 	assert_int(_commits.size()).is_equal(1)
+
+
+func test_turning_lays_the_plane_flat_and_back() -> void:
+	var controller: GoBuildClipController = _armed()
+	_draw(controller, Vector3(0.5, 1, 1), Vector3(0.5, 1, -1))
+	var upright: Plane = controller._turned_plane()
+	_press(controller, KEY_F)
+	var flat: Plane = controller._turned_plane()
+	assert_float(absf(flat.normal.y)).is_equal_approx(1.0, 1e-3)
+	assert_float(flat.distance_to(Vector3(0.5, 1, 0))).is_equal_approx(0.0, 1e-3)
+	_press(controller, KEY_G)
+	assert_bool(controller._turned_plane().is_equal_approx(upright)).is_true()

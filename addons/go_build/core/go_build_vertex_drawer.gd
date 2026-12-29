@@ -1,6 +1,6 @@
 ## Vertex-mode operations drawer for the GoBuild editor panel.
 ##
-## Hosts the Merge, Weld, Rip and Dissolve buttons, and the distance for Weld.
+## Hosts the Merge, Weld, Bevel, Rip and Dissolve buttons, and the distance for Weld.
 ##
 ## Drop into any [VBoxContainer] with [method Node.add_child].  After adding:
 ##   - Call [method GoBuildDrawer.set_plugin] once.
@@ -19,6 +19,9 @@ const _SEL_MGR_SCRIPT_V    := preload("res://addons/go_build/core/selection_mana
 const _MESH_INST_SCRIPT_V  := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _DRAWER_SCRIPT       := preload("res://addons/go_build/core/go_build_drawer.gd")
 const _WELD_SCRIPT         := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
+const _BEVEL_SCRIPT_V      := preload("res://addons/go_build/mesh/operations/bevel_operation.gd")
+const _CONNECT_SCRIPT_V    := \
+		preload("res://addons/go_build/mesh/operations/connect_operation.gd")
 const _RIP_SCRIPT          := preload("res://addons/go_build/mesh/operations/rip_operation.gd")
 const _HELPERS_SCRIPT_V    := preload("res://addons/go_build/core/go_build_transform_helpers.gd")
 const _DISSOLVE_SCRIPT_V  := preload("res://addons/go_build/mesh/operations/dissolve_operation.gd")
@@ -26,17 +29,21 @@ const _PARAM_PREVIEW_SCRIPT_V := preload("res://addons/go_build/core/go_build_pa
 
 ## Vertices this close count as being in the same place.
 const _SAME_PLACE := 0.0001
+const _BEVEL_DEFAULT_WIDTH := 0.1
 
 # Buttons — exposed for tests.
 var _merge_btn: Button = null
 var _weld_btn:  Button = null
+var _bevel_btn: Button = null
+var _connect_btn: Button = null
+var _snap_btn: Button = null
 var _rip_btn:   Button = null
 var _dissolve_btn: Button = null
 var _weld_distance_spin: SpinBox = null
 
 
 func _ready() -> void:
-	_setup_drawer("Vertex")
+	_setup_drawer("Vertex", true)
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -57,6 +64,28 @@ func _ready() -> void:
 	grid.add_child(_weld_btn)
 	_register_op(_weld_btn, _cond_vertex_any)
 
+	_bevel_btn = _op_button("Bevel",
+		"Cut off the selected corners (B). Move the mouse to set how far, then click.\n"
+		+ "Requires Vertex mode with \u22651 vertex selected.")
+	_bevel_btn.pressed.connect(_on_bevel_pressed)
+	grid.add_child(_bevel_btn)
+	_register_op(_bevel_btn, _cond_vertex_selected)
+
+	_connect_btn = _op_button("Connect",
+		"Join selected vertices with new edges across the faces they share (C).\n"
+		+ "Requires Vertex mode with \u22652 vertices selected.")
+	_connect_btn.pressed.connect(trigger_connect)
+	grid.add_child(_connect_btn)
+	_register_op(_connect_btn, _cond_vertex_merge)
+
+	_snap_btn = _op_button("Snap to Last",
+		"Move the selected vertices onto the one you selected last (I).\n"
+		+ "They are not joined; Merge (M) does that.\n"
+		+ "Requires Vertex mode with \u22652 vertices selected.")
+	_snap_btn.pressed.connect(trigger_snap)
+	grid.add_child(_snap_btn)
+	_register_op(_snap_btn, _cond_vertex_merge)
+
 	_rip_btn = _op_button("Rip",
 		"Rip selected vertices, creating an open seam, then drag to move (V).\n"
 		+ "Requires Vertex mode with \u22651 vertex that shares faces with unselected geometry.")
@@ -65,7 +94,7 @@ func _ready() -> void:
 	_register_op(_rip_btn, _cond_vertex_rip)
 
 	_dissolve_btn = _op_button("Dissolve",
-		"Dissolve selected vertices, merging adjacent faces to fill the gap.\n"
+		"Dissolve selected vertices, merging adjacent faces to fill the gap (Backspace).\n"
 		+ "Requires Vertex mode with \u22651 vertex selected.")
 	_dissolve_btn.pressed.connect(_on_dissolve_pressed)
 	grid.add_child(_dissolve_btn)
@@ -92,6 +121,37 @@ func trigger_weld() -> void:
 	_on_weld_pressed()
 
 
+## Equivalent to pressing the Bevel button.
+func trigger_bevel() -> void:
+	_on_bevel_pressed()
+
+
+## Join the selected vertices across the faces they share.
+func trigger_connect() -> void:
+	if _plugin == null or not _cond_vertex_merge():
+		return
+	var vertices: Array[int] = _target.selection.get_selected_vertices()
+	var edges: Array[int] = []
+	_run_op("Connect Vertices", func(mesh: GoBuildMesh) -> void:
+			edges.assign(ConnectOperation.connect_vertices(mesh, vertices)), false)
+	if edges.is_empty():
+		push_warning("GoBuild: nothing connected. The vertices are not in one face, or there "
+				+ "is an edge between them already")
+
+
+## Move the selected vertices onto the one that was selected last.
+func trigger_snap() -> void:
+	if _plugin == null or not _cond_vertex_merge():
+		return
+	# With the ones in the same place, as a click selects only one of them.
+	var moving: Array[int] = GoBuildTransformHelpers.get_affected_vertex_indices(_target)
+	var last: int = _target.selection.get_selected_vertices()[-1]
+	_run_op("Snap Vertices", func(mesh: GoBuildMesh) -> void:
+			for vi: int in moving:
+				mesh.vertices[vi] = mesh.vertices[last]
+			mesh.rebuild_edges(), false)
+
+
 ## Equivalent to pressing the Rip button.
 func trigger_rip() -> void:
 	_on_rip_pressed()
@@ -115,6 +175,11 @@ func _cond_vertex_merge() -> bool:
 func _cond_vertex_any() -> bool:
 	return _target != null \
 			and _target.selection.get_mode() == SelectionManager.Mode.VERTEX
+
+
+func _cond_vertex_selected() -> bool:
+	return _cond_vertex_any() and _target.go_build_mesh != null \
+			and not _target.selection.get_selected_vertices().is_empty()
 
 
 func _cond_vertex_rip() -> bool:
@@ -164,6 +229,27 @@ func _on_weld_pressed() -> void:
 	var to_world: Basis = _target.global_transform.basis
 	_run_op("Weld Vertices", func(mesh: GoBuildMesh) -> void:
 			WeldOperation.apply_merge_by_distance(mesh, distance, chosen, to_world))
+
+
+func _on_bevel_pressed() -> void:
+	if _plugin == null or not _cond_vertex_selected():
+		return
+	# With the ones in the same place, as a click selects only one of them.
+	var corners: Array[int] = GoBuildTransformHelpers.get_affected_vertex_indices(_target)
+	var node: GoBuildMeshInstance = _target
+	var created: Array[int] = []
+
+	var preview := GoBuildParamPreview.new()
+	preview.action_name = "Bevel Vertex"
+	preview.param_label = "Width"
+	preview.param_start = _BEVEL_DEFAULT_WIDTH
+	preview.param_min   = 0.0001
+	preview.radial      = false
+	preview.snap_step   = 0.05
+	preview.apply_fn    = func(width: float) -> void:
+		created.assign(BevelOperation.apply_to_vertices(node.go_build_mesh, corners, width))
+	preview.post_commit_fn = _make_select_vertices_fn(node, created)
+	_plugin.call("begin_param_preview", preview)
 
 
 func _on_rip_pressed() -> void:

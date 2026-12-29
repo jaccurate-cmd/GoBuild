@@ -13,6 +13,8 @@ const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh
 const _GRID_SCRIPT          := preload("res://addons/go_build/core/go_build_grid.gd")
 const _NUDGE_SCRIPT         := preload("res://addons/go_build/core/go_build_nudge.gd")
 const _LAST_MOVE_SCRIPT     := preload("res://addons/go_build/core/go_build_last_move.gd")
+const _HELPERS_SCRIPT       := preload("res://addons/go_build/core/selection_helpers.gd")
+const _OBJECT_TOOLS_SCRIPT  := preload("res://addons/go_build/core/go_build_object_tools.gd")
 const _PIVOT_SCRIPT         := preload("res://addons/go_build/core/go_build_pivot.gd")
 const _DROP_SCRIPT          := preload("res://addons/go_build/core/go_build_drop.gd")
 const _GIZMO_PLUGIN_SCRIPT  := preload("res://addons/go_build/core/go_build_gizmo_plugin.gd")
@@ -75,14 +77,16 @@ func handle_global(key: InputEventKey) -> bool:
 
 func _handle_global_key(key: InputEventKey) -> bool:
 	if _handle_delete(key) or _handle_grid(key) or _handle_preview(key) \
-			or _handle_face(key) or _handle_edge(key) \
-			or _handle_pivot(key) or _handle_align(key):
+			or _handle_face(key) or _handle_texture(key) \
+			or _handle_edge(key) or _handle_vertex(key) or _handle_elements(key) \
+			or _handle_pivot(key) or _handle_align(key) or _handle_nodes(key):
 		return true
 	return _handle_mode_switch(key)
 
 
 ## Handle the arrows, which move the selection, with Shift extrude it, with Alt rotate it and
-## with Ctrl line it up.  Global because they would otherwise move the focus out of the 3D view.
+## with Ctrl line it up.  In Object mode, Shift moves or rotates a copy of the node instead.
+## Global because they would otherwise move the focus out of the 3D view.
 func _handle_nudge(key: InputEventKey) -> bool:
 	if not GoBuildNudge.ARROWS.has(key.keycode) or _edited_node == null \
 			or not _viewport_3d_has_focus() \
@@ -90,7 +94,18 @@ func _handle_nudge(key: InputEventKey) -> bool:
 		return false
 	var arrow: Vector2i = GoBuildNudge.ARROWS[key.keycode]
 	var axes: Array[Vector3] = _plugin.view_axes()
+	# What is on top goes the way of the arrow, to the side or away from the viewer.
+	var axis: Vector3 = axes[0].cross(axes[1]) if arrow.x != 0 else axes[0]
+	var angle: float = -deg_to_rad(_gizmo_plugin.rot_snap_override) * (arrow.x + arrow.y)
+	var is_object: bool = _edited_node.selection.get_mode() == SelectionManager.Mode.OBJECT
 	match key.get_modifiers_mask():
+		KEY_MASK_SHIFT when is_object:
+			_last_move.move = (axes[0] * arrow.x + axes[1] * arrow.y) * _grid.size()
+			_copy_node(key, func(from: Transform3D) -> Transform3D:
+					return from.translated(_last_move.move))
+		KEY_MASK_SHIFT | KEY_MASK_ALT when is_object:
+			_copy_node(key, func(from: Transform3D) -> Transform3D:
+					return Transform3D(from.basis.rotated(axis, angle), from.origin))
 		0, KEY_MASK_SHIFT:
 			# Each extrusion adds faces, so holding the key does not repeat it.
 			if not (key.echo and key.shift_pressed):
@@ -98,16 +113,20 @@ func _handle_nudge(key: InputEventKey) -> bool:
 				GoBuildNudge.move(_edited_node, _last_move.move, key.shift_pressed,
 						_plugin.get_undo_redo(), _gizmo_plugin.selection_options.lock_moving)
 		KEY_MASK_ALT:
-			# What is on top goes the way of the arrow, to the side or away from the viewer.
-			var axis: Vector3 = axes[0].cross(axes[1]) if arrow.x != 0 else axes[0]
-			GoBuildNudge.rotate(_edited_node, axis,
-					-deg_to_rad(_gizmo_plugin.rot_snap_override) * (arrow.x + arrow.y),
-					_plugin.get_undo_redo(), _gizmo_plugin.selection_options.lock_moving)
+			GoBuildNudge.rotate(_edited_node, axis, angle, _plugin.get_undo_redo(),
+					_gizmo_plugin.selection_options.lock_moving)
 		KEY_MASK_CTRL when not _mode_takes_keys(SelectionManager.Mode.OBJECT):
 			_plugin.line_up(arrow)
 		_:
 			return false
 	return true
+
+
+## Put a copy of the edited node where [param next] tells, and go on with that one.
+func _copy_node(key: InputEventKey, next: Callable) -> void:
+	if not key.echo:
+		_plugin._select_node(GoBuildObjectTools.copy_nodes(
+				[_edited_node], 1, next, _plugin.get_undo_redo())[0])
 
 
 ## Handle the Delete shortcut in the global _input callback so it never reaches
@@ -123,14 +142,18 @@ func _handle_delete(key: InputEventKey) -> bool:
 	return _handle_delete_key() != 0
 
 
-## Handle [code][[/code] and [code]][/code], which step the grid size.  Global so they
-## also work while drawing a shape with nothing selected.
+## Handle the keys of the grid and the measures, such as [code][[/code] and [code]][/code],
+## which step the grid size.  Global so they also work while drawing a shape with nothing
+## selected.
 func _handle_grid(key: InputEventKey) -> bool:
-	if key.keycode != KEY_BRACKETLEFT and key.keycode != KEY_BRACKETRIGHT:
+	if not _viewport_3d_has_focus():
 		return false
-	if key.get_modifiers_mask() != 0 or not _viewport_3d_has_focus():
-		return false
-	_plugin.step_grid(-1 if key.keycode == KEY_BRACKETLEFT else 1)
+	match key.get_keycode_with_modifiers():
+		KEY_BRACKETLEFT:      _plugin.step_grid(-1)
+		KEY_BRACKETRIGHT:     _plugin.step_grid(1)
+		KEY_SLASH:            _plugin.toggle_lengths()
+		KEY_MASK_ALT | KEY_G: _plugin.toggle_snap()
+		_:                    return false
 	return true
 
 
@@ -154,6 +177,13 @@ func _handle_face(key: InputEventKey) -> bool:
 		KEY_MASK_CTRL | KEY_X:  _panel.trigger_cut_out()
 		KEY_MASK_CTRL | KEY_V when _panel.can_paste(): _panel.trigger_paste()
 		KEY_G:                  _panel.trigger_thicken()
+		KEY_MASK_SHIFT | KEY_I: _panel.trigger_inset()
+		KEY_MASK_SHIFT | KEY_N: _panel.trigger_flip_normals()
+		KEY_MASK_SHIFT | KEY_O: _panel.trigger("collapse")
+		KEY_MASK_SHIFT | KEY_T: _panel.trigger("apply")
+		KEY_MASK_SHIFT | KEY_R: _panel.show_material_tools()
+		KEY_MASK_ALT | KEY_D:   _panel.trigger("slice")
+		KEY_MASK_ALT | KEY_N:   _panel.trigger("separate")
 		KEY_MASK_ALT | KEY_X:   _panel.trigger_extrude_along_path()
 		KEY_H:                  _panel.trigger_hide()
 		KEY_MASK_SHIFT | KEY_H: _panel.trigger_hide_others()
@@ -163,18 +193,71 @@ func _handle_face(key: InputEventKey) -> bool:
 	return true
 
 
+## Handle the keys for the textures of selected faces.  Without any, the keys keep what they do
+## in the editor.
+func _handle_texture(key: InputEventKey) -> bool:
+	if not _mode_takes_keys(SelectionManager.Mode.FACE) or _edited_node.selection.is_empty():
+		return false
+	var textures: GoBuildTextureDrawer = _panel.get_texture_drawer()
+	match key.get_keycode_with_modifiers():
+		KEY_MASK_CTRL | KEY_MASK_SHIFT | KEY_T: textures.trigger_align_grid()
+		KEY_MASK_CTRL | KEY_MASK_SHIFT | KEY_F: textures.trigger_align_face()
+		KEY_V:                                  textures.trigger_align_view()
+		KEY_MASK_ALT | KEY_Q:                   textures.trigger_rotate_texture(-1.0)
+		KEY_MASK_ALT | KEY_S:                   textures.trigger_rotate_texture(1.0)
+		KEY_MASK_CTRL | KEY_KP_PERIOD:          textures.trigger_fit(Vector2.ONE)
+		KEY_MASK_CTRL | KEY_KP_4:               textures.trigger_justify(Vector2(0.0, -1.0))
+		KEY_MASK_CTRL | KEY_KP_6:               textures.trigger_justify(Vector2(1.0, -1.0))
+		KEY_MASK_CTRL | KEY_KP_8:               textures.trigger_justify(Vector2(-1.0, 0.0))
+		KEY_MASK_CTRL | KEY_KP_2:               textures.trigger_justify(Vector2(-1.0, 1.0))
+		KEY_MASK_CTRL | KEY_KP_5:               textures.trigger_justify(Vector2(0.5, 0.5))
+		_:                                      return false
+	return true
+
+
 ## Handle the shortcuts that only exist in Edge mode.  Global because Y would otherwise
-## switch the editor's own snapping.
+## switch the editor's own snapping, and H hide the whole node.
 func _handle_edge(key: InputEventKey) -> bool:
 	if not _mode_takes_keys(SelectionManager.Mode.EDGE):
 		return false
 	match key.get_keycode_with_modifiers():
 		KEY_Y:                _panel.trigger_arch()
 		KEY_G:                _panel.trigger_slide()
-		KEY_I:                _panel.trigger_snap_edges()
+		KEY_I:                _panel.trigger("snap")
 		KEY_MASK_ALT | KEY_L: _panel.trigger_snap_corner()
 		KEY_MASK_ALT | KEY_B: _panel.trigger_bridge_steps()
+		KEY_C:                _panel.trigger("connect")
+		KEY_H:                _panel.trigger_hard_edge()
+		KEY_J:                _panel.trigger_soft_edge()
+		KEY_MASK_SHIFT | KEY_O: _panel.trigger("collapse")
+		KEY_MASK_CTRL | KEY_G:  _panel.trigger_select_ribs()
 		_:                    return false
+	return true
+
+
+## Handle the shortcuts that only exist in Vertex mode.
+func _handle_vertex(key: InputEventKey) -> bool:
+	if not _mode_takes_keys(SelectionManager.Mode.VERTEX):
+		return false
+	match key.get_keycode_with_modifiers():
+		KEY_C: _panel.trigger("connect")
+		KEY_I: _panel.trigger("snap")
+		_:     return false
+	return true
+
+
+## Handle the shortcuts that do the same in Vertex, Edge and Face mode.
+func _handle_elements(key: InputEventKey) -> bool:
+	if _edited_node == null or _mode_takes_keys(SelectionManager.Mode.OBJECT) \
+			or not _mode_takes_keys(_edited_node.selection.get_mode()):
+		return false
+	match key.get_keycode_with_modifiers():
+		KEY_BACKSPACE:          _panel.trigger_dissolve()
+		KEY_L:                  _panel.trigger_select_loop()
+		KEY_MASK_SHIFT | KEY_L: _panel.trigger_select_ring()
+		KEY_MASK_SHIFT | KEY_U: _panel.trigger("weld_uvs")
+		KEY_MASK_SHIFT | KEY_A: _plugin.frame_selection()
+		_:                      return false
 	return true
 
 
@@ -196,10 +279,6 @@ func _handle_pivot(key: InputEventKey) -> bool:
 ## Handle the keys that select the rest, line up the selection or move it again.  Global because
 ## PgDn would otherwise go to the editor, which always drops the whole node, by its collision.
 func _handle_align(key: InputEventKey) -> bool:
-	# With several nodes selected, none of them is edited.
-	if _edited_node == null and key.get_keycode_with_modifiers() == KEY_PAGEDOWN \
-			and panel_takes_keys() and not _plugin.is_tool_active():
-		return _panel.trigger_drop()
 	if _edited_node == null or not _mode_takes_keys(_edited_node.selection.get_mode()):
 		return false
 	var is_object: bool = _edited_node.selection.get_mode() == SelectionManager.Mode.OBJECT
@@ -216,6 +295,37 @@ func _handle_align(key: InputEventKey) -> bool:
 			_last_move.repeat(_gizmo_plugin.selection_options.lock_moving)
 		_:
 			return false
+	return true
+
+
+## Handle the keys for whole nodes in Object mode.  With several nodes selected, none of them is
+## edited.  They are left to the editor if other nodes than meshes of GoBuild are selected.
+func _handle_nodes(key: InputEventKey) -> bool:
+	if not panel_takes_keys() or _plugin.is_tool_active() or (_edited_node != null
+			and not _mode_takes_keys(SelectionManager.Mode.OBJECT)):
+		return false
+	match key.get_keycode_with_modifiers():
+		KEY_PAGEDOWN when GoBuildDrop.can_drop():
+			return _panel.trigger_on_nodes(&"drop")
+		KEY_M when _edited_node == null: return _panel.trigger_on_nodes(&"merge")
+		KEY_END:                return _panel.trigger_on_nodes(&"center")
+		KEY_MASK_ALT | KEY_N:   return _panel.trigger_on_nodes(&"separate")
+		KEY_MASK_SHIFT | KEY_L: return _panel.trigger_on_nodes(&"flip_sideways")
+		KEY_MASK_SHIFT | KEY_I: return _panel.trigger_on_nodes(&"flip_upright")
+		KEY_MASK_SHIFT | KEY_N: return _panel.trigger_on_nodes(&"flip_normals")
+		KEY_MASK_SHIFT | KEY_O: return _panel.trigger_on_nodes(&"select_alike")
+	return _handle_object_mode(key)
+
+
+## Handle the keys of Object mode that need no selected nodes, or a single one.
+func _handle_object_mode(key: InputEventKey) -> bool:
+	if not _viewport_3d_has_focus():
+		return false
+	match key.get_keycode_with_modifiers():
+		KEY_MASK_SHIFT | KEY_B: _panel.trigger("draw")
+		KEY_MASK_SHIFT | KEY_R: _panel.show_material_tools()
+		KEY_MASK_SHIFT | KEY_T when _edited_node != null: _panel.trigger("apply")
+		_:                      return false
 	return true
 
 
@@ -236,19 +346,29 @@ func _handle_mode_switch(key: InputEventKey) -> bool:
 			KEY_MINUS, KEY_KP_SUBTRACT:
 				_panel.trigger_shrink()
 				return true
-	# Mode-switch keys (1-4).
-	if _shortcut_object.matches_event(key):
-		_plugin.switch_mode(SelectionManager.Mode.OBJECT)
-		return true
-	if _shortcut_vertex.matches_event(key):
-		_plugin.switch_mode(SelectionManager.Mode.VERTEX)
-		return true
-	if _shortcut_edge.matches_event(key):
-		_plugin.switch_mode(SelectionManager.Mode.EDGE)
-		return true
-	if _shortcut_face.matches_event(key):
-		_plugin.switch_mode(SelectionManager.Mode.FACE)
-		return true
+	return _switch_mode_with(key, SelectionHelpers.Reach.WHOLE) \
+			or (key.get_modifiers_mask() == KEY_MASK_SHIFT
+				and _switch_mode_with(key, SelectionHelpers.Reach.TOUCHING)) \
+			or (key.get_modifiers_mask() == KEY_MASK_ALT
+				and _switch_mode_with(key, SelectionHelpers.Reach.OUTLINE))
+
+
+## Switch to the mode that [param key] is the shortcut for, if any.  For another
+## [param reach] than usual, that is without Shift and Alt.
+func _switch_mode_with(key: InputEventKey, reach: SelectionHelpers.Reach) -> bool:
+	if reach != SelectionHelpers.Reach.WHOLE:
+		key = key.duplicate()
+		key.shift_pressed = false
+		key.alt_pressed = false
+	var shortcuts: Dictionary = {
+		SelectionManager.Mode.OBJECT: _shortcut_object,
+		SelectionManager.Mode.VERTEX: _shortcut_vertex,
+		SelectionManager.Mode.EDGE: _shortcut_edge,
+		SelectionManager.Mode.FACE: _shortcut_face}
+	for mode: SelectionManager.Mode in shortcuts:
+		if shortcuts[mode].matches_event(key):
+			_plugin.switch_mode(mode, reach)
+			return true
 	return false
 
 
@@ -277,7 +397,18 @@ func handle_in_view(key: InputEventKey) -> int:
 			if _edited_node:
 				_edited_node.update_gizmos()
 			return 1
+		return _handle_deselect()
 	return _handle_view_shortcut(key)
+
+
+## Deselect all vertices, edges or faces.  Returns 1 if there were any.
+func _handle_deselect() -> int:
+	if _edited_node == null or _plugin.is_tool_active() or _edited_node.selection.is_empty() \
+			or _edited_node.selection.get_mode() == SelectionManager.Mode.OBJECT:
+		return 0
+	_edited_node.selection.clear()
+	_edited_node.update_gizmos()
+	return 1
 
 
 func _handle_view_shortcut(key: InputEventKey) -> int:
@@ -298,7 +429,7 @@ func _handle_view_shortcut(key: InputEventKey) -> int:
 	return 0
 
 
-## Handle single-key action shortcuts (W/E/R transform modes, Delete/X, M, F).
+## Handle single-key action shortcuts (W/E/R transform modes, Delete/X, M, F, B).
 ## Returns 1 if consumed, 0 if passed through, -1 if not matched.
 func _handle_action_key(keycode: Key) -> int:
 	match keycode:
@@ -313,13 +444,14 @@ func _handle_action_key(keycode: Key) -> int:
 	return result
 
 
-## Handle Delete/X/M/F shortcuts that operate on the current element selection.
+## Handle Delete/X/M/F/B shortcuts that operate on the current element selection.
 ## Returns 1 if consumed, 0 if passed through, -1 if not matched.
 func _handle_element_action_key(keycode: Key) -> int:
 	match keycode:
 		KEY_DELETE, KEY_X: return _handle_delete_key()
 		KEY_M:             return _handle_merge_key()
 		KEY_F:             return _handle_bridge_key()
+		KEY_B:             return _handle_bevel_key()
 	return -1  # Not a recognised action key.
 
 
@@ -356,6 +488,15 @@ func _handle_bridge_key() -> int:
 	if _begin_element_action() \
 			and _edited_node.selection.get_mode() == SelectionManager.Mode.EDGE:
 		_panel.trigger_bridge()
+		return 1
+	return 0
+
+
+## Intercept B in Vertex and Edge mode; triggers Bevel.  Pass through otherwise.
+func _handle_bevel_key() -> int:
+	if _begin_element_action() \
+			and _edited_node.selection.get_mode() != SelectionManager.Mode.FACE:
+		_panel.trigger_bevel()
 		return 1
 	return 0
 

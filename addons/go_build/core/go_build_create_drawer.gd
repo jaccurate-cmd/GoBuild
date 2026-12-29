@@ -28,6 +28,7 @@ var _align_to_surface_cb: CheckBox = null
 var _parent_mode_option: OptionButton = null
 var _param_strip: VBoxContainer = null
 var _param_controls: Dictionary = {}
+var _last_shape: String = "Cube"
 
 
 func _ready() -> void:
@@ -93,9 +94,15 @@ func _ready() -> void:
 # Shape button handler
 # ---------------------------------------------------------------------------
 
+## Draw the shape that was drawn last once more.
+func trigger_draw() -> void:
+	_on_shape_button_pressed(_last_shape)
+
+
 func _on_shape_button_pressed(shape_name: String) -> void:
 	if not Engine.is_editor_hint():
 		return
+	_last_shape = shape_name
 	if _plugin == null:
 		return
 	var align_to_surface: bool = \

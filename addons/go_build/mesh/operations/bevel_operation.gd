@@ -1,4 +1,4 @@
-## Bevel edge(s) operation for [GoBuildMesh].
+## Bevel operation for the edges and the vertices of a [GoBuildMesh].
 ##
 ## Each selected edge is replaced by a strip of [param segments] quads, flat with
 ## one segment and rounded with more.  Any combination of edges can be bevelled
@@ -13,8 +13,11 @@
 ## If the ring still encloses an area (three points or more) it gets a cap face.
 ## Every point is shared by all the faces that meet at it, so no gap can open.
 ##
+## Bevelling a vertex is the same with no selected edge: a point on every edge, and a
+## cap that cuts the corner off.
+##
 ## [method GoBuildMesh.rebuild_edges] is called automatically inside
-## [method apply].
+## [method apply] and [method apply_to_vertices].
 @tool
 class_name BevelOperation
 extends RefCounted
@@ -24,6 +27,7 @@ const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _HE_GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge_graph.gd")
 const _PLANAR_SCRIPT := preload("res://addons/go_build/uv/planar_projection.gd")
+const _WELD_SCRIPT := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
 
 ## How far the middle of a rounded cap sits from the original vertex, relative to
 ## the average of its outer points.  Exact for a cube corner, which becomes an
@@ -80,10 +84,50 @@ static func apply(
 			selected[ei] = true
 	if selected.is_empty():
 		return
-	segments = maxi(segments, 1)
+	_replace(mesh, _collect_fans(mesh, selected), selected, width, maxi(segments, 1))
+	mesh.compact_vertices()
+	mesh.rebuild_edges()
 
-	# topology keeps describing the original mesh until rebuild_edges() below.
-	var fans: Array[Fan] = _collect_fans(mesh, selected)
+
+## Cut off the corners at [param vertex_indices] on [param mesh], [param width] along each
+## of their edges.  Returns the vertices around the cuts.
+##
+## The width is reduced, for the whole selection, to the widest that fits.  Cuts that then
+## meet share their vertices, and so do cuts that reach the next corner.
+static func apply_to_vertices(
+		mesh: GoBuildMesh, vertex_indices: Array[int], width: float) -> Array[int]:
+	var created: Array[int] = []
+	if mesh == null or width <= 0.0:
+		return created
+	var fans: Array[Fan] = []
+	var visited: Dictionary = {}
+	for vi: int in vertex_indices:
+		if vi >= 0 and vi < mesh.vertices.size():
+			for h: int in mesh.topology.outgoing_half_edges(vi):
+				if mesh.topology.face_of(h) != -1:
+					_collect_fan(mesh, h, {}, visited, fans)
+	if fans.is_empty():
+		return created
+
+	_replace(mesh, fans, {}, width, 1)
+	var merged: Dictionary = _points_that_meet(mesh, fans)
+	WeldOperation.apply_remap(mesh, merged)
+	var compacted: Dictionary = mesh.compact_vertices()
+	mesh.rebuild_edges()
+	for fan: Fan in fans:
+		for point: BevelPoint in fan.points:
+			var vi: int = compacted.get(merged.get(point.index, point.index), -1)
+			if vi != -1 and not created.has(vi):
+				created.append(vi)
+	return created
+
+
+## Put the points of [param fans] in place of their vertices, with the strips and caps
+## between them.  Leaves the unused vertices, and the mesh's edges out of date.
+static func _replace(
+		mesh: GoBuildMesh, fans: Array[Fan], selected: Dictionary,
+		width: float, segments: int) -> void:
+	# topology keeps describing the original mesh until rebuild_edges() is called.
 	var fan_of: Dictionary = {}      # corner half-edge → its Fan
 	var slot_of: Dictionary = {}     # corner half-edge → position within that fan
 	for fan: Fan in fans:
@@ -108,8 +152,24 @@ static func apply(
 	var new_faces: Array[int] = []
 	new_faces.assign(range(first_new, mesh.faces.size()))
 	PlanarProjection.apply(mesh, new_faces)
-	mesh.compact_vertices()
-	mesh.rebuild_edges()
+
+
+## The points of [param fans] that ended up where the other end of their edge is, each with
+## the vertex there.
+static func _points_that_meet(mesh: GoBuildMesh, fans: Array[Fan]) -> Dictionary:
+	var ends: Dictionary = {}   # [edge, vertex] → the point that replaced the vertex there
+	for fan: Fan in fans:
+		for ei: int in fan.slides:
+			ends[Vector2i(ei, fan.vertex)] = fan.slides[ei].index
+	var merged: Dictionary = {}
+	for end: Vector2i in ends:
+		var edge: GoBuildEdge = mesh.edges[end.x]
+		var other: int = edge.vertex_a + edge.vertex_b - end.y
+		other = ends.get(Vector2i(end.x, other), other)
+		if other < ends[end] \
+				and mesh.vertices[other].is_equal_approx(mesh.vertices[ends[end]]):
+			merged[ends[end]] = other
+	return merged
 
 
 # ---------------------------------------------------------------------------
@@ -125,16 +185,24 @@ static func _collect_fans(mesh: GoBuildMesh, selected: Dictionary) -> Array[Fan]
 	for ei: int in selected:
 		var h: int = mesh.edges[ei].half_edge
 		for corner: int in [h, graph.next_of(h)]:
-			if visited.has(corner):
-				continue
-			var fan: Fan = _walk_fan(graph, corner)
-			for c: int in fan.corners:
-				visited[c] = true
-			_plan_points(mesh, fan, selected)
-			fans.append(fan)
+			_collect_fan(mesh, corner, selected, visited, fans)
 	# On an edge whose faces disagree on direction, the second side is a fan of its
 	# own that the loop above cannot see.  It keeps the original vertex.
 	return fans
+
+
+## Add the [Fan] that half-edge [param corner] is part of to [param fans], unless one of its
+## corners is in [param visited] already.
+static func _collect_fan(
+		mesh: GoBuildMesh, corner: int, selected: Dictionary,
+		visited: Dictionary, fans: Array[Fan]) -> void:
+	if visited.has(corner):
+		return
+	var fan: Fan = _walk_fan(mesh.topology, corner)
+	for c: int in fan.corners:
+		visited[c] = true
+	_plan_points(mesh, fan, selected)
+	fans.append(fan)
 
 
 ## Collect the face corners around the origin of half-edge [param corner].

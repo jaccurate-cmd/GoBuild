@@ -15,6 +15,10 @@ extends GoBuildDrawer
 
 # Self-preloads — dependency order.
 const _PIVOT_SCRIPT := preload("res://addons/go_build/core/go_build_pivot.gd")
+const _UV_WELD_SCRIPT_G := preload("res://addons/go_build/uv/uv_weld_vertices.gd")
+const _TOOLS_SCRIPT_G := preload("res://addons/go_build/core/go_build_object_tools.gd")
+const _HELPERS_SCRIPT_G := preload(
+		"res://addons/go_build/core/go_build_transform_helpers.gd")
 const _DROP_SCRIPT_G := preload("res://addons/go_build/core/go_build_drop.gd")
 const _SEL_MGR_SCRIPT_G     := preload("res://addons/go_build/core/selection_manager.gd")
 const _MESH_INST_SCRIPT_G   := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
@@ -99,6 +103,19 @@ func _ready() -> void:
 	_mirror_btn.pressed.connect(_on_mirror_pressed)
 	general_grid.add_child(_mirror_btn)
 	_register_op(_mirror_btn, _cond_has_mesh)
+
+	var weld_uvs_btn: Button = _op_button("Weld UVs",
+		"Close seams in the texture at the selection: all faces that meet at one of its\n"
+		+ "vertices get the average of their UVs there (Shift+U).")
+	weld_uvs_btn.pressed.connect(trigger_weld_uvs)
+	general_grid.add_child(weld_uvs_btn)
+	_register_op(weld_uvs_btn, _cond_any_selection)
+
+	var frame_btn: Button = _op_button("Frame Selection",
+		"Point the camera of the 3D view at the selection (Shift+A).")
+	frame_btn.pressed.connect(func() -> void: _plugin.call("frame_selection"))
+	general_grid.add_child(frame_btn)
+	_register_op(frame_btn, _cond_any_selection)
 
 	_add_pivot_controls()
 	_add_align_controls()
@@ -286,8 +303,26 @@ func _add_pivot_controls() -> void:
 			func() -> void: GoBuildPivot.to_world_origin(_target)],
 		["Reset", "Back to following the selection (Home)",
 			func() -> void: _target.selection.place_pivot(Vector3.INF)],
+		["Origin Here", "Move the node's origin to the pivot.  Nothing else moves.",
+			_on_origin_pressed],
 	]
 	_add_selection_buttons(row, buttons)
+
+
+func _on_origin_pressed() -> void:
+	if _plugin == null or not _cond_any_selection():
+		return
+	GoBuildObjectTools.move_origin(_target, GoBuildTransformHelpers.selection_center(_target),
+			_plugin.get_undo_redo())
+
+
+## Give all faces the same UV at each vertex of the selection.
+func trigger_weld_uvs() -> void:
+	if _plugin == null or not _cond_any_selection():
+		return
+	var vertices: Array[int] = GoBuildTransformHelpers.get_affected_vertex_indices(_target)
+	_run_op("Weld UVs", func(mesh: GoBuildMesh) -> void:
+			UvWeldVertices.apply(mesh, vertices), false)
 
 
 ## Add buttons to [param row] that need a selection, each as text, tooltip and what it does.

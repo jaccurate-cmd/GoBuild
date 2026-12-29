@@ -52,8 +52,8 @@ func _ready() -> void:
 		+ "Ctrl+right-drag over faces to paint them with it.",
 		func(material: Resource) -> void: picked = material)
 	_apply_btn = _op_button("Apply",
-		"Assign the picked material to the selected faces, or in Object mode to all.")
-	_apply_btn.pressed.connect(_on_apply_pressed)
+		"Assign the picked material to the selected faces, or in Object mode to all (Shift+T).")
+	_apply_btn.pressed.connect(trigger_apply)
 	_content.add_child(_apply_btn)
 	_register_op(_apply_btn, func() -> bool: return picked != null and _cond_face_any_or_object())
 
@@ -105,7 +105,7 @@ func set_plugin(plugin: EditorPlugin) -> void:
 
 ## Also searches again, but only while the drawer is open.
 func refresh_buttons() -> void:
-	if is_open():
+	if is_open() and visible:
 		_find_matches()
 	super.refresh_buttons()
 
@@ -156,7 +156,8 @@ func _nodes_to_search() -> Array[GoBuildMeshInstance]:
 					return above == node or above.is_ancestor_of(node)))
 
 
-func _on_apply_pressed() -> void:
+## Give the selected faces, or in Object mode the mesh, the picked material.
+func trigger_apply() -> void:
 	if picked == null or not _cond_face_any_or_object():
 		return
 	var faces: Array[int] = _target.selection.get_selected_faces()

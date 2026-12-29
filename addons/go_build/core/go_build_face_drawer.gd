@@ -12,6 +12,9 @@
 class_name GoBuildFaceDrawer
 extends GoBuildDrawer
 
+## [method is_previewing] returns something else now.
+signal preview_changed
+
 # Self-preloads — dependency order.
 const _FACE_SCRIPT_F           := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _MESH_SCRIPT_F           := preload("res://addons/go_build/mesh/go_build_mesh.gd")
@@ -25,6 +28,10 @@ const _INSET_SCRIPT_F         := \
 		preload("res://addons/go_build/mesh/operations/inset_operation.gd")
 const _SUBDIVIDE_SCRIPT_F     := \
 		preload("res://addons/go_build/mesh/operations/subdivide_operation.gd")
+const _QUAD_SLICE_SCRIPT_F    := \
+		preload("res://addons/go_build/mesh/operations/quad_slice_operation.gd")
+const _WELD_SCRIPT_F          := \
+		preload("res://addons/go_build/mesh/operations/weld_operation.gd")
 const _FNORMALS_SCRIPT_F      := \
 		preload("res://addons/go_build/mesh/operations/flip_normals_operation.gd")
 const _MERGE_FACES_SCRIPT_F  := \
@@ -57,6 +64,8 @@ var _inset_btn:     Button = null
 var _inset_rings_spin: SpinBox = null
 var _inset_separate_check: CheckBox = null
 var _subdivide_btn: Button = null
+var _slice_x_spin: SpinBox = null
+var _slice_y_spin: SpinBox = null
 var _flip_btn:      Button = null
 var _dissolve_btn:    Button = null
 var _triangulate_btn: Button = null
@@ -76,7 +85,7 @@ var _clipboard := GoBuildFaceClipboard.new()
 
 
 func _ready() -> void:
-	_setup_drawer("Face")
+	_setup_drawer("Face", true)
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -99,7 +108,7 @@ func _ready() -> void:
 	_register_op(_along_path_btn, _cond_face_any)
 
 	_inset_btn = _op_button("Inset",
-		"Put a border of even width around selected face(s), in metres.  Faces that\n"
+		"Put a border of even width around selected face(s) (Shift+I).  Faces that\n"
 		+ "share an edge get one border together, unless Separate borders is on.\n"
 		+ "Drag sets the width, the wheel divides the border into rings.  It stops\n"
 		+ "where corners would meet.\n"
@@ -115,8 +124,23 @@ func _ready() -> void:
 	grid.add_child(_subdivide_btn)
 	_register_op(_subdivide_btn, _cond_face_any)
 
+	var slice_btn: Button = _op_button("Slice",
+		"Divide selected four-sided faces into a grid (Alt+D), with as many pieces\n"
+		+ "both ways as set below.\n"
+		+ "Requires Face mode with \u22651 face selected.")
+	slice_btn.pressed.connect(trigger_slice)
+	grid.add_child(slice_btn)
+	_register_op(slice_btn, _cond_face_any)
+
+	var collapse_btn: Button = _op_button("Collapse",
+		"Shrink selected face(s) to a point.  Connected ones share it (Shift+O).\n"
+		+ "Requires Face mode with \u22651 face selected.")
+	collapse_btn.pressed.connect(trigger_collapse)
+	grid.add_child(collapse_btn)
+	_register_op(collapse_btn, _cond_face_any)
+
 	_flip_btn = _op_button("Flip Normals",
-		"Reverse the outward normal of selected face(s) by flipping winding order.\n"
+		"Turn selected face(s) to face the other way (Shift+N).\n"
 		+ "Requires Face mode with \u22651 face selected.")
 	_flip_btn.pressed.connect(_on_flip_normals_pressed)
 	grid.add_child(_flip_btn)
@@ -124,7 +148,7 @@ func _ready() -> void:
 
 	_dissolve_btn = _op_button("Dissolve",
 		"Dissolve selected adjacent faces into a single N-gon face.\n"
-		+ "Interior edges are removed. Requires \u22652 adjacent selected faces.")
+		+ "Interior edges are removed (Backspace). Requires \u22652 adjacent selected faces.")
 	_dissolve_btn.pressed.connect(_on_dissolve_pressed)
 	grid.add_child(_dissolve_btn)
 	_register_op(_dissolve_btn, _cond_face_multiple)
@@ -138,10 +162,16 @@ func _ready() -> void:
 
 	_detach_btn = _op_button("Detach",
 		"Cut selected face(s) loose from the rest of the mesh, so they move on their\n"
-		+ "own (D). To make them a node of their own, use Separate in the Object drawer.")
+		+ "own (D).")
 	_detach_btn.pressed.connect(_on_detach_pressed)
 	grid.add_child(_detach_btn)
 	_register_op(_detach_btn, _cond_face_any)
+
+	var separate_btn: Button = _op_button("To New Node",
+		"Split selected face(s) off into a mesh node of their own (Alt+N).")
+	separate_btn.pressed.connect(trigger_separate)
+	grid.add_child(separate_btn)
+	_register_op(separate_btn, _cond_face_any)
 
 	_duplicate_btn = _op_button("Duplicate",
 		"Copy selected face(s) within the mesh (Shift+D).\n"
@@ -197,6 +227,12 @@ func _ready() -> void:
 
 	_inset_rings_spin = _add_spin_box(grid, "Inset rings:", 0, 32, 1,
 			"Extra rings in the border of an inset.  0 = one plain border.")
+	_slice_x_spin = _add_spin_box(grid, "Slice pieces:", 1, 64, 1,
+			"Pieces along the first edge of the first selected face.")
+	_slice_y_spin = _add_spin_box(grid, "Slice across:", 1, 64, 1,
+			"Pieces the other way.")
+	_slice_x_spin.value = 2
+	_slice_y_spin.value = 2
 	_inset_separate_check = _add_check_box(_content, "Separate borders",
 			"Inset gives every selected face its own border, also where faces share an edge.")
 
@@ -236,6 +272,43 @@ func trigger_inset() -> void:
 ## Equivalent to pressing the Subdivide button.
 func trigger_subdivide() -> void:
 	_on_subdivide_pressed()
+
+
+## Divide the selected quads into a grid, and select the new faces.
+func trigger_slice() -> void:
+	if not _cond_face_any() or _plugin == null:
+		return
+	var faces: Array[int] = _target.selection.get_selected_faces()
+	var pieces := Vector2i(int(_slice_x_spin.value), int(_slice_y_spin.value))
+	var cells: Array[int] = []
+	_run_op("Slice Faces", func(mesh: GoBuildMesh) -> void:
+			cells.assign(QuadSliceOperation.apply(mesh, faces, pieces)), false)
+	if cells.is_empty():
+		push_warning("GoBuild: nothing sliced. None of the faces has four sides, or both "
+				+ "numbers of pieces are 1")
+	_make_select_faces_fn(_target, cells).call()
+
+
+## Shrink each connected group of selected faces to a point.
+func trigger_collapse() -> void:
+	if not _cond_face_any() or _plugin == null:
+		return
+	var rings: Array = _target.selection.get_selected_faces().map(func(fi: int) -> Array[int]:
+			return _target.go_build_mesh.faces[fi].vertex_indices.duplicate())
+	_run_op("Collapse Faces", func(mesh: GoBuildMesh) -> void:
+			WeldOperation.apply_collapse(mesh, rings))
+
+
+## Split the selected faces off into a node of their own.
+func trigger_separate() -> void:
+	if _cond_face_any() and _plugin != null:
+		_select(GoBuildObjectTools.separate_faces(
+				_target, _target.selection.get_selected_faces(), _plugin.get_undo_redo()))
+
+
+## Whether the drawer shows a preview, during which another node than the mesh is selected.
+func is_previewing() -> bool:
+	return _path_preview.is_active()
 
 
 ## Equivalent to pressing the Flip Normals button.
@@ -428,7 +501,10 @@ func handle_preview_key(key: InputEventKey) -> bool:
 func _sync_path_controls() -> void:
 	var active: bool = _path_preview.is_active()
 	set_process(active)
+	var is_change: bool = _path_bar.visible != active
 	_path_bar.visible = active
+	if is_change:
+		preview_changed.emit()
 	if active:
 		_path_bar.show_state(
 				_path_preview.problem if _path_preview.problem != "" else

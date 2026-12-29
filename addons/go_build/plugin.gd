@@ -141,6 +141,7 @@ var _grid := GoBuildGrid.new()
 var _grid_view := GoBuildGridView.new()
 ## Of the 3D view that was clicked last.
 var _clicked_camera: Camera3D = null
+var _snap_toggle: CheckBox = null
 var _snap_btn: OptionButton                      = null
 var _rot_snap_btn: OptionButton                  = null
 var _scale_snap_btn: OptionButton                = null
@@ -272,13 +273,13 @@ func _build_toolbar() -> void:
 	_grid.is_on = settings.get_project_metadata(_GRID_METADATA, "is_on", _grid.is_on)
 	_grid.chosen_size = settings.get_project_metadata(
 			_GRID_METADATA, "size", _grid.chosen_size)
-	var snap_toggle := CheckBox.new()
-	snap_toggle.text = "Snap:"
-	snap_toggle.tooltip_text = "Snap everything in GoBuild. Hold Ctrl for the opposite.\n" \
+	_snap_toggle = CheckBox.new()
+	_snap_toggle.text = "Snap:"
+	_snap_toggle.tooltip_text = "Snap everything in GoBuild (Alt+G). Hold Ctrl for the opposite.\n" \
 			+ "[ and ] change the size of the grid."
-	snap_toggle.button_pressed = _grid.is_on
-	snap_toggle.toggled.connect(_on_snap_toggled)
-	_toolbar.add_child(snap_toggle)
+	_snap_toggle.button_pressed = _grid.is_on
+	_snap_toggle.toggled.connect(_on_snap_toggled)
+	_toolbar.add_child(_snap_toggle)
 
 	_snap_btn = OptionButton.new()
 	_snap_btn.flat = true
@@ -294,7 +295,7 @@ func _build_toolbar() -> void:
 	_lengths_toggle = CheckBox.new()
 	_lengths_toggle.text = "Lengths"
 	_lengths_toggle.tooltip_text = "Show the length of selected edges\n" \
-			+ "and the size of the mesh."
+			+ "and the size of the mesh (/)."
 	_lengths_toggle.button_pressed = settings.get_project_metadata(
 			_VIEW_METADATA, "show_lengths", true)
 	_lengths_toggle.toggled.connect(_on_lengths_toggled)
@@ -819,6 +820,27 @@ func view_axes() -> Array[Vector3]:
 			view_camera().global_basis)
 
 
+## Point the camera of the 3D view that was used last at the selection.
+##
+## The editor's camera cannot be moved directly, but it can focus on the selected node.  So the
+## node is put at that point for a moment.
+func frame_selection() -> void:
+	var settings: EditorSettings = EditorInterface.get_editor_settings()
+	var center: Vector3 = GoBuildTransformHelpers.selection_center(_edited_node)
+	if not center.is_finite() or not settings.has_method("get_shortcut"):
+		return
+	var focus: Shortcut = settings.call("get_shortcut", "spatial_editor/focus_selection")
+	var view: Node = view_camera().get_viewport().get_parent().get_parent()
+	for menu: PopupMenu in view.find_children("*", "PopupMenu", true, false):
+		for i: int in menu.item_count:
+			if focus != null and menu.get_item_shortcut(i) == focus:
+				var home: Transform3D = _edited_node.transform
+				_edited_node.global_position = _edited_node.global_transform * center
+				menu.id_pressed.emit(menu.get_item_id(i))
+				_edited_node.transform = home
+				return
+
+
 ## Show the handle that moves the pivot of the selection.
 func edit_pivot() -> void:
 	set_transform_mode(GoBuildGizmoPlugin.TransformMode.PIVOT)
@@ -1307,15 +1329,14 @@ func set_show_vertex_normals(enabled: bool) -> void:
 		_edited_node.update_gizmos()
 
 
-func switch_mode(mode: SelectionManager.Mode) -> void:
-	_set_mode(mode)
-
-
-func _set_mode(mode: SelectionManager.Mode) -> void:
+## Switch to [param mode].  [param reach] tells what is selected there.
+func switch_mode(
+		mode: SelectionManager.Mode,
+		reach: SelectionHelpers.Reach = SelectionHelpers.Reach.WHOLE) -> void:
 	if _edited_node == null:
 		return
-	GoBuildDebug.log("[GoBuild] PLUGIN._set_mode  mode=%d  node=%s" % [mode, _edited_node.name])
-	_edited_node.switch_mode(mode)
+	GoBuildDebug.log("[GoBuild] PLUGIN.switch_mode  mode=%d  node=%s" % [mode, _edited_node.name])
+	_edited_node.switch_mode(mode, reach)
 	_edited_node.update_gizmos()
 
 
@@ -1695,6 +1716,15 @@ func _on_snap_toggled(is_on: bool) -> void:
 	_grid.is_on = is_on
 	EditorInterface.get_editor_settings().set_project_metadata(_GRID_METADATA, "is_on", is_on)
 	update_overlays()
+
+
+## Switch snapping, or showing lengths, on or off, as the switch in the toolbar does.
+func toggle_snap() -> void:
+	_snap_toggle.button_pressed = not _snap_toggle.button_pressed
+
+
+func toggle_lengths() -> void:
+	_lengths_toggle.button_pressed = not _lengths_toggle.button_pressed
 
 
 func _on_lengths_toggled(is_on: bool) -> void:

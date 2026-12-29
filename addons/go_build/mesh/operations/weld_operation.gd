@@ -1,6 +1,6 @@
 ## Weld / Merge vertices operation for [GoBuildMesh].
 ##
-## Three entry points cover the common workflows:
+## Four entry points cover the common workflows:
 ##
 ##   [method apply_merge]          — collapse a explicit set of selected vertices
 ##                                   to their geometric centroid (Blender "Merge at
@@ -13,6 +13,8 @@
 ##
 ##   [method apply_merge_by_distance] — the same for a distance of any size, for
 ##                                   some or all vertices.
+##
+##   [method apply_collapse]       — shrink connected edges or faces to a point.
 ##
 ## All paths share the same post-merge clean-up:
 ##   1. Build a remap table (old vertex index → canonical survivor index).
@@ -97,6 +99,31 @@ static func apply_merge_by_distance(
 # ---------------------------------------------------------------------------
 # Shared post-merge clean-up
 # ---------------------------------------------------------------------------
+
+## Shrink the edges or faces whose vertices are listed in [param parts] to a point: the middle
+## of each group that is connected.
+static func apply_collapse(mesh: GoBuildMesh, parts: Array) -> void:
+	# Vertices in the same place go together.
+	var parent: Array[int] = mesh.coincident_groups.duplicate()
+	for part: Array in parts:
+		for vi: int in part:
+			union_roots(parent, part[0], vi)
+	var groups: Dictionary = {}
+	for part: Array in parts:
+		groups[find_root(parent, part[0])] = [] as Array[int]
+	for vi: int in mesh.vertices.size():
+		var root: int = find_root(parent, vi)
+		if groups.has(root):
+			groups[root].append(vi)
+	for group: Array[int] in groups.values():
+		# Each place counts once, however many vertices are there.
+		var places: Array[int] = group.filter(
+				func(vi: int) -> bool: return mesh.coincident_groups[vi] == vi)
+		var middle: Vector3 = mesh.compute_centroid(places)
+		for vi: int in group:
+			mesh.vertices[vi] = middle
+	_merge_groups(mesh, groups.values())
+
 
 ## Merge each of [param groups], which are sorted arrays of vertex indices, into its first
 ## vertex, at the average position and with the average colours.

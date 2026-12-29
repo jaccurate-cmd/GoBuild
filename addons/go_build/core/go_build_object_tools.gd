@@ -22,6 +22,8 @@ const _SEPARATE_SCRIPT      := preload(
 		"res://addons/go_build/mesh/operations/separate_operation.gd")
 const _TRANSFORM_SCRIPT     := preload(
 		"res://addons/go_build/mesh/operations/transform_operation.gd")
+const _FLIP_SCRIPT          := preload(
+		"res://addons/go_build/mesh/operations/flip_normals_operation.gd")
 const _MATERIAL_SCRIPT      := preload(
 		"res://addons/go_build/mesh/operations/material_assign_operation.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
@@ -53,6 +55,17 @@ static func bake_scales(nodes: Array[GoBuildMeshInstance], ur: Object) -> void:
 					return Transform3D.IDENTITY  # Flattened; cannot be undone in the mesh.
 				var rotation := Basis(transform.basis.get_rotation_quaternion())
 				return Transform3D(rotation.inverse() * transform.basis, Vector3.ZERO))
+
+
+## Put each node's own rotation into its mesh, leaving the node unrotated.
+static func bake_rotations(nodes: Array[GoBuildMeshInstance], ur: Object) -> void:
+	_change_frames("Bake Rotation", nodes, ur,
+			func(_node: GoBuildMeshInstance, transform: Transform3D) -> Transform3D:
+				if transform.basis.determinant() == 0.0:
+					return Transform3D.IDENTITY  # Flattened; cannot be undone in the mesh.
+				var rotation := Basis(transform.basis.get_rotation_quaternion())
+				var stretch: Basis = rotation.inverse() * transform.basis
+				return Transform3D(stretch.inverse() * transform.basis, Vector3.ZERO))
 
 
 static func _shift(offset: Vector3) -> Transform3D:
@@ -97,6 +110,81 @@ static func _change_frames(
 	for node: GoBuildMeshInstance in changes:
 		if node.selection.has_pivot():
 			node.selection.pivot = changes[node] * node.selection.pivot
+
+
+# ---------------------------------------------------------------------------
+# Flip and copy
+# ---------------------------------------------------------------------------
+
+## Mirror [param nodes] in place along [param axis], an axis of the world: a single one around
+## its origin, several around the middle of all.  The nodes keep their rotation and scale.
+static func flip(nodes: Array[GoBuildMeshInstance], axis: Vector3, ur: Object) -> void:
+	nodes = _parents_first(nodes).filter(func(node: GoBuildMeshInstance) -> bool:
+			return node.global_basis.determinant() != 0.0)
+	if nodes.is_empty():
+		return
+	var center: Vector3 = nodes[0].global_position
+	if nodes.size() > 1:
+		var bounds: AABB = nodes[0].global_transform * nodes[0].go_build_mesh.compute_aabb()
+		for node: GoBuildMeshInstance in nodes:
+			bounds = bounds.merge(node.global_transform * node.go_build_mesh.compute_aabb())
+		center = bounds.get_center()
+	var mirror := Basis.from_scale(Vector3.ONE - 2.0 * axis.abs())
+
+	ur.create_action("Flip")
+	var moves: Dictionary = {}
+	for node: GoBuildMeshInstance in nodes:
+		moves[node] = -2.0 * axis * axis.dot(node.global_position - center)
+		var move: Vector3 = moves[node]
+		if node.get_parent() is Node3D and not node.top_level:
+			# The node goes along with the nearest one above it that moves.
+			var above: Node = node.get_parent()
+			while above != null and not moves.has(above):
+				above = above.get_parent()
+			move = node.get_parent().global_basis.inverse() * (move - moves.get(above, Vector3.ZERO))
+		ur.add_do_property(node, "position", node.position + move)
+		ur.add_undo_property(node, "position", node.position)
+		_edit_mesh(ur, node, TransformOperation.apply.bind(Transform3D(
+				node.global_basis.inverse() * mirror * node.global_basis, Vector3.ZERO)))
+	ur.commit_action()
+
+
+## Turn the meshes of [param nodes] inside out.
+static func flip_normals(nodes: Array[GoBuildMeshInstance], ur: Object) -> void:
+	ur.create_action("Flip Mesh Normals")
+	for node: GoBuildMeshInstance in nodes:
+		_edit_mesh(ur, node, func(mesh: GoBuildMesh) -> void:
+				var faces: Array[int] = []
+				faces.assign(range(mesh.faces.size()))
+				FlipNormalsOperation.apply(mesh, faces))
+	ur.commit_action()
+
+
+## Copy each of [param nodes] [param count] times.  [param next] is called with the global
+## transform of the node, or of the copy before, and returns that of the next copy.  Returns the
+## copies.
+static func copy_nodes(
+		nodes: Array[GoBuildMeshInstance], count: int, next: Callable,
+		ur: Object) -> Array[GoBuildMeshInstance]:
+	var copies: Array[GoBuildMeshInstance] = []
+	ur.create_action("Copy Nodes")
+	for node: GoBuildMeshInstance in nodes:
+		var global: Transform3D = node.global_transform
+		for i: int in count:
+			global = next.call(global)
+			copies.append(node.add_copy(ur, node.go_build_mesh.copy(), global))
+	ur.commit_action()
+	return copies
+
+
+## Those of [param candidates] whose faces are connected like those of one of [param nodes].
+static func built_alike(
+		nodes: Array[GoBuildMeshInstance],
+		candidates: Array[GoBuildMeshInstance]) -> Array[GoBuildMeshInstance]:
+	var wanted: Array = nodes.map(
+			func(node: GoBuildMeshInstance) -> int: return node.hash_faces())
+	return candidates.filter(
+			func(node: GoBuildMeshInstance) -> bool: return node.hash_faces() in wanted)
 
 
 # ---------------------------------------------------------------------------

@@ -42,7 +42,8 @@ static func view_axes(axes: Basis, view: Basis) -> Array[Vector3]:
 
 
 ## Move the selection of [param node], or in Object mode the node, by [param move] in world
-## space.  With [param extrudes], selected faces or edges are extruded that way instead.
+## space.  With [param extrudes], selected faces or edges are extruded that way instead, and in
+## Object mode the caller has to copy the node, see [method GoBuildObjectTools.copy_nodes].
 ## With [param locks_textures], faces take their textures along; see [TextureLock].
 ## Undo calls a move [param title].
 static func move(

@@ -703,3 +703,79 @@ func test_bevel_keeps_texture_in_place_on_neighbouring_faces() -> void:
 	for k: int in 4:
 		var x: float = mesh.vertices[mesh.faces[0].vertex_indices[k]].x
 		assert_float(mesh.faces[0].uvs[k].x).is_equal_approx(x, 0.001)
+
+
+# ---------------------------------------------------------------------------
+# Vertices
+# ---------------------------------------------------------------------------
+
+func test_vertex_bevel_cuts_off_a_corner() -> void:
+	var mesh := _make_cube()
+	var corner: Vector3 = mesh.vertices[0]
+	var created: Array[int] = BevelOperation.apply_to_vertices(mesh, [0], 0.25)
+	assert_int(created.size()).is_equal(3)
+	for vi: int in created:
+		assert_float(mesh.vertices[vi].distance_to(corner)).is_equal_approx(0.25, 0.0001)
+	assert_int(mesh.faces.size()).is_equal(7)
+	assert_int(mesh.vertices.size()).is_equal(10)
+	assert_bool(mesh.is_closed()).is_true()
+	# The new face looks out of the corner.
+	assert_float(mesh.compute_face_normal(mesh.faces[6]).dot(corner.normalized())) \
+			.is_equal_approx(1.0, 0.001)
+
+
+func test_vertex_bevel_that_reaches_the_next_corners_uses_them() -> void:
+	var mesh := _make_cube()
+	var created: Array[int] = BevelOperation.apply_to_vertices(mesh, [0], 100.0)
+	assert_int(created.size()).is_equal(3)
+	assert_int(mesh.vertices.size()).is_equal(7)
+	assert_int(mesh.faces.size()).is_equal(7)
+	assert_bool(mesh.is_closed()).is_true()
+
+
+func test_vertex_bevels_that_meet_share_vertices() -> void:
+	var mesh := _make_cube()
+	var all: Array[int] = []
+	all.assign(range(8))
+	assert_int(BevelOperation.apply_to_vertices(mesh, all, 0.2).size()).is_equal(24)
+	assert_bool(mesh.is_closed()).is_true()
+	mesh = _make_cube()
+	# One vertex in the middle of each edge.
+	assert_int(BevelOperation.apply_to_vertices(mesh, all, 100.0).size()).is_equal(12)
+	assert_int(mesh.vertices.size()).is_equal(12)
+	assert_int(mesh.faces.size()).is_equal(14)
+	assert_bool(mesh.is_closed()).is_true()
+
+
+func test_vertex_bevel_on_open_edges_keeps_the_texture() -> void:
+	var mesh := _make_two_quads()
+	# Vertex 0 is a corner of one quad, vertex 1 lies on the border between both.
+	BevelOperation.apply_to_vertices(mesh, [0, 1], 0.25)
+	assert_int(mesh.faces.size()).is_equal(3)
+	for face: GoBuildFace in mesh.faces:
+		assert_float(mesh.compute_face_normal(face).dot(Vector3.DOWN)).is_greater(0.99)
+	for k: int in mesh.faces[0].vertex_indices.size():
+		var at: Vector3 = mesh.vertices[mesh.faces[0].vertex_indices[k]]
+		assert_vector(mesh.faces[0].uvs[k]).is_equal_approx(
+				Vector2(at.x, at.z), Vector2.ONE * 0.001)
+
+
+func test_vertex_bevel_keeps_hard_edges() -> void:
+	var mesh := _make_cube()
+	var edge: GoBuildEdge = mesh.edges[0]
+	mesh.hard_edge_pairs = [Vector2i(mini(edge.vertex_a, edge.vertex_b),
+			maxi(edge.vertex_a, edge.vertex_b))]
+	BevelOperation.apply_to_vertices(mesh, [edge.vertex_a], 0.25)
+	assert_int(mesh.hard_edge_pairs.size()).is_equal(1)
+	var pair: Vector2i = mesh.hard_edge_pairs[0]
+	assert_int(mesh.find_edge(pair.x, pair.y)).is_not_equal(-1)
+	assert_float(mesh.vertices[pair.x].distance_to(mesh.vertices[pair.y])) \
+			.is_equal_approx(0.75, 0.0001)
+
+
+func test_vertex_bevel_ignores_what_it_cannot_do() -> void:
+	var mesh := _make_cube()
+	assert_array(BevelOperation.apply_to_vertices(mesh, [], 0.2)).is_empty()
+	assert_array(BevelOperation.apply_to_vertices(mesh, [0], 0.0)).is_empty()
+	assert_array(BevelOperation.apply_to_vertices(mesh, [-1, 99], 0.2)).is_empty()
+	assert_int(mesh.faces.size()).is_equal(6)

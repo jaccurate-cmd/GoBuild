@@ -1,7 +1,7 @@
 ## Scannable cheatsheet popup for all GoBuild hotkeys and gestures.
 ##
 ## Opened via the "Help" button in the panel header.
-## Displays hotkeys organised by category in a balanced two-column layout.
+## Displays hotkeys organised by category in a balanced three-column layout.
 @tool
 class_name GoBuildCheatsheetPopup
 extends PopupPanel
@@ -11,6 +11,7 @@ const _KEY_BG_COLOR := Color(0.25, 0.28, 0.32)
 const _DESC_COLOR := Color(0.85, 0.85, 0.85)
 const _ROW_SPACING := 2
 const _SECTION_SPACING := 8
+const _COLUMNS := 3
 const _COL_SPACING := 24
 const _FONT_SIZE := 13
 const _KEY_FONT_SIZE := 12
@@ -18,12 +19,21 @@ const _KEY_FONT_SIZE := 12
 
 func _ready() -> void:
 	var content := _build_content()
-	add_child(content)
-	content.minimum_size_changed.connect(func() -> void:
-			size = Vector2i(content.get_combined_minimum_size() + Vector2(24, 24))
-	)
-	size = Vector2i(content.get_combined_minimum_size() + Vector2(24, 24))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.add_child(content)
+	add_child(scroll)
+	content.minimum_size_changed.connect(_fit.bind(content))
+	_fit(content)
 	close_requested.connect(func() -> void: queue_free())
+
+
+## Make room for all of [param content], but no more than fits on the screen.
+func _fit(content: Control) -> void:
+	var wanted := Vector2i(content.get_combined_minimum_size()) + Vector2i(36, 24)
+	var room: int = DisplayServer.screen_get_usable_rect(
+			DisplayServer.window_get_current_screen()).size.y * 9 / 10
+	size = Vector2i(wanted.x, mini(wanted.y, room) if room > 0 else wanted.y)
 
 
 func _input(event: InputEvent) -> void:
@@ -37,33 +47,20 @@ static func _build_content() -> HBoxContainer:
 	root.add_theme_constant_override("separation", _COL_SPACING)
 
 	var sections: Array[Dictionary] = _get_sections()
-	var mid_point: int = _find_midpoint(sections)
+	var columns: Array[VBoxContainer] = []
+	for i: int in _COLUMNS:
+		columns.append(VBoxContainer.new())
+		columns[i].add_theme_constant_override("separation", _SECTION_SPACING)
+		root.add_child(columns[i])
 
-	var left_col := VBoxContainer.new()
-	left_col.add_theme_constant_override("separation", _SECTION_SPACING)
-	var right_col := VBoxContainer.new()
-	right_col.add_theme_constant_override("separation", _SECTION_SPACING)
-
-	for i: int in sections.size():
-		var target: VBoxContainer = left_col if i < mid_point else right_col
-		var section: Dictionary = sections[i]
-		_add_section(target, section)
-
-	root.add_child(left_col)
-	root.add_child(right_col)
-	return root
-
-
-static func _find_midpoint(sections: Array[Dictionary]) -> int:
-	var total_rows: int = 0
+	# Each one goes to the column that is shortest so far.
+	var rows: Array[int] = []
+	rows.resize(_COLUMNS)
 	for section: Dictionary in sections:
-		total_rows += section.rows.size()
-	var accum: int = 0
-	for i: int in sections.size():
-		accum += sections[i].rows.size()
-		if accum >= total_rows / 2:
-			return i + 1
-	return sections.size()
+		var shortest: int = rows.find(rows.min())
+		_add_section(columns[shortest], section)
+		rows[shortest] += section.rows.size()
+	return root
 
 
 static func _add_section(parent: VBoxContainer, section: Dictionary) -> void:
@@ -108,6 +105,8 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "2", desc = "Vertex mode"},
 			{key = "3", desc = "Edge mode"},
 			{key = "4", desc = "Face mode"},
+			{key = "Shift + 1-4", desc = "Also select what the selection touches"},
+			{key = "Alt + 1-4 (Face)", desc = "Select the outline of the faces"},
 		]
 	})
 	sections.append({
@@ -128,6 +127,10 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "Ctrl + -", desc = "Shrink selection"},
 			{key = "Ctrl + A", desc = "Select all"},
 			{key = "Ctrl + I", desc = "Invert selection"},
+			{key = "Esc", desc = "Deselect all"},
+			{key = "L / Shift + L", desc = "Select loop / ring"},
+			{key = "Ctrl + G (Edge)", desc = "Select the edges leading away"},
+			{key = "Shift + A", desc = "Point the camera at the selection"},
 		{key = "Alt + Click (Edge)", desc = "Cycle Loop / Path to edge"},
 		{key = "Alt + Click (Face)", desc = "Select Path to face"},
 			{key = "Ctrl+Alt + Click", desc = "Select Ring"},
@@ -147,6 +150,8 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "Ctrl", desc = "No snap, or snap if Snap is off"},
 			{key = "Drag side (Object)", desc = "Resize mesh"},
 			{key = "[ / ]", desc = "Finer / coarser grid"},
+			{key = "Alt + G", desc = "Snap on / off"},
+			{key = "/", desc = "Show lengths on / off"},
 			{key = "Arrows", desc = "Move by one grid step"},
 			{key = "Ctrl + R", desc = "Repeat the last move"},
 			{key = "Shift + Arrows", desc = "Extrude faces / edges by one step"},
@@ -164,6 +169,16 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "Shift + Drag (Face)", desc = "Extrude face"},
 			{key = "Shift + Drag (Edge)", desc = "Extrude edge"},
 			{key = "Shift + Scale (Face)", desc = "Inset face"},
+			{key = "B (Vertex / Edge)", desc = "Bevel corners / edges"},
+			{key = "Shift + I (Face)", desc = "Inset faces"},
+			{key = "Alt + D (Face)", desc = "Slice faces into a grid"},
+			{key = "C (Vertex / Edge)", desc = "Connect with new edges"},
+			{key = "Shift + O (Edge / Face)", desc = "Collapse to a point"},
+			{key = "Backspace", desc = "Dissolve"},
+			{key = "Shift + N (Face)", desc = "Flip normals"},
+			{key = "Alt + N (Face)", desc = "Split faces off into a new node"},
+			{key = "I (Vertex)", desc = "Move vertices onto the last one selected"},
+			{key = "H / J (Edge)", desc = "Hard / soft edge"},
 			{key = "D / Shift + D (Face)", desc = "Detach / duplicate faces"},
 			{key = "Ctrl + C / X / V (Face)", desc = "Copy / cut / paste faces"},
 			{key = "Alt + X (Face)", desc = "Extrude faces along a Path3D"},
@@ -171,7 +186,6 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "G (Face)", desc = "Thicken a sheet of faces"},
 			{key = "H / Shift + H (Face)", desc = "Hide selected / other faces"},
 			{key = "Alt + H (Face)", desc = "Unhide all faces"},
-			{key = "Alt + T (Face)", desc = "Apply hotspots (fitting texture parts)"},
 			{key = "Enter / Space", desc = "Walls: build / begin a new line"},
 			{key = "Shift + Wheel (Walls)", desc = "Raise / lower the next points"},
 			{key = "Hold Point + Shift + Wheel", desc = "Raise / lower that point"},
@@ -191,6 +205,34 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "N", desc = "Toggle face normals"},
 			{key = "M", desc = "Merge vertices"},
 			{key = "Delete / X", desc = "Delete elements"},
+		]
+	})
+	sections.append({
+		title = "── Whole Meshes (Object) ──",
+		rows = [
+			{key = "Shift + B", desc = "Draw the last shape again"},
+			{key = "Shift + Arrows", desc = "Move a copy by one grid step"},
+			{key = "Alt + Shift + Arrows", desc = "Rotate a copy by the Rot step"},
+			{key = "Shift + L / Shift + I", desc = "Flip sideways / upside down"},
+			{key = "Shift + N", desc = "Flip normals"},
+			{key = "Shift + O", desc = "Select meshes built alike"},
+			{key = "M", desc = "Merge the selected meshes"},
+			{key = "Alt + N", desc = "Separate loose parts"},
+			{key = "End", desc = "Center the origin"},
+		]
+	})
+	sections.append({
+		title = "── Textures (Face) ──",
+		rows = [
+			{key = "Alt + T", desc = "Apply hotspots (fitting texture parts)"},
+			{key = "Ctrl + Shift + T / F", desc = "Align to grid / to the face"},
+			{key = "V", desc = "Align to the view"},
+			{key = "Alt + Q / Alt + S", desc = "Rotate left / right"},
+			{key = "Ctrl + Num .", desc = "Fit to the face"},
+			{key = "Ctrl + Num 4/6/8/2/5", desc = "Shift to a side / the center"},
+			{key = "Shift + U", desc = "Weld UVs, in any mode but Object"},
+			{key = "Shift + T", desc = "Apply the picked material"},
+			{key = "Shift + R", desc = "Find and replace a material"},
 		]
 	})
 	sections.append({

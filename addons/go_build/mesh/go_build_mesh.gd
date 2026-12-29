@@ -871,6 +871,14 @@ func find_edge(va: int, vb: int) -> int:
 	return _edge_lookup.get(GoBuildHalfEdgeGraph.edge_key(va, vb), -1)
 
 
+## Where edge [param ei] is: the same for all edges between the same two places, such as those
+## of faces that touch without being joined.
+func edge_place(ei: int) -> Vector2i:
+	var a: int = coincident_groups[edges[ei].vertex_a]
+	var b: int = coincident_groups[edges[ei].vertex_b]
+	return Vector2i(mini(a, b), maxi(a, b))
+
+
 ## Return the indices of all faces that contain [param vi].
 ## Uses the O(1) [member _vertex_to_faces] cache.
 func faces_of_vertex(vi: int) -> Array[int]:

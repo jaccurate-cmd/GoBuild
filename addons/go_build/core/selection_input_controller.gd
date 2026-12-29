@@ -76,6 +76,17 @@ const _DEFERRED_OPS: Dictionary = {
 	73: "trigger_slide",
 	74: "trigger_bridge_steps",
 	75: "trigger_hotspot",
+	87: "trigger_select_ribs",
+}
+
+## The same for those that are called with [method GoBuildPanel.trigger].
+const _DEFERRED_TRIGGERS: Dictionary = {
+	81: "connect",
+	82: "collapse",
+	83: "slice",
+	84: "separate",
+	85: "weld_uvs",
+	86: "snap",
 }
 
 # ---------------------------------------------------------------------------
@@ -1681,6 +1692,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 			if not sel.is_empty():
 				popup.add_item("Select Loop  (Alt+Click)", 40)
 				popup.add_item("Select Ring  (Ctrl+Alt+Click)", 41)
+				popup.add_item("Select Ribs  (Ctrl+G)", 87)
 		elif mode == SelectionManager.Mode.FACE:
 			popup.add_item("Select Path  (Alt+Click)", 40)
 			popup.add_item("Select Ring  (Ctrl+Alt+Click)", 41)
@@ -1693,14 +1705,19 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_separator()
 				if sel.get_selected_vertices().size() >= 2:
 					popup.add_item("Merge at Center  (M)", 11)
+					popup.add_item("Connect  (C)", 81)
+					popup.add_item("Snap to Last  (I)", 86)
+					popup.add_item("Select Loop  (L)", 40)
 				popup.add_item("Weld (Merge by Distance)", 12)
+				popup.add_item("Bevel  (B)", 20)
 				popup.add_item("Rip  (V)", 13)
-				popup.add_item("Dissolve", 14)
+				popup.add_item("Dissolve  (Backspace)", 14)
+				popup.add_item("Weld UVs  (Shift+U)", 85)
 				popup.add_item("Delete", 10)
 		SelectionManager.Mode.EDGE:
 			if not sel.get_selected_edges().is_empty():
 				popup.add_separator()
-				popup.add_item("Bevel", 20)
+				popup.add_item("Bevel  (B)", 20)
 				popup.add_item("Loop Cut", 23)
 				popup.add_item("Bridge/Fill  (F)", 22)
 				popup.add_item("Bridge Steps  (Alt+B)", 74)
@@ -1708,16 +1725,19 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Arch  (Y)", 68)
 				popup.add_item("Extrude Edge", 21)
 				popup.add_item("Rip  (V)", 26)
-				popup.add_item("Dissolve", 27)
+				popup.add_item("Dissolve  (Backspace)", 27)
+				popup.add_item("Collapse  (Shift+O)", 82)
 				if sel.get_selected_edges().size() >= 2:
-					popup.add_item("Merge Edges", 28)
+					popup.add_item("Merge Edges  (M)", 28)
+					popup.add_item("Connect  (C)", 81)
 				if sel.get_selected_edges().size() == 2:
 					popup.add_item("Snap First to Second  (I)", 79)
 					popup.add_item("Snap to Corner  (Alt+L)", 80)
 				popup.add_item("Merge Line (Collinear)", 29)
 				popup.add_separator()
-				popup.add_item("Hard Edge", 24)
-				popup.add_item("Soft Edge", 25)
+				popup.add_item("Hard Edge  (H)", 24)
+				popup.add_item("Soft Edge  (J)", 25)
+				popup.add_item("Weld UVs  (Shift+U)", 85)
 				popup.add_separator()
 				popup.add_item("Delete", 10)
 		SelectionManager.Mode.FACE:
@@ -1725,20 +1745,23 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_separator()
 				popup.add_item("Extrude", 30)
 				popup.add_item("Extrude Along Path  (Alt+X)", 67)
-				popup.add_item("Inset", 31)
+				popup.add_item("Inset  (Shift+I)", 31)
 				popup.add_item("Subdivide", 33)
+				popup.add_item("Slice  (Alt+D)", 83)
 				popup.add_item("Triangulate", 39)
+				popup.add_item("Collapse  (Shift+O)", 82)
 				if sel.get_selected_faces().size() >= 2:
-					popup.add_item("Dissolve", 38)
+					popup.add_item("Dissolve  (Backspace)", 38)
 				popup.add_separator()
 				popup.add_item("Detach  (D)", 60)
+				popup.add_item("To New Node  (Alt+N)", 84)
 				popup.add_item("Duplicate  (Shift+D)", 61)
 				popup.add_item("Copy  (Ctrl+C)", 76)
 				popup.add_item("Cut  (Ctrl+X)", 77)
 				if not ThickenOperation.sheet_faces(
 						edited_node.go_build_mesh, sel.get_selected_faces()).is_empty():
 					popup.add_item("Thicken  (G)", 62)
-				popup.add_item("Flip Normals", 32)
+				popup.add_item("Flip Normals  (Shift+N)", 32)
 				popup.add_separator()
 				popup.add_item("Hide  (H)", 63)
 				popup.add_item("Hide Others  (Shift+H)", 64)
@@ -1809,6 +1832,10 @@ func _on_context_menu_pressed(
 	if id in _DEFERRED_OPS:
 		if _panel != null:
 			_panel.call_deferred(_DEFERRED_OPS[id])
+		return
+	if id in _DEFERRED_TRIGGERS:
+		if _panel != null:
+			_panel.trigger.call_deferred(_DEFERRED_TRIGGERS[id])
 		return
 	match id:
 		1:  # Select All
@@ -1908,7 +1935,7 @@ func _on_context_menu_pressed(
 				_panel.trigger_merge_edges()
 		79:  # Snap the first selected edge to the second
 			if _panel != null:
-				_panel.trigger_snap_edges()
+				_panel.trigger("snap")
 		80:  # Snap two open edges to a corner
 			if _panel != null:
 				_panel.trigger_snap_corner()

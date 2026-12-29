@@ -32,6 +32,10 @@ enum VertexSimilarCriterion {
 }
 
 # Self-preloads — dependency order.
+## What counts as selected in another mode, for [method convert_elements]: what is selected
+## completely, what the selection touches, or only what lies around the selected faces.
+enum Reach { WHOLE, TOUCHING, OUTLINE }
+
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
@@ -504,10 +508,13 @@ static func all_elements(mesh: GoBuildMesh, mode: SelectionManager.Mode) -> Arra
 ##
 ## Faces become their edges or corners, and edges their ends.  The other way, an edge or face is
 ## selected if all its corners are, or all edges of a face.  Edges and corners in the same place
-## as a selected one count too, because they move together.
+## as a selected one count too, because they move together.  [param reach] changes which count.
 static func convert_elements(
 		mesh: GoBuildMesh, from: SelectionManager.Mode, to: SelectionManager.Mode,
-		indices: Array[int]) -> Array[int]:
+		indices: Array[int], reach: Reach = Reach.WHOLE) -> Array[int]:
+	if reach == Reach.OUTLINE and from == SelectionManager.Mode.FACE and to != from:
+		indices = outline_edges(mesh, indices)
+		from = SelectionManager.Mode.EDGE
 	if from == to:
 		return indices.duplicate()
 	var found: Dictionary = {}
@@ -520,8 +527,10 @@ static func convert_elements(
 		for index: int in indices:
 			places[_place(mesh, from, index)] = true
 		for index: int in all_elements(mesh, to):
-			if _parts(mesh, to, index, from).all(func(part: int) -> bool:
-					return places.has(_place(mesh, from, part))):
+			var parts: Array = _parts(mesh, to, index, from)
+			var is_selected: Callable = func(part: int) -> bool:
+				return places.has(_place(mesh, from, part))
+			if parts.any(is_selected) if reach == Reach.TOUCHING else parts.all(is_selected):
 				found[index] = true
 	var result: Array[int] = []
 	result.assign(found.keys())
@@ -542,9 +551,36 @@ static func _parts(
 static func _place(mesh: GoBuildMesh, mode: SelectionManager.Mode, index: int) -> Vector2i:
 	if mode == SelectionManager.Mode.VERTEX:
 		return Vector2i.ONE * mesh.coincident_groups[index]
-	var a: int = mesh.coincident_groups[mesh.edges[index].vertex_a]
-	var b: int = mesh.coincident_groups[mesh.edges[index].vertex_b]
-	return Vector2i(mini(a, b), maxi(a, b))
+	return mesh.edge_place(index)
+
+
+## The edges around the area of [param face_indices], without those between two of them.
+static func outline_edges(mesh: GoBuildMesh, face_indices: Array[int]) -> Array[int]:
+	var edges: Array[int] = []
+	var uses: Dictionary = {}
+	for fi: int in face_indices:
+		for ei: int in mesh.edges_of_face(fi):
+			edges.append(ei)
+			uses[mesh.edge_place(ei)] = uses.get(mesh.edge_place(ei), 0) + 1
+	return edges.filter(func(ei: int) -> bool: return uses[mesh.edge_place(ei)] == 1)
+
+
+## The edges that lead away from [param edge_indices] over the quads beside them, like the
+## rungs of the ladder whose sides are [method edge_ring].
+static func edge_ribs(mesh: GoBuildMesh, edge_indices: Array[int]) -> Array[int]:
+	var found: Dictionary = {}
+	for seed_edge: int in edge_indices:
+		var ring: Array[int] = edge_ring(mesh, seed_edge)
+		for ei: int in ring:
+			for fi: int in mesh.edges[ei].face_indices:
+				if mesh.faces[fi].vertex_indices.size() != 4:
+					continue
+				for side: int in mesh.edges_of_face(fi):
+					if not ring.has(side):
+						found[side] = true
+	var result: Array[int] = []
+	result.assign(found.keys())
+	return result
 
 
 ## What is not in [param selection].  Vertices in the same place as a selected one are left out,

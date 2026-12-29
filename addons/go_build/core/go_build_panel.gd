@@ -212,6 +212,9 @@ func _ready() -> void:
 	_general_drawer = GoBuildGeneralDrawer.new()
 	add_child(_general_drawer)
 
+	_show_drawers_for(SelectionManager.Mode.OBJECT)
+	_face_drawer.preview_changed.connect(func() -> void: _show_drawers_for(
+			SelectionManager.Mode.OBJECT if _target == null else _target.selection.get_mode()))
 	_sync_legacy_handles()
 
 	add_child(HSeparator.new())
@@ -328,7 +331,9 @@ func trigger_merge() -> void:
 func trigger_weld() -> void:
 	if _vertex_drawer != null: _vertex_drawer.trigger_weld()
 
+## Bevels the edges in Edge mode and the vertices in Vertex mode.
 func trigger_bevel() -> void:
+	if _vertex_drawer != null: _vertex_drawer.trigger_bevel()
 	if _edge_drawer != null: _edge_drawer.trigger_bevel()
 
 func trigger_bridge() -> void:
@@ -349,8 +354,26 @@ func trigger_clip() -> void:
 func trigger_mirror() -> void:
 	if _general_drawer != null: _general_drawer.trigger_mirror()
 
-func trigger_drop() -> bool:
-	return _object_drawer != null and _object_drawer.trigger_drop()
+## See [method GoBuildObjectDrawer.trigger].
+func trigger_on_nodes(action: StringName) -> bool:
+	return _object_drawer != null and _object_drawer.trigger(action)
+
+## Call [code]trigger_[/code] and [param action] on the drawers that have it.  They only do it
+## in their own mode.
+func trigger(action: String) -> void:
+	for drawer: GoBuildDrawer in _drawers():
+		if drawer != null and drawer.has_method("trigger_" + action):
+			drawer.call("trigger_" + action)
+
+
+## Open the drawer that finds and replaces a material, and scroll to it.
+func show_material_tools() -> void:
+	_material_tools_drawer.set_open(true)
+	_material_tools_drawer.refresh_buttons()
+	var scroll := get_parent() as ScrollContainer
+	if scroll != null:
+		# Only after the drawer has its new size.
+		scroll.ensure_control_visible.call_deferred(_material_tools_drawer)
 
 func handle_preview_key(key: InputEventKey) -> bool:
 	return (_object_drawer != null and _object_drawer.handle_preview_key(key)) \
@@ -365,9 +388,6 @@ func trigger_soft_edge() -> void:
 
 func trigger_merge_edges() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_merge()
-
-func trigger_snap_edges() -> void:
-	if _edge_drawer != null: _edge_drawer.trigger_snap()
 
 func trigger_snap_corner() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_snap_corner()
@@ -467,6 +487,11 @@ func prepare_inset() -> GoBuildParamPreview:
 	return _face_drawer.prepare_inset() if _face_drawer != null else null
 
 
+## The drawer whose functions align, turn and shift textures.
+func get_texture_drawer() -> GoBuildTextureDrawer:
+	return _texture_drawer
+
+
 func trigger_hotspot() -> void:
 	if _texture_drawer != null: _texture_drawer.trigger_hotspot()
 
@@ -556,6 +581,7 @@ func trigger_shrink() -> void:
 
 
 ## Select the edge loop containing the first selected edge.
+## In Vertex mode, selects the vertices of the loops through edges between selected ones.
 ## In Face mode, selects faces in a single strip along the loop direction.
 ## The side of the strip is determined by the first selected face.
 func trigger_select_loop() -> void:
@@ -567,6 +593,18 @@ func trigger_select_loop() -> void:
 	var sel: SelectionManager = _target.selection
 	var mode: int = sel.get_mode()
 	match mode:
+		SelectionManager.Mode.VERTEX:
+			var loops: Dictionary = {}
+			for ei: int in SelectionHelpers.convert_elements(mesh, sel.get_mode(),
+					SelectionManager.Mode.EDGE, sel.get_selected_vertices()):
+				for part: int in SelectionHelpers.edge_loop(mesh, ei):
+					loops[part] = true
+			if loops.is_empty():
+				return
+			var found: Array[int] = []
+			found.assign(loops.keys())
+			sel.set_selected_vertices(SelectionHelpers.convert_elements(
+					mesh, SelectionManager.Mode.EDGE, sel.get_mode(), found))
 		SelectionManager.Mode.EDGE:
 			var edges: Array[int] = sel.get_selected_edges()
 			if edges.is_empty():
@@ -621,6 +659,18 @@ func trigger_select_ring() -> void:
 			var result: Array[int] = SelectionHelpers.face_ring(mesh, seed_edge, faces[0])
 			sel.set_selected_faces(result)
 	_target.update_gizmos()
+
+
+## Select the edges that lead away from the selected ones, see
+## [method SelectionHelpers.edge_ribs].
+func trigger_select_ribs() -> void:
+	if _target == null or _target.go_build_mesh == null:
+		return
+	var ribs: Array[int] = SelectionHelpers.edge_ribs(
+			_target.go_build_mesh, _target.selection.get_selected_edges())
+	if _target.selection.get_mode() == SelectionManager.Mode.EDGE and not ribs.is_empty():
+		_target.selection.set_selected_edges(ribs)
+		_target.update_gizmos()
 
 
 ## Find the first edge of the first selected face.  Used as a seed for
@@ -739,43 +789,9 @@ func _on_mode_button_pressed(mode_index: int) -> void:
 
 
 ## Called when the target's [SelectionManager] emits [signal SelectionManager.mode_changed].
-## Opens/closes the mode-specific drawers and refreshes button states.
 func _on_target_mode_changed(new_mode: SelectionManager.Mode) -> void:
 	_sync_mode_buttons(new_mode)
 	_update_ops_buttons()
-	match new_mode:
-		SelectionManager.Mode.OBJECT:
-			if _create_drawer  != null: _create_drawer.set_open(true)
-			if _vertex_drawer  != null: _vertex_drawer.set_open(false)
-			if _edge_drawer    != null: _edge_drawer.set_open(false)
-			if _face_drawer    != null: _face_drawer.set_open(false)
-			if _uv_drawer	   != null: _uv_drawer.set_open(true)
-			if _texture_drawer != null: _texture_drawer.set_open(false)
-			if _surface_drawer != null: _surface_drawer.set_open(true)
-		SelectionManager.Mode.VERTEX:
-			if _create_drawer  != null: _create_drawer.set_open(false)
-			if _vertex_drawer  != null: _vertex_drawer.set_open(true)
-			if _edge_drawer    != null: _edge_drawer.set_open(false)
-			if _face_drawer    != null: _face_drawer.set_open(false)
-			if _uv_drawer	   != null: _uv_drawer.set_open(false)
-			if _texture_drawer != null: _texture_drawer.set_open(false)
-			if _surface_drawer != null: _surface_drawer.set_open(false)
-		SelectionManager.Mode.EDGE:
-			if _create_drawer  != null: _create_drawer.set_open(false)
-			if _vertex_drawer  != null: _vertex_drawer.set_open(false)
-			if _edge_drawer    != null: _edge_drawer.set_open(true)
-			if _face_drawer    != null: _face_drawer.set_open(false)
-			if _uv_drawer	   != null: _uv_drawer.set_open(false)
-			if _texture_drawer != null: _texture_drawer.set_open(false)
-			if _surface_drawer != null: _surface_drawer.set_open(false)
-		SelectionManager.Mode.FACE:
-			if _create_drawer  != null: _create_drawer.set_open(false)
-			if _vertex_drawer  != null: _vertex_drawer.set_open(false)
-			if _edge_drawer    != null: _edge_drawer.set_open(false)
-			if _face_drawer    != null: _face_drawer.set_open(true)
-			if _uv_drawer	   != null: _uv_drawer.set_open(true)
-			if _texture_drawer != null: _texture_drawer.set_open(true)
-			if _surface_drawer != null: _surface_drawer.set_open(true)
 
 
 ## Press exactly the button that corresponds to [param active_mode] and
@@ -783,6 +799,33 @@ func _on_target_mode_changed(new_mode: SelectionManager.Mode) -> void:
 func _sync_mode_buttons(active_mode: SelectionManager.Mode) -> void:
 	for i: int in _mode_buttons.size():
 		_mode_buttons[i].set_pressed_no_signal(i == active_mode as int)
+	_show_drawers_for(active_mode)
+
+
+## Show only the drawers that have something to offer in [param mode].  Those that are not
+## listed work in every mode.
+func _show_drawers_for(mode: SelectionManager.Mode) -> void:
+	if _create_drawer == null:
+		return
+	const M := SelectionManager.Mode
+	var modes: Dictionary = {
+		_create_drawer: [M.OBJECT],
+		_object_drawer: [M.OBJECT],
+		_vertex_drawer: [M.VERTEX],
+		_edge_drawer: [M.EDGE],
+		_face_drawer: [M.FACE],
+		_uv_drawer: [M.OBJECT, M.FACE],
+		_texture_drawer: [M.FACE],
+		_surface_drawer: [M.OBJECT, M.FACE],
+		_materials_drawer: [M.OBJECT, M.FACE],
+		_material_tools_drawer: [M.OBJECT, M.FACE],
+		_selection_drawer: [M.VERTEX, M.EDGE, M.FACE],
+	}
+	for drawer: GoBuildDrawer in modes:
+		drawer.visible = mode in modes[drawer]
+	# While a path is shaped, the path is selected and not the mesh.
+	if _face_drawer.is_previewing():
+		_face_drawer.visible = true
 
 
 # ---------------------------------------------------------------------------

@@ -171,6 +171,27 @@ static func fit(
 			_fit_group(mesh, [fi], repeats)
 
 
+## Shift the texture until its edge or middle is at that of each face.  [param at] goes from 0,
+## the left or top, to 1, the right or bottom, and is negative for a direction to leave alone.
+##
+## With [param as_one], the faces are treated as one.
+static func justify(
+		mesh: GoBuildMesh, face_indices: Array[int], at: Vector2, as_one: bool = false) -> void:
+	for face: GoBuildFace in _faces(mesh, face_indices):
+		_ensure_axes(mesh, face)
+	var groups: Array = [face_indices] if as_one \
+			else face_indices.map(func(fi: int) -> Array[int]: return [fi] as Array[int])
+	for group: Array[int] in groups:
+		var bounds: Rect2 = _uv_bounds(mesh, group)
+		var shift: Vector2 = at - bounds.position - bounds.size * at
+		for face: GoBuildFace in _faces(mesh, group):
+			if at.x >= 0.0:
+				face.uv_offset.x += shift.x
+			if at.y >= 0.0:
+				face.uv_offset.y += shift.y
+	apply(mesh, face_indices)
+
+
 ## Continue the texture of the first face in [param face_indices] over the others,
 ## folding it around each shared edge so it runs on unbroken.  Where faces form a
 ## loop, the seam ends up on the far side.

@@ -32,6 +32,8 @@ Always available whenever a `GoBuildMeshInstance` is selected.
 | `2` | Vertex mode | ✅ |
 | `3` | Edge mode | ✅ |
 | `4` | Face mode | ✅ |
+| `Shift` + mode key | Also select what the selection touches | ✅ |
+| `Alt` + mode key | From Face mode, select only the outline of the faces | ✅ |
 
 ---
 
@@ -62,13 +64,16 @@ Switches the active gizmo drawn on the selected mesh. These follow Godot's own e
 | Left-drag (empty space), `Alt` + left-drag (anywhere) | Box / rubber-band select | ✅ |
 | `Alt+Shift` / `Alt+Ctrl` + left-drag | Lasso: draw around elements to add them / deselect them | ✅ |
 | `Ctrl+A` | Select all elements in current mode | ✅ |
-| `Escape` | Deselect all | 📋 |
+| `Escape` | Deselect all | ✅ |
+| `L` / `Shift+L` | Select loop / ring | ✅ |
+| `Ctrl+G` (edge) | Select the ribs: edges that lead away from the selected ones | ✅ |
+| `Shift+A` | Point the camera at the selection | ✅ |
 | Double-click (face) | Select the connected faces in the same plane, or up to the angle and material set in the Selection drawer; `Shift` adds | ✅ |
 | Double-click (edge) | Select the edges in a straight line; `Shift` adds | ✅ |
 | `Ctrl` + double-click (edge) | Select the edge loop; `Shift` adds | ✅ |
-| `Alt` + Left-click (edge) | Edge-loop select | 📋 |
-| `Alt` + Left-click (face) | Face-loop select (connected coplanar ring) | 📋 |
-| `Ctrl` + Left-click (edge) | Shortest-path select | 📋 |
+| `Alt` + Left-click (edge) | Select the loop, again for the path from the last edge | ✅ |
+| `Alt` + Left-click (face) | Select the path from the last face | ✅ |
+| `Ctrl+Alt` + Left-click | Select the ring | ✅ |
 
 ---
 
@@ -90,14 +95,11 @@ you work, and hides while nothing snaps.
 | `Shift` + drag (Edge mode) | **Extrude edge** → new quad | — | — |
 | `Shift+Ctrl` + drag | Extrude / Inset without snap | — | — |
 
-Status: plain drag/Ctrl/Alt on Translate = ✅; all Shift+drag variants = 📋 Planned.
+Status: plain drag/Ctrl/Alt on Translate = ✅; all Shift+drag variants = ✅.
 
 > **Why Scale → Inset?** Inset shrinks a face inward to make room for a border — this maps naturally onto
 > the Scale gesture. Holding `Shift` while scaling signals "operate on this face's boundary"
 > rather than the whole selection's bounding box.
-
-> **Alt + click is reserved for loop/path selection** (edge-loop select, face-loop select, shortest-path
-> select). These are planned for a later stage and must not conflict with the drag modifiers above.
 
 > **Shift+drag vs panel button:** Both trigger the same operation. The panel button uses
 > the default distance/amount. Shift+drag lets you set it interactively by drag delta, shown
@@ -112,15 +114,14 @@ needing to click a panel button.
 
 | Key | Context | Action | Status |
 |---|---|---|---|
-| `Delete` or `X` | Any sub-element mode | Delete selected elements | 📋 |
+| `Delete` or `X` | Any sub-element mode | Delete selected elements | ✅ |
 | `F` | Edge mode | Bridge two lines or loops of open edges, or fill a single loop | ✅ |
 | `Alt+B` | Edge mode | Bridge in steps along a curve. Drag curve, wheel steps, `Alt`+wheel twist | ✅ |
-| `M` | Vertex mode | Merge vertices (submenu: at center / at cursor / by distance) | 📋 |
+| `M` | Vertex mode | Merge vertices | ✅ |
 | `M` | Edge mode | Merge the two selected edges, or every touching pair of more | ✅ |
 | `I` | Edge mode | Snap the edge selected first onto the one selected second, without joining them | ✅ |
 | `Alt+L` | Edge mode | Extend or shorten two open edges until they meet in a corner, and join them | ✅ |
-| `Ctrl+B` | Edge mode | Bevel selected edges | 📋 |
-| `Ctrl+R` | Any | Loop cut — insert edge loop on hovered quad ring | 📋 |
+| `B` | Vertex / Edge mode | Bevel the selected corners or edges | ✅ |
 | `K` | Any | Cut (knife) — click points to divide the faces between them. In the tool: `Enter` apply, `Space` apply and continue, `Backspace` / `Ctrl+Z` take back a point, `Esc` cancel, `Ctrl` no snap, `Shift` line up with the last point | ✅ |
 | `Shift+X` | Any | Clip — slice the mesh, or only the faces selected in Face mode, along a drawn line. In the tool: `Shift+X` front / back / both as two meshes / both as one mesh, `C` cap, `Enter` apply, `Space` apply and continue, `Esc` cancel, `Ctrl` no snap | ✅ |
 | `Shift+M` | Any | Mirror — mirror the mesh across a drawn line. In the tool: `Shift+X` new copy / join front / join back; other keys as in Clip | ✅ |
@@ -152,7 +153,33 @@ needing to click a panel button.
 | `Page Down` | Any | Drop the selected vertices, or in Object mode the node, onto what is below | ✅ |
 | `Space` + click, `Shift`+wheel | Pivot tool (`T`) | Put the pivot on a vertex or surface; go through the corners of the selection | ✅ |
 | `Home` / `Ctrl+Home` / `Ctrl+End` | Any sub-element mode | Reset the pivot / center it / put it at the world origin | ✅ |
-| `N` | Any | Toggle panel visibility (Blender-style side panel) | 📋 |
+| `N` | Any | Show face normals | ✅ |
+| `C` | Vertex / Edge mode | Connect vertices, or the middles of edges | ✅ |
+| `I` | Vertex mode | Move the selected vertices onto the last one selected | ✅ |
+| `Backspace` | Vertex, Edge or Face mode | Dissolve | ✅ |
+| `Shift+O` | Edge / Face mode | Collapse to a point | ✅ |
+| `Shift+U` | Vertex, Edge or Face mode | Weld UVs | ✅ |
+| `H` / `J` | Edge mode | Hard / soft edge | ✅ |
+| `Shift+I` | Face mode | Inset | ✅ |
+| `Alt+D` | Face mode | Slice quads into a grid | ✅ |
+| `Shift+N` | Object / Face mode | Flip normals | ✅ |
+| `Alt+N` | Object / Face mode | Separate loose parts / the selected faces into nodes | ✅ |
+| `Ctrl+Shift+T` / `Ctrl+Shift+F` / `V` | Face mode | Align the texture to the grid / the face / the view | ✅ |
+| `Alt+Q` / `Alt+S` | Face mode | Rotate the texture | ✅ |
+| `Ctrl` + number pad `.` | Face mode | Fit the texture | ✅ |
+| `Ctrl` + number pad `4` `6` `8` `2` `5` | Face mode | Shift the texture to the left, right, top, bottom, center | ✅ |
+| `Shift+T` / `Shift+R` | Object / Face mode | Apply the picked material / open Pick & Replace | ✅ |
+| `Shift+B` | Object | Draw the last shape again | ✅ |
+| `Shift` + arrows, `Alt+Shift` + arrows | Object | Move / rotate a copy | ✅ |
+| `Shift+L` / `Shift+I` | Object | Flip sideways / upside down, as seen in the view | ✅ |
+| `Shift+O` | Object | Select the meshes built alike | ✅ |
+| `M` | Object, several meshes | Merge them | ✅ |
+| `End` | Object | Center the origin | ✅ |
+| `Alt+G` / `/` | Any | Snap / lengths on and off | ✅ |
+| `F` / `G` | Clip and Mirror tools | Turn the plane around the line | ✅ |
+
+> **Left to Godot:** `F` in Object mode (focus), `Ctrl+D` (duplicate the node), `Ctrl+L` (lock) and
+> `Ctrl+1`–`4` (view layout) keep their meaning in the editor.
 
 > **Why no `E` for extrude?** `E` is already claimed by the Rotate gizmo (QWER convention).
 > Extrude is triggered by `Shift+drag` (interactive) or the panel button (default distance).
@@ -196,9 +223,9 @@ Right-clicking on a selection opens a `PopupMenu` at the cursor with context-sen
 | Mode | Menu items |
 |---|---|
 | **Object** | Select All, Deselect All, Reset Transform, Enter Edit Mode |
-| **Vertex** | Merge (submenu), Delete, Duplicate, Select Loop, Select All |
-| **Edge** | Bevel, Loop Cut, Bridge, Bridge Steps, Slide, Arch, Extrude Edge, Rip, Dissolve, Merge Edges, Snap First to Second, Snap to Corner, Merge Line, Hard/Soft Edge, Delete, Select Loop, Select Ring, Select All |
-| **Face** | Extrude, Inset, Flip Normals, Delete, Subdivide, Auto UV (Planar), Assign Material, Select All |
+| **Vertex** | Merge, Connect, Snap to Last, Weld UVs, Bevel, Delete, Duplicate, Select Loop, Select All |
+| **Edge** | Bevel, Loop Cut, Bridge, Bridge Steps, Slide, Arch, Extrude Edge, Rip, Dissolve, Merge Edges, Snap First to Second, Snap to Corner, Merge Line, Hard/Soft Edge, Connect, Collapse, Weld UVs, Delete, Select Loop, Select Ring, Select Ribs, Select All |
+| **Face** | Extrude, Inset, Flip Normals, Delete, Subdivide, Slice, Collapse, To New Node, Auto UV (Planar), Assign Material, Select All |
 
 ### Implementation
 
@@ -240,10 +267,10 @@ This keeps keyboard+drag fast and still allows precision without a panel popup.
 |---|---|---|
 | Mode switching (1/2/3/4) | ✅ 4/4 | — |
 | Gizmo tools (W/E/R) | ✅ 3/3 | — |
-| Selection (click, box, Shift, Ctrl) | ✅ | Loop select, Select All, Escape |
-| Drag modifiers (Ctrl snap, Alt vertex snap) | ✅ | Shift+drag extrude, Alt+drag inset |
-| Operation keyboard shortcuts | — | Delete, F, M, Ctrl+B, Ctrl+R |
-| Modifier-aware toolbar | — | Full implementation |
-| Right-click context menu | — | Stage 8 |
+| Selection | ✅ | — |
+| Drag modifiers | ✅ | — |
+| Operation keyboard shortcuts | ✅ | — |
+| Modifier-aware toolbar | ✅ | — |
+| Right-click context menu | ✅ | — |
 | Numeric input for operations | — | Post-Stage 8 |
 

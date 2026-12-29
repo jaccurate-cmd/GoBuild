@@ -65,6 +65,8 @@ var _end: Vector3 = Vector3.ZERO
 ## World plane the line is drawn on.
 var _surface: Plane = Plane()
 var _cuts: bool = false
+## Quarter turns of the plane around the line.
+var _turns: int = 0
 
 var _drag: Drag = Drag.NONE
 var _grab_point: Vector3 = Vector3.ZERO
@@ -136,6 +138,7 @@ func grid_spot() -> Array[Vector3]:
 func _forget_line() -> void:
 	_has_line = false
 	_cuts = false
+	_turns = 0
 	_drag = Drag.NONE
 	_snapshot = {}
 	_faces = []
@@ -201,6 +204,9 @@ func _handle_key(key: InputEventKey) -> int:
 			if _has_line:
 				_cap = not _cap
 				_refresh_preview()
+		KEY_F, KEY_G:
+			_turns += 1 if key.keycode == KEY_F else -1
+			_refresh_preview()
 		_:
 			return 0
 	return 1
@@ -278,7 +284,7 @@ func _drag_to(point: Vector3, free: bool) -> void:
 func _commit() -> bool:
 	if not _has_line or not _cuts or _drag != Drag.NONE:
 		return false
-	var plane: Plane = clip_plane(_start, _end, _surface.normal)
+	var plane: Plane = _turned_plane()
 	var keep: Keep = _kept()
 	var faces: Array[int] = _faces
 	drop_line()
@@ -294,6 +300,12 @@ func _commit() -> bool:
 ## The plane through a line that goes straight into the surface it was drawn on.
 static func clip_plane(start: Vector3, end: Vector3, surface_normal: Vector3) -> Plane:
 	return Plane(surface_normal.cross(end - start).normalized(), start)
+
+
+## The plane of the present line, with its turns around the line.
+func _turned_plane() -> Plane:
+	return clip_plane(_start, _end,
+			_surface.normal.rotated((_end - _start).normalized(), _turns * PI * 0.5))
 
 
 ## [param world_plane] in [param node]'s mesh space, facing the part to keep.
@@ -361,7 +373,7 @@ func _refresh_preview() -> void:
 		_snapshot = _node.go_build_mesh.take_snapshot()
 		_faces = _selected_faces()
 	var plane: Plane = local_plane(
-			_node, clip_plane(_start, _end, _surface.normal), _kept())
+			_node, _turned_plane(), _kept())
 	var preview := GoBuildMesh.new()
 	preview.restore_snapshot(_snapshot)
 	_cuts = _change_preview(preview, plane)
@@ -404,4 +416,4 @@ func hint_text() -> String:
 			"" if _faces.is_empty() else " selected faces",
 			["front", "back", "both as two meshes", "both as one mesh"][_kept()],
 			"" if _kept() == Keep.JOINED else " | Cap: %s (C)" % ("on" if _cap else "off"),
-			grid.hint(), " | Enter: apply | Space: apply and continue | Esc: cancel"]
+			grid.hint(), " | F/G: turn | Enter: apply | Space: apply and continue | Esc: cancel"]

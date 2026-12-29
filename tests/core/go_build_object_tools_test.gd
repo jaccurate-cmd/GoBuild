@@ -489,3 +489,63 @@ func test_meshes_in_scene_leaves_out_placed_scenes() -> void:
 	assert_array(GoBuildObjectTools.meshes_in_scene(mine)).is_equal([mine])
 	_root.set_editable_instance(placed, true)
 	assert_array(GoBuildObjectTools.meshes_in_scene(_root)).is_equal([mine, inside])
+
+
+func test_bake_rotation_moves_nothing_and_leaves_no_rotation() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, _tilted(Vector3(3, 1, 0)))
+	var child: Node3D = _add_plain("Child", node, Vector3(1, 2, 3))
+	var before: PackedVector3Array = _world(node)
+	var child_before: Vector3 = child.global_position
+	GoBuildObjectTools.bake_rotations([node], _undo)
+	_check_same(_world(node), before)
+	assert_vector(child.global_position).is_equal_approx(child_before, Vector3.ONE * 1e-3)
+	assert_bool(node.basis.get_rotation_quaternion().is_equal_approx(Quaternion.IDENTITY)) \
+			.is_true()
+	_undo.history.undo()
+	_check_same(_world(node), before)
+
+
+func test_flip_mirrors_a_parent_and_its_child_in_the_world() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, _tilted(Vector3(3, 1, 0)))
+	var child: GoBuildMeshInstance = _add("B", node, _tilted(Vector3(1, 2, 3)))
+	var nodes: Array[GoBuildMeshInstance] = [node, child]
+	var before: Array = nodes.map(_world)
+	var bounds: AABB = (node.global_transform * node.go_build_mesh.compute_aabb()).merge(
+			child.global_transform * child.go_build_mesh.compute_aabb())
+	GoBuildObjectTools.flip(nodes, Vector3.RIGHT, _undo)
+	for i: int in 2:
+		var expected: PackedVector3Array = before[i].duplicate()
+		for vi: int in expected.size():
+			expected[vi].x = 2.0 * bounds.get_center().x - expected[vi].x
+		_check_same(_world(nodes[i]), expected)
+		# Mirrored, but not inside out.
+		var mesh: GoBuildMesh = nodes[i].go_build_mesh
+		var face: GoBuildFace = mesh.faces[0]
+		assert_bool(mesh.compute_face_normal(face).dot(
+				mesh.compute_centroid(face.vertex_indices)) > 0.0).is_true()
+	_undo.history.undo()
+	for i: int in 2:
+		_check_same(_world(nodes[i]), before[i])
+
+
+func test_copies_follow_each_other() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, _tilted(Vector3(3, 1, 0)))
+	var tree: String = _describe()
+	var copies: Array[GoBuildMeshInstance] = GoBuildObjectTools.copy_nodes([node], 3,
+			func(last: Transform3D) -> Transform3D: return last.translated(Vector3.UP), _undo)
+	assert_int(copies.size()).is_equal(3)
+	assert_vector(copies[2].global_position).is_equal_approx(
+			Vector3(3, 4, 0), Vector3.ONE * 1e-3)
+	assert_object(copies[0].go_build_mesh).is_not_same(copies[1].go_build_mesh)
+	_undo.history.undo()
+	assert_str(_describe()).is_equal(tree)
+
+
+func test_built_alike_finds_moved_and_bent_ones() -> void:
+	var node: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
+	var bent: GoBuildMeshInstance = _add("B", _root, _tilted(Vector3.ONE))
+	bent.go_build_mesh.vertices[0] += Vector3.ONE
+	var other: GoBuildMeshInstance = _add("C", _root, Transform3D.IDENTITY)
+	other.go_build_mesh.faces.pop_back()
+	assert_array(GoBuildObjectTools.built_alike([node], [node, bent, other])) \
+			.contains_exactly([node, bent])

@@ -450,7 +450,9 @@ func _do_operation(operation: Callable) -> void:
 
 ## Switch to [param mode] and keep what is selected, as [method SelectionHelpers.convert_elements]
 ## tells.  Object mode selects no elements, but they come back in the mode after it.
-func switch_mode(mode: SelectionManager.Mode) -> void:
+func switch_mode(
+		mode: SelectionManager.Mode,
+		reach: SelectionHelpers.Reach = SelectionHelpers.Reach.WHOLE) -> void:
 	var from: SelectionManager.Mode = selection.get_mode()
 	if mode == from:
 		return
@@ -459,20 +461,21 @@ func switch_mode(mode: SelectionManager.Mode) -> void:
 	if go_build_mesh == null:
 		return
 	if mode == SelectionManager.Mode.OBJECT:
-		_before_object_mode = {"mode": from, "indices": indices, "faces": _hash_faces()}
+		_before_object_mode = {"mode": from, "indices": indices, "faces": hash_faces()}
 		return
 	if from == SelectionManager.Mode.OBJECT:
-		if _before_object_mode.get("faces") != _hash_faces():
+		if _before_object_mode.get("faces") != hash_faces():
 			return
 		from = _before_object_mode["mode"]
 		indices = _before_object_mode["indices"]
 	if not indices.is_empty():
 		selection.set_selected_elements(
-				SelectionHelpers.convert_elements(go_build_mesh, from, mode, indices))
+				SelectionHelpers.convert_elements(
+						go_build_mesh, from, mode, indices, reach))
 
 
 ## Changes when faces are added, removed or connected differently, but not when they move.
-func _hash_faces() -> int:
+func hash_faces() -> int:
 	return hash(go_build_mesh.faces.map(func(face: GoBuildFace) -> Array[int]:
 			return face.vertex_indices))
 

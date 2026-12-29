@@ -20,6 +20,11 @@ const _OPTIONS_SCRIPT_T   := preload("res://addons/go_build/core/go_build_select
 const _ASSIGN_SCRIPT_T    := preload(
 		"res://addons/go_build/mesh/operations/material_assign_operation.gd")
 
+## Where [method trigger_justify] puts the texture for each button.
+const _SIDES: Dictionary = {
+	"Left": Vector2(0.0, -1.0), "Right": Vector2(1.0, -1.0),
+	"Top": Vector2(-1.0, 0.0), "Bottom": Vector2(-1.0, 1.0), "Center": Vector2(0.5, 0.5)}
+
 var _options := GoBuildSelectionOptions.new()
 
 # Controls — exposed for tests.
@@ -68,35 +73,44 @@ func _ready() -> void:
 		spin.allow_lesser = true
 
 	var align: GridContainer = _add_grid(3)
-	_add_button(align, "To Grid", _on_align_grid_pressed,
+	_add_button(align, "To Grid", trigger_align_grid,
 			"Align the texture to the world axes, so it lines up across faces and objects.\n"
-			+ "Resets scale and offset.")
-	_add_button(align, "To Face", _on_align_face_pressed,
+			+ "Resets scale and offset (Ctrl+Shift+T).")
+	_add_button(align, "To Face", trigger_align_face,
 			"Lay the texture flat on each face, without stretching on slopes.\n"
-			+ "Resets scale and offset.")
-	_add_button(align, "To View", _on_align_view_pressed,
+			+ "Resets scale and offset (Ctrl+Shift+F).")
+	_add_button(align, "To View", trigger_align_view,
 			"Project the texture from the current camera view.\n"
-			+ "Resets scale and offset.")
-	_add_button(align, "\u21ba", _on_rotate_pressed.bind(-1.0),
-			"Turn the texture counter-clockwise by the angle on the right.")
-	_add_button(align, "\u21bb", _on_rotate_pressed.bind(1.0),
-			"Turn the texture clockwise by the angle on the right.")
+			+ "Resets scale and offset (V).")
+	_add_button(align, "\u21ba", trigger_rotate_texture.bind(-1.0),
+			"Turn the texture counter-clockwise by the angle on the right (Alt+Q).")
+	_add_button(align, "\u21bb", trigger_rotate_texture.bind(1.0),
+			"Turn the texture clockwise by the angle on the right (Alt+S).")
 	_angle_spin = _add_spin(align, 1.0, 180.0, 1.0, 90.0, "Angle for the turn buttons.")
 	_angle_spin.suffix = "\u00b0"
 
 	var fit: GridContainer = _add_grid(3)
-	_add_button(fit, "Fit", _on_fit_pressed.bind(Vector2.ONE),
-			"Scale the texture so it covers each selected face exactly.")
-	_add_button(fit, "Fit U", _on_fit_pressed.bind(Vector2.RIGHT),
+	_add_button(fit, "Fit", trigger_fit.bind(Vector2.ONE),
+			"Scale the texture so it covers each selected face exactly\n"
+			+ "(Ctrl+number pad period).")
+	_add_button(fit, "Fit U", trigger_fit.bind(Vector2.RIGHT),
 			"Fit across the texture's width only.")
-	_add_button(fit, "Fit V", _on_fit_pressed.bind(Vector2.DOWN),
+	_add_button(fit, "Fit V", trigger_fit.bind(Vector2.DOWN),
 			"Fit down the texture's height only.")
 	_add_label(fit, "Repeat U/V")
 	_repeat_u_spin = _add_spin(fit, 1.0, 100.0, 1.0, 1.0, "Repeats across the width when fitting.")
 	_repeat_v_spin = _add_spin(fit, 1.0, 100.0, 1.0, 1.0, "Repeats down the height when fitting.")
 
+	var sides: HFlowContainer = HFlowContainer.new()
+	_content.add_child(sides)
+	for side: String in _SIDES:
+		_add_button(sides, side, trigger_justify.bind(_SIDES[side]),
+				"Shift the texture to this side of each selected face\n"
+				+ "(Ctrl+number pad 4, 6, 8, 2 or 5).")
+
 	_as_one_check = _add_check_box(_content, "Treat selection as one",
-			"Fit one texture across all selected faces, wrapped from the first one selected.")
+			"Fit or shift one texture across all selected faces.  Fit wraps it from the first\n"
+			+ "one selected.")
 
 	_wrap_btn = _add_button(_content, "Wrap", _on_wrap_pressed,
 			"Continue the texture of the first selected face over the other selected faces,\n"
@@ -354,17 +368,23 @@ func _run_texture_op(
 			_plugin.get_undo_redo(), merge_mode)
 
 
-func _on_align_grid_pressed() -> void:
+## Shift the texture to a side of the selected faces, see [method TextureAxes.justify].
+func trigger_justify(at: Vector2) -> void:
+	_run_texture_op("Justify Texture",
+			TextureAxes.justify.bind(at, _as_one_check.button_pressed))
+
+
+func trigger_align_grid() -> void:
 	_run_texture_op("Align Texture to Grid", TextureAxes.align_to_grid.bind(
 			_target.global_transform, _target.auto_uv_scale))
 
 
-func _on_align_face_pressed() -> void:
+func trigger_align_face() -> void:
 	_run_texture_op("Align Texture to Face", TextureAxes.align_to_face.bind(
 			_target.global_transform, _target.auto_uv_scale))
 
 
-func _on_align_view_pressed() -> void:
+func trigger_align_view() -> void:
 	var viewport: SubViewport = EditorInterface.get_editor_viewport_3d(0)
 	var camera: Camera3D = viewport.get_camera_3d() if viewport != null else null
 	if camera == null:
@@ -373,12 +393,12 @@ func _on_align_view_pressed() -> void:
 			_target.global_transform, camera.global_transform, _target.auto_uv_scale))
 
 
-func _on_rotate_pressed(direction: float) -> void:
+func trigger_rotate_texture(direction: float) -> void:
 	_run_texture_op("Rotate Texture", TextureAxes.rotate.bind(direction * _angle_spin.value))
 
 
 ## [param axes] is [code]1[/code] for each axis to fit and [code]0[/code] for the others.
-func _on_fit_pressed(axes: Vector2) -> void:
+func trigger_fit(axes: Vector2) -> void:
 	_run_texture_op("Fit Texture", TextureAxes.fit.bind(
 			axes * Vector2(_repeat_u_spin.value, _repeat_v_spin.value),
 			_as_one_check.button_pressed))

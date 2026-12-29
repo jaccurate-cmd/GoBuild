@@ -140,3 +140,19 @@ func test_weld_distance_starts_at_the_same_place_only() -> void:
 	assert_float(d._weld_distance_spin.value).is_equal(0.0)
 	d._weld_distance_spin.value = 0.125   # Finer than what the arrows step by.
 	assert_float(d._weld_distance_spin.value).is_equal_approx(0.125, 1e-6)
+
+
+# ---------------------------------------------------------------------------
+# Bevel button
+# ---------------------------------------------------------------------------
+
+func test_bevel_needs_a_selected_vertex() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	node.selection.set_mode(SelectionManager.Mode.VERTEX)
+	d.set_target(node)
+	d.refresh_buttons()
+	assert_bool(d._bevel_btn.disabled).is_true()
+	node.selection.select_vertex(0)
+	d.refresh_buttons()
+	assert_bool(d._bevel_btn.disabled).is_false()
