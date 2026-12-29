@@ -1,7 +1,7 @@
 ## Inset face(s) operation for [GoBuildMesh].
 ##
 ## Puts a border of even width around the selected faces, which shrink to make room.
-## Selected faces that share an edge are inset together, as one area; others separately.
+## Selected faces that share an edge are inset together, as one area, unless told otherwise.
 ## The border can be divided into several rings.  Textures stay where they are.
 ##
 ## [method GoBuildMesh.rebuild_edges] is called automatically inside [method apply].
@@ -23,13 +23,15 @@ const _TOUCHING: float = 0.001
 ##
 ## Wider than [method max_width], the faces would fold over.  [param extra_rings] divides the
 ## border into that many more rings.  [param transform] is the node's global transform, so
-## that the border is also even on stretched nodes.
+## that the border is also even on stretched nodes.  With [param separate], every face gets
+## a border of its own.
 ##
 ## The faces keep their indices.  Invalid ones are skipped, and nothing changes if
-## [param width] is 0 or the faces have no outline, such as all faces of a box.
+## [param width] is 0 or the faces have no outline, such as all faces of a box together.
 static func apply(
 		mesh: GoBuildMesh, face_indices: Array[int], width: float,
-		extra_rings: int = 0, transform: Transform3D = Transform3D.IDENTITY) -> void:
+		extra_rings: int = 0, transform: Transform3D = Transform3D.IDENTITY,
+		separate: bool = false) -> void:
 	var faces: Array[int] = _valid(mesh, face_indices)
 	if faces.is_empty() or width <= 0.0:
 		return
@@ -38,7 +40,7 @@ static func apply(
 		textures[fi] = TextureAxes.with_axes(mesh, mesh.faces[fi]).clone()
 
 	var walls_from: int = mesh.faces.size()
-	ExtrudeOperation.extrude(mesh, faces, 0.0)
+	ExtrudeOperation.extrude(mesh, faces, 0.0, separate)
 	var moves: Dictionary = _find_moves(mesh, faces, walls_from, transform)
 	if moves.is_empty():
 		mesh.compact_vertices()
@@ -52,7 +54,7 @@ static func apply(
 	for ring: int in extra_rings + 1:
 		if ring > 0:
 			walls_from = mesh.faces.size()
-			ExtrudeOperation.extrude(mesh, faces, 0.0)
+			ExtrudeOperation.extrude(mesh, faces, 0.0, separate)
 		for i: int in faces.size():
 			var corners: Array[int] = mesh.faces[faces[i]].vertex_indices
 			for k: int in corners.size():
@@ -69,15 +71,15 @@ static func apply(
 
 
 ## How wide the border can get before corners of the faces meet, in world units.  0 if the
-## faces have no outline to inset from.
+## faces have no outline to inset from.  See [method apply] for the other parameters.
 static func max_width(
 		mesh: GoBuildMesh, face_indices: Array[int],
-		transform: Transform3D = Transform3D.IDENTITY) -> float:
+		transform: Transform3D = Transform3D.IDENTITY, separate: bool = false) -> float:
 	var faces: Array[int] = _valid(mesh, face_indices)
 	if faces.is_empty():
 		return 0.0
 	var work: GoBuildMesh = mesh.copy()
-	ExtrudeOperation.extrude(work, faces, 0.0)
+	ExtrudeOperation.extrude(work, faces, 0.0, separate)
 	var moves: Dictionary = _find_moves(work, faces, mesh.faces.size(), transform)
 	if moves.is_empty():
 		return 0.0

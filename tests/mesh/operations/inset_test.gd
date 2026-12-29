@@ -100,6 +100,30 @@ func test_faces_that_touch_get_one_border() -> void:
 	assert_bool(mesh.is_manifold()).is_true()
 
 
+func test_separate_faces_each_get_a_border() -> void:
+	var mesh: GoBuildMesh = PlaneGenerator.generate(4.0, 2.0, 1, 0)
+	assert_float(InsetOperation.max_width(mesh, [0, 1], Transform3D.IDENTITY, true)) \
+			.is_equal_approx(1.0, 0.002)
+	InsetOperation.apply(mesh, [0, 1], 0.25, 1, Transform3D.IDENTITY, true)
+	assert_int(mesh.faces.size()).is_equal(2 * (1 + 4 * 2))
+	for fi: int in 2:
+		assert_vector(_size(_corners(mesh, fi))).is_equal_approx(
+				Vector3(1.5, 0.0, 1.5), Vector3.ONE * 1e-4)
+	assert_float(_area(mesh)).is_equal_approx(8.0, 1e-3)
+	assert_bool(mesh.is_manifold()).is_true()
+
+
+func test_a_whole_box_can_be_inset_separately() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	var closed: bool = mesh.is_closed()
+	InsetOperation.apply(mesh, _all(mesh), 0.25, 0, Transform3D.IDENTITY, true)
+	assert_int(mesh.faces.size()).is_equal(6 * 5)
+	assert_float(_area(mesh)).is_equal_approx(24.0, 1e-3)
+	assert_bool(mesh.is_closed()).is_equal(closed)
+	for fi: int in 6:
+		assert_float(mesh.compute_face_area(mesh.faces[fi])).is_equal_approx(2.25, 1e-3)
+
+
 func test_a_border_around_a_corner_stays_on_both_walls() -> void:
 	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
 	var faces: Array[int] = _facing(mesh, [Vector3.RIGHT, Vector3.BACK] as Array[Vector3])

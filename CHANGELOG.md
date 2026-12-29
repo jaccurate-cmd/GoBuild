@@ -243,9 +243,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Changed
 - **Inset makes an even border**, with a width in metres that snaps to the grid. It used to
   shrink each face by a percentage, so long faces got uneven borders. Selected faces that share
-  an edge get one border together, **Inset rings** (or the wheel) divides it, and textures stay
-  where they are. It stops before faces fold over, so it no longer shrinks a face to a point.
-  `InsetOperation.apply` takes the width, the extra rings and the node's transform
+  an edge get one border together, or each its own with **Separate borders**. **Inset rings**
+  (or the wheel) divides it, and textures stay where they are. It stops before faces fold
+  over, so it no longer shrinks a face to a point.
+  `InsetOperation.apply` takes the width, the extra rings, the node's transform
+  and whether to inset faces separately
 - **Planar UVs are measured from the mesh origin** instead of restarting on each face, so
   textures run on across neighbouring faces. Planar faces that are re-projected can shift
 - **Planar and Box UVs place textures upright** and match "To Grid" in the Face Texture

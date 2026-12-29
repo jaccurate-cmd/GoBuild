@@ -22,7 +22,6 @@ const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _WELD_SCRIPT := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
-const _HE_GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge_graph.gd")
 
 
 ## Extrude the faces at [param face_indices] on [param mesh] by [param distance].
@@ -39,8 +38,11 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int], distance: float) 
 
 
 ## Like [method apply], but keeps the vertices that are no longer used and leaves the
-## mesh's edges out of date, to extrude several times in a row.
-static func extrude(mesh: GoBuildMesh, face_indices: Array[int], distance: float) -> void:
+## mesh's edges out of date, to extrude several times in a row.  With [param separate],
+## faces that share an edge do not stay joined, and each gets walls all around.
+static func extrude(
+		mesh: GoBuildMesh, face_indices: Array[int], distance: float,
+		separate: bool = false) -> void:
 	var selected: Dictionary = {}   # face index → id of its first corner
 	var corner_count: int = 0
 	for fi: int in face_indices:
@@ -52,11 +54,12 @@ static func extrude(mesh: GoBuildMesh, face_indices: Array[int], distance: float
 		return
 
 	# Work from faces rather than a possibly stale edge list.
-	var edge_uses: Dictionary = {}   # edge key → Array of [face index, corner]
+	var edge_uses: Dictionary = {}   # edge, and its face if separate → [[face index, corner], …]
 	for fi: int in selected:
 		var ring: Array[int] = mesh.faces[fi].vertex_indices
 		for k: int in ring.size():
-			var key: int = GoBuildHalfEdgeGraph.edge_key(ring[k], ring[(k + 1) % ring.size()])
+			var next: int = ring[(k + 1) % ring.size()]
+			var key := Vector3i(mini(ring[k], next), maxi(ring[k], next), fi if separate else -1)
 			if not edge_uses.has(key):
 				edge_uses[key] = []
 			(edge_uses[key] as Array).append([fi, k])

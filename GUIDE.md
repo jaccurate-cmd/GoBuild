@@ -189,9 +189,10 @@ In **Edge** mode, select the open edges around two openings and press **Alt+B**,
 
 ### Insetting faces
 
-In **Face** mode, select faces and press **Inset** in the **Face** drawer, or hold **Shift** and drag a handle of the Scale gizmo, to put a border around them, such as the frame of a window. The border has the same width all around, in metres. Faces that share an edge get one border together, also around a corner; to give each its own, inset them one at a time. The texture stays where it is.
+In **Face** mode, select faces and press **Inset** in the **Face** drawer, or hold **Shift** and drag a handle of the Scale gizmo, to put a border around them, such as the frame of a window. The border has the same width all around, in metres. Faces that share an edge get one border together, also around a corner. The texture stays where it is.
 
 - **Inset rings** in the drawer, or the wheel while you set the width with the button, divides the border into more rings.
+- **Separate borders** in the drawer gives every selected face its own border, such as for a row of panels or windows. Turn it on before you start.
 - The width snaps to the grid. Hold **Ctrl** for any width.
 - The border stops growing where corners would meet. On faces divided into small ones that is after one of those, so dissolve them first for a wide border.
 

@@ -107,3 +107,22 @@ func test_all_buttons_enabled_with_one_face_selected() -> void:
 	assert_bool(d._inset_btn.disabled).is_false()
 	assert_bool(d._subdivide_btn.disabled).is_false()
 	assert_bool(d._flip_btn.disabled).is_false()
+
+
+func test_inset_uses_separate_borders_and_rings_from_the_drawer() -> void:
+	var d := _make_drawer()
+	var node := _make_node()
+	add_child(node)
+	node.go_build_mesh = PlaneGenerator.generate(4.0, 2.0, 1, 0)
+	node.selection.set_mode(SelectionManager.Mode.FACE)
+	node.selection.set_selected_faces([0, 1] as Array[int])
+	d.set_target(node)
+	var snapshot: Dictionary = node.go_build_mesh.take_snapshot()
+	for separate: bool in [false, true]:
+		d._inset_separate_check.button_pressed = separate
+		d._inset_rings_spin.value = 0
+		var preview: GoBuildParamPreview = d.prepare_inset()
+		preview.wheel_fn.call(1, false)
+		preview.apply_fn.call(0.25)
+		assert_int(node.go_build_mesh.faces.size()).is_equal(2 + 2 * (8 if separate else 6))
+		node.go_build_mesh.restore_snapshot(snapshot)

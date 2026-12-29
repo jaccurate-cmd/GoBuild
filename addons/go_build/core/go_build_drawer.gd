@@ -186,6 +186,16 @@ func _add_spin_box(
 	return spin_box
 
 
+## Add a [CheckBox] to [param parent].
+func _add_check_box(parent: Control, text: String, tooltip: String) -> CheckBox:
+	var check := CheckBox.new()
+	check.text = text
+	check.add_theme_font_size_override("font_size", 11)
+	check.tooltip_text = tooltip
+	parent.add_child(check)
+	return check
+
+
 ## Register [param btn] so [method refresh_buttons] will enable it when
 ## [param condition].call() returns [code]true[/code] and disable it otherwise.
 ## Call once per button inside [method Node._ready], after each button is added

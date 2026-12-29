@@ -95,7 +95,7 @@ func _ready() -> void:
 	_repeat_u_spin = _add_spin(fit, 1.0, 100.0, 1.0, 1.0, "Repeats across the width when fitting.")
 	_repeat_v_spin = _add_spin(fit, 1.0, 100.0, 1.0, 1.0, "Repeats down the height when fitting.")
 
-	_as_one_check = _add_check(_content, "Treat selection as one",
+	_as_one_check = _add_check_box(_content, "Treat selection as one",
 			"Fit one texture across all selected faces, wrapped from the first one selected.")
 
 	_wrap_btn = _add_button(_content, "Wrap", _on_wrap_pressed,
@@ -105,11 +105,11 @@ func _ready() -> void:
 
 	var locks: GridContainer = _add_grid(2)
 	_lock_checks = {
-		&"lock_moving": _add_check(locks, "Lock moving",
+		&"lock_moving": _add_check_box(locks, "Lock moving",
 				"Faces take their textures along when you move or rotate them.\n"
 				+ "Otherwise they slide through the texture.\n"
 				+ "Faces that only move in part are never stretched."),
-		&"lock_scaling": _add_check(locks, "Lock scaling",
+		&"lock_scaling": _add_check_box(locks, "Lock scaling",
 				"Textures grow and shrink with the faces you scale.\n"
 				+ "Otherwise they keep their size."),
 	}
@@ -141,30 +141,21 @@ func _add_hotspot_controls() -> void:
 			+ "Press again for the next part that suits them equally well.")
 	var checks: GridContainer = _add_grid(2)
 	_hotspot_checks = {
-		HotspotMapping.Option.CONNECT: _add_check(checks, "Connect faces",
+		HotspotMapping.Option.CONNECT: _add_check_box(checks, "Connect faces",
 				"Give faces that are smoothly joined, or lie in one plane, one part together.\n"
 				+ "Otherwise each face gets its own."),
-		HotspotMapping.Option.TILE: _add_check(checks, "Tile",
+		HotspotMapping.Option.TILE: _add_check_box(checks, "Tile",
 				"Repeat parts that allow it along the face, instead of stretching them."),
-		HotspotMapping.Option.CONFORM: _add_check(checks, "Fill corners",
+		HotspotMapping.Option.CONFORM: _add_check_box(checks, "Fill corners",
 				"Bend the texture on uneven four-sided faces, and along curved rows of them,\n"
 				+ "so it fills their corners."),
-		HotspotMapping.Option.MIRROR_U: _add_check(checks, "Mirror U",
+		HotspotMapping.Option.MIRROR_U: _add_check_box(checks, "Mirror U",
 				"Mirror some of the faces, at random, across the texture's width."),
-		HotspotMapping.Option.MIRROR_V: _add_check(checks, "Mirror V",
+		HotspotMapping.Option.MIRROR_V: _add_check_box(checks, "Mirror V",
 				"Mirror some of the faces, at random, down the texture's height."),
 	}
 	_hotspot_checks[HotspotMapping.Option.CONNECT].button_pressed = true
 	_hotspot_checks[HotspotMapping.Option.CONFORM].button_pressed = true
-
-
-func _add_check(parent: Control, text: String, tooltip: String) -> CheckBox:
-	var check := CheckBox.new()
-	check.text = text
-	check.add_theme_font_size_override("font_size", 11)
-	check.tooltip_text = tooltip
-	parent.add_child(check)
-	return check
 
 
 func _add_grid(columns: int) -> GridContainer:

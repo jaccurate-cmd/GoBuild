@@ -52,6 +52,7 @@ var _extrude_btn:   Button = null
 var _along_path_btn: Button = null
 var _inset_btn:     Button = null
 var _inset_rings_spin: SpinBox = null
+var _inset_separate_check: CheckBox = null
 var _subdivide_btn: Button = null
 var _flip_btn:      Button = null
 var _dissolve_btn:    Button = null
@@ -92,8 +93,9 @@ func _ready() -> void:
 
 	_inset_btn = _op_button("Inset",
 		"Put a border of even width around selected face(s), in metres.  Faces that\n"
-		+ "share an edge get one border together.  Drag sets the width, the wheel\n"
-		+ "divides the border into rings.  It stops where corners would meet.\n"
+		+ "share an edge get one border together, unless Separate borders is on.\n"
+		+ "Drag sets the width, the wheel divides the border into rings.  It stops\n"
+		+ "where corners would meet.\n"
 		+ "Requires Face mode with \u22651 face selected.")
 	_inset_btn.pressed.connect(_on_inset_pressed)
 	grid.add_child(_inset_btn)
@@ -169,6 +171,8 @@ func _ready() -> void:
 
 	_inset_rings_spin = _add_spin_box(grid, "Inset rings:", 0, 32, 1,
 			"Extra rings in the border of an inset.  0 = one plain border.")
+	_inset_separate_check = _add_check_box(_content, "Separate borders",
+			"Inset gives every selected face its own border, also where faces share an edge.")
 
 	_path_bar = GoBuildPreviewBar.new("Extrude the faces", "Leave the mesh as it was")
 	_path_bar.applied.connect(_on_path_applied)
@@ -431,11 +435,14 @@ func prepare_inset() -> GoBuildParamPreview:
 		return null
 	var node: GoBuildMeshInstance = _target
 	var faces: Array[int] = node.selection.get_selected_faces()
+	# Kept for the whole preview, as the widest border depends on it.
+	var separate: bool = _inset_separate_check.button_pressed
 	var widest: float = InsetOperation.max_width(
-			node.go_build_mesh, faces, node.global_transform)
+			node.go_build_mesh, faces, node.global_transform, separate)
 	if widest <= 0.0:
 		push_warning("GoBuild: cannot inset. The selected faces are too small, or go all the "
-				+ "way around, so there is no edge to inset from. Leave one of them out.")
+				+ "way around, so there is no edge to inset from. Leave one of them out, or "
+				+ "turn on Separate borders.")
 		return null
 
 	var preview := GoBuildParamPreview.new()
@@ -448,7 +455,7 @@ func prepare_inset() -> GoBuildParamPreview:
 	preview.snap_to_grid = true
 	preview.apply_fn    = func(width: float) -> void:
 		InsetOperation.apply(node.go_build_mesh, faces, width,
-				int(_inset_rings_spin.value), node.global_transform)
+				int(_inset_rings_spin.value), node.global_transform, separate)
 	preview.wheel_fn    = func(direction: int, _alt: bool) -> void:
 		_inset_rings_spin.value += direction
 	preview.wheel_hint  = "Wheel: extra rings"
