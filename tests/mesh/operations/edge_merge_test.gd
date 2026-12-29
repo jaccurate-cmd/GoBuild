@@ -322,6 +322,48 @@ func test_merge_edges_joins_every_touching_pair_and_leaves_the_rest() -> void:
 	assert_bool(mesh.is_manifold()).is_true()
 
 
+func test_snapping_moves_only_the_first_edge_and_does_not_join() -> void:
+	for reverse: bool in [false, true]:
+		var mesh := _make_gapped_quads()
+		var from: int = mesh.find_edge(4, 7)
+		var to: int = mesh.find_edge(1, 2)
+		if reverse:
+			var edge: GoBuildEdge = mesh.edges[from]
+			var end: int = edge.vertex_a
+			edge.vertex_a = edge.vertex_b
+			edge.vertex_b = end
+		var old: Array[Vector3] = mesh.vertices.duplicate()
+		var targets: Dictionary = EdgeMergeOperation.snap_targets(mesh, from, to)
+		assert_array(targets.keys()).contains_exactly_in_any_order([4, 7])
+		for vi: int in targets:
+			# Each end goes to the closer end of the other edge.
+			var other: int = 1 if old[vi].distance_to(old[1]) < old[vi].distance_to(old[2]) else 2
+			assert_vector(targets[vi]).is_equal(old[other])
+			mesh.vertices[vi] = targets[vi]
+		mesh.rebuild_edges()
+		assert_int(mesh.vertices.size()).is_equal(8)
+		assert_int(mesh.find_unjoined_edges().size()).is_equal(2)
+		# There already.
+		assert_dict(EdgeMergeOperation.snap_targets(mesh, from, to)).is_empty()
+		assert_bool(EdgeMergeOperation.merge_edges(mesh, [from, to])).is_true()
+		assert_int(mesh.vertices.size()).is_equal(6)
+
+
+func test_snapping_edges_that_share_a_corner_moves_the_other_end() -> void:
+	var mesh := _make_gapped_quads()
+	WeldOperation.apply_remap_and_clean(mesh, {4: 1})
+	var targets: Dictionary = EdgeMergeOperation.snap_targets(
+			mesh, mesh.find_edge(1, 2), mesh.find_edge(1, 6))
+	assert_dict(targets).is_equal({2: mesh.vertices[6]})
+
+
+func test_snapping_does_not_collapse_a_face() -> void:
+	var mesh := _make_gapped_quads()
+	# Opposite sides, and sides that share a corner.
+	for to: int in [mesh.find_edge(2, 3), mesh.find_edge(1, 2)]:
+		assert_dict(EdgeMergeOperation.snap_targets(mesh, mesh.find_edge(0, 1), to)).is_empty()
+
+
 func test_merge_edges_rejects_edges_of_the_same_face() -> void:
 	var mesh := _make_gapped_quads()
 	var picks: Array[int] = [mesh.find_edge(0, 1), mesh.find_edge(2, 3)]

@@ -1711,6 +1711,8 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Dissolve", 27)
 				if sel.get_selected_edges().size() >= 2:
 					popup.add_item("Merge Edges", 28)
+				if sel.get_selected_edges().size() == 2:
+					popup.add_item("Snap First to Second  (I)", 79)
 				popup.add_item("Merge Line (Collinear)", 29)
 				popup.add_separator()
 				popup.add_item("Hard Edge", 24)
@@ -1730,6 +1732,8 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_separator()
 				popup.add_item("Detach  (D)", 60)
 				popup.add_item("Duplicate  (Shift+D)", 61)
+				popup.add_item("Copy  (Ctrl+C)", 76)
+				popup.add_item("Cut  (Ctrl+X)", 77)
 				if not ThickenOperation.sheet_faces(
 						edited_node.go_build_mesh, sel.get_selected_faces()).is_empty():
 					popup.add_item("Thicken  (G)", 62)
@@ -1747,6 +1751,8 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_separator()
 				popup.add_item("Delete", 10)
 
+			if _panel != null and _panel.can_paste():
+				popup.add_item("Paste  (Ctrl+V)", 78)
 			if edited_node.go_build_mesh != null and edited_node.go_build_mesh.has_hidden_faces():
 				popup.add_item("Unhide All  (Alt+H)", 65)
 
@@ -1864,6 +1870,15 @@ func _on_context_menu_pressed(
 		61:  # Duplicate
 			if _panel != null:
 				_panel.trigger_duplicate()
+		76:  # Copy
+			if _panel != null:
+				_panel.trigger_copy()
+		77:  # Cut
+			if _panel != null:
+				_panel.trigger_cut_out()
+		78:  # Paste
+			if _panel != null:
+				_panel.trigger_paste()
 		63:  # Hide
 			if _panel != null:
 				_panel.trigger_hide()
@@ -1890,6 +1905,9 @@ func _on_context_menu_pressed(
 		28:  # Merge two selected edges
 			if _panel != null:
 				_panel.trigger_merge_edges()
+		79:  # Snap the first selected edge to the second
+			if _panel != null:
+				_panel.trigger_snap_edges()
 		29:  # Merge collinear edges
 			if _panel != null:
 				_panel.trigger_merge_line()

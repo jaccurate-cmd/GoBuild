@@ -37,6 +37,8 @@ const _GENERAL_DRAWER_SCRIPT   := \
 		preload("res://addons/go_build/core/go_build_general_drawer.gd")
 const _OBJECT_DRAWER_SCRIPT    := \
 		preload("res://addons/go_build/core/go_build_object_drawer.gd")
+const _PROJECTION_DRAWER_SCRIPT := \
+		preload("res://addons/go_build/core/go_build_projection_drawer.gd")
 const _SELECTION_DRAWER_SCRIPT := \
 		preload("res://addons/go_build/core/go_build_selection_drawer.gd")
 const _MATERIAL_TOOLS_SCRIPT   := \
@@ -68,6 +70,7 @@ var _surface_drawer:  GoBuildSurfaceDrawer  = null
 var _materials_drawer: GoBuildMaterialsDrawer = null
 var _general_drawer:  GoBuildGeneralDrawer  = null
 var _object_drawer:   GoBuildObjectDrawer   = null
+var _projection_drawer: GoBuildProjectionDrawer = null
 var _selection_drawer: GoBuildSelectionDrawer = null
 var _material_tools_drawer: GoBuildMaterialToolsDrawer = null
 var _uv_panel:        GoBuildUvPanel        = null
@@ -78,7 +81,7 @@ var _uv_panel:        GoBuildUvPanel        = null
 func _drawers() -> Array[GoBuildDrawer]:
 	return [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
 			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
-			_selection_drawer, _object_drawer, _material_tools_drawer]
+			_selection_drawer, _object_drawer, _projection_drawer, _material_tools_drawer]
 
 
 ## Called by the owning [EditorPlugin] immediately after the panel is docked.
@@ -175,6 +178,9 @@ func _ready() -> void:
 
 	_object_drawer = GoBuildObjectDrawer.new()
 	add_child(_object_drawer)
+
+	_projection_drawer = GoBuildProjectionDrawer.new()
+	add_child(_projection_drawer)
 
 	_vertex_drawer = GoBuildVertexDrawer.new()
 	add_child(_vertex_drawer)
@@ -348,7 +354,8 @@ func trigger_drop() -> bool:
 
 func handle_preview_key(key: InputEventKey) -> bool:
 	return (_object_drawer != null and _object_drawer.handle_preview_key(key)) \
-			or (_face_drawer != null and _face_drawer.handle_preview_key(key))
+			or (_face_drawer != null and _face_drawer.handle_preview_key(key)) \
+			or (_projection_drawer != null and _projection_drawer.handle_preview_key(key))
 
 func trigger_hard_edge() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_hard_edge()
@@ -358,6 +365,9 @@ func trigger_soft_edge() -> void:
 
 func trigger_merge_edges() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_merge()
+
+func trigger_snap_edges() -> void:
+	if _edge_drawer != null: _edge_drawer.trigger_snap()
 
 func trigger_merge_line() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_merge_line()
@@ -415,6 +425,18 @@ func trigger_detach() -> void:
 
 func trigger_duplicate() -> void:
 	if _face_drawer != null: _face_drawer.trigger_duplicate()
+
+func trigger_copy() -> void:
+	if _face_drawer != null: _face_drawer.trigger_copy()
+
+func trigger_cut_out() -> void:
+	if _face_drawer != null: _face_drawer.trigger_cut_out()
+
+func trigger_paste() -> void:
+	if _face_drawer != null: _face_drawer.trigger_paste()
+
+func can_paste() -> bool:
+	return _face_drawer != null and _face_drawer.can_paste()
 
 func trigger_thicken() -> void:
 	if _face_drawer != null: _face_drawer.trigger_thicken()
@@ -667,6 +689,7 @@ func set_uv_panel(panel: GoBuildUvPanel) -> void:
 ## End the previews that go back to an older mesh later, before something else changes it.
 func end_previews() -> void:
 	_uv_drawer.cancel_preview()
+	_projection_drawer.cancel_preview()
 	_general_drawer.commit_auto_uv_params()
 
 

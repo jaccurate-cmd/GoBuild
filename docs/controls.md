@@ -117,15 +117,18 @@ needing to click a panel button.
 | `Alt+B` | Edge mode | Bridge in steps along a curve. Drag curve, wheel steps, `Alt`+wheel twist | ✅ |
 | `M` | Vertex mode | Merge vertices (submenu: at center / at cursor / by distance) | 📋 |
 | `M` | Edge mode | Merge the two selected edges, or every touching pair of more | ✅ |
+| `I` | Edge mode | Snap the edge selected first onto the one selected second, without joining them | ✅ |
 | `Ctrl+B` | Edge mode | Bevel selected edges | 📋 |
 | `Ctrl+R` | Any | Loop cut — insert edge loop on hovered quad ring | 📋 |
 | `K` | Any | Cut (knife) — click points to divide the faces between them. In the tool: `Enter` apply, `Space` apply and continue, `Backspace` / `Ctrl+Z` take back a point, `Esc` cancel, `Ctrl` no snap, `Shift` line up with the last point | ✅ |
 | `Shift+X` | Any | Clip — slice the mesh, or only the faces selected in Face mode, along a drawn line. In the tool: `Shift+X` front / back / both as two meshes / both as one mesh, `C` cap, `Enter` apply, `Space` apply and continue, `Esc` cancel, `Ctrl` no snap | ✅ |
 | `Shift+M` | Any | Mirror — mirror the mesh across a drawn line. In the tool: `Shift+X` new copy / join front / join back; other keys as in Clip | ✅ |
+| `Enter` / `Esc` / `Space` | Any mode, during a Project Mesh preview | Apply / cancel / project again from the present view | ✅ |
 | `Enter` / `Esc` / `X` | Object, during a boolean preview | Apply / cancel / swap the two meshes | ✅ |
 | Drag a side handle | Object | Resize the mesh; `Ctrl` no snap, `Esc` / right-click cancel | ✅ |
 | `[` / `]` | Any | Finer / coarser grid | ✅ |
 | `D` / `Shift+D` | Face mode | Detach selected faces from the mesh / duplicate them in place | ✅ |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Face mode | Copy / cut / paste faces, also into another mesh or scene | ✅ |
 | Click, `Space`, `Backspace`, `Enter` | While drawing walls | Add a point, begin a new line, take back a point, build. Drag a point to move it, or the middle of a wall to bend it into a curve, `Shift`+wheel raises or lowers the next points, or a point that is held with the left button, `Ctrl+Z` undoes a step, `Ctrl` no snap, `Esc` cancel | ✅ |
 | `G` | Edge mode | Slide selected edges along the faces beside them, and merge them with the edges at the end of the way; `Ctrl` snaps to tenths of the way | ✅ |
 | `Y` | Edge mode | Bend selected edges into an arch. Drag height, wheel steps, `Alt`+wheel offset | ✅ |
@@ -192,7 +195,7 @@ Right-clicking on a selection opens a `PopupMenu` at the cursor with context-sen
 |---|---|
 | **Object** | Select All, Deselect All, Reset Transform, Enter Edit Mode |
 | **Vertex** | Merge (submenu), Delete, Duplicate, Select Loop, Select All |
-| **Edge** | Bevel, Loop Cut, Bridge, Bridge Steps, Slide, Arch, Extrude Edge, Rip, Dissolve, Merge Edges, Merge Line, Hard/Soft Edge, Delete, Select Loop, Select Ring, Select All |
+| **Edge** | Bevel, Loop Cut, Bridge, Bridge Steps, Slide, Arch, Extrude Edge, Rip, Dissolve, Merge Edges, Snap First to Second, Merge Line, Hard/Soft Edge, Delete, Select Loop, Select Ring, Select All |
 | **Face** | Extrude, Inset, Flip Normals, Delete, Subdivide, Auto UV (Planar), Assign Material, Select All |
 
 ### Implementation

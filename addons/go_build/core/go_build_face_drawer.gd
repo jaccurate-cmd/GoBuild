@@ -42,6 +42,9 @@ const _PATH_PREVIEW_SCRIPT_F := \
 		preload("res://addons/go_build/core/go_build_path_preview.gd")
 const _BAR_SCRIPT_F := preload("res://addons/go_build/core/go_build_preview_bar.gd")
 const _TOOLS_SCRIPT_F := preload("res://addons/go_build/core/go_build_object_tools.gd")
+const _DELETE_SCRIPT_F := \
+		preload("res://addons/go_build/mesh/operations/delete_operation.gd")
+const _CLIPBOARD_SCRIPT_F := preload("res://addons/go_build/core/go_build_face_clipboard.gd")
 
 const _EXTRUDE_DEFAULT_DISTANCE: float = 0.5
 const _INSET_DEFAULT_WIDTH: float = 0.1
@@ -59,6 +62,9 @@ var _dissolve_btn:    Button = null
 var _triangulate_btn: Button = null
 var _detach_btn:      Button = null
 var _duplicate_btn:   Button = null
+var _copy_btn:        Button = null
+var _cut_btn:         Button = null
+var _paste_btn:       Button = null
 var _thicken_btn:     Button = null
 var _hide_btn:        Button = null
 var _hide_others_btn: Button = null
@@ -66,6 +72,7 @@ var _unhide_btn:      Button = null
 var _path_bar:        GoBuildPreviewBar = null
 
 var _path_preview := GoBuildPathPreview.new()
+var _clipboard := GoBuildFaceClipboard.new()
 
 
 func _ready() -> void:
@@ -142,6 +149,25 @@ func _ready() -> void:
 	_duplicate_btn.pressed.connect(_on_duplicate_pressed)
 	grid.add_child(_duplicate_btn)
 	_register_op(_duplicate_btn, _cond_face_any)
+
+	_copy_btn = _op_button("Copy",
+		"Copy selected face(s), to paste them into this mesh or another one (Ctrl+C).")
+	_copy_btn.pressed.connect(trigger_copy)
+	grid.add_child(_copy_btn)
+	_register_op(_copy_btn, _cond_face_any)
+
+	_cut_btn = _op_button("Cut",
+		"Copy selected face(s) and delete them from the mesh (Ctrl+X).")
+	_cut_btn.pressed.connect(trigger_cut_out)
+	grid.add_child(_cut_btn)
+	_register_op(_cut_btn, _cond_face_any)
+
+	_paste_btn = _op_button("Paste",
+		"Add the copied face(s) to this mesh and select them, ready to be moved (Ctrl+V).\n"
+		+ "They go where they were in the mesh they are from, seen from its origin.")
+	_paste_btn.pressed.connect(trigger_paste)
+	grid.add_child(_paste_btn)
+	_register_op(_paste_btn, can_paste)
 
 	_thicken_btn = _op_button("Thicken",
 		"Give selected flat sheets a back and sides, then drag to set the thickness (G).\n"
@@ -235,6 +261,39 @@ func trigger_detach() -> void:
 ## Equivalent to pressing the Duplicate button.
 func trigger_duplicate() -> void:
 	_on_duplicate_pressed()
+
+
+## Copy the selected faces.
+func trigger_copy() -> void:
+	if _cond_face_any():
+		_clipboard.copy(_target, _target.selection.get_selected_faces())
+		refresh_buttons()
+
+
+## Copy the selected faces and delete them.
+func trigger_cut_out() -> void:
+	if not _cond_face_any() or _plugin == null:
+		return
+	trigger_copy()
+	var faces: Array[int] = _target.selection.get_selected_faces()
+	_run_op("Cut Faces", func(mesh: GoBuildMesh): DeleteOperation.apply_faces(mesh, faces))
+
+
+## Add the copied faces to the mesh and select them.
+func trigger_paste() -> void:
+	if not can_paste() or _plugin == null:
+		return
+	var faces: GoBuildMesh = _clipboard.faces_for(_target)
+	var added: Array[int] = []
+	_run_op("Paste Faces", func(mesh: GoBuildMesh):
+			added.assign(GoBuildFaceClipboard.add_to(mesh, faces)))
+	_make_select_faces_fn(_target, added).call()
+
+
+## Whether faces were copied and there is a mesh in Face mode to add them to.
+func can_paste() -> bool:
+	return not _clipboard.is_empty() and _target != null and _target.go_build_mesh != null \
+			and _target.selection.get_mode() == SelectionManager.Mode.FACE
 
 
 ## Equivalent to pressing the Thicken button.

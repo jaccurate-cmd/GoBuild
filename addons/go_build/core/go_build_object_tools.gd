@@ -132,7 +132,7 @@ static func merge(nodes: Array[GoBuildMeshInstance], ur: Object) -> GoBuildMeshI
 		return target
 	var parts: Array[Array] = []
 	for source: GoBuildMeshInstance in _deepest_first(nodes, target):
-		parts.append([_mesh_for_merge(source, target), placement(source, target)])
+		parts.append([mesh_for_merge(source, target), placement(source, target)])
 	_replace("Merge Meshes", nodes, target, ur, func(mesh: GoBuildMesh) -> void:
 		for part: Array in parts:
 			MergeMeshesOperation.apply(mesh, part[0], part[1]))
@@ -164,11 +164,11 @@ static func combined_mesh(
 		first: GoBuildMeshInstance, second: GoBuildMeshInstance,
 		mode: BooleanOperation.Mode) -> GoBuildMesh:
 	var target: GoBuildMeshInstance = node_to_keep([first, second])
-	var result: GoBuildMesh = _mesh_for_merge(first, target)
+	var result: GoBuildMesh = mesh_for_merge(first, target)
 	if first != target:
 		TransformOperation.apply(result, placement(first, target))
 	var cutter: GoBuildMesh = second.go_build_mesh if _is_textured_alike(second, target) \
-			else _mesh_for_merge(second, target)
+			else mesh_for_merge(second, target)
 	BooleanOperation.apply(result, cutter, placement(second, target), mode)
 	return result
 
@@ -237,7 +237,7 @@ static func _deepest_first(
 
 ## A copy of [param source]'s mesh whose faces remember how it was textured, if
 ## [param target] would texture them another way.
-static func _mesh_for_merge(
+static func mesh_for_merge(
 		source: GoBuildMeshInstance, target: GoBuildMeshInstance) -> GoBuildMesh:
 	var mesh: GoBuildMesh = source.go_build_mesh.copy()
 	if _is_textured_alike(source, target):

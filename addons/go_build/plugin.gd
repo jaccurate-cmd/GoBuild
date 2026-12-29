@@ -830,7 +830,7 @@ func _handle_grid_in_global(key: InputEventKey) -> bool:
 	return true
 
 
-## Handle the keys of the boolean and path previews.  Global because no single node is edited
+## Handle the keys of the previews that the panel shows.  Global because no single node is edited
 ## meanwhile, and because a click on one of its buttons leaves the focus in the panel,
 ## where Enter would press that button again.
 func _handle_preview_in_global(key: InputEventKey) -> bool:
@@ -845,6 +845,10 @@ func _handle_face_in_global(key: InputEventKey) -> bool:
 	match key.get_keycode_with_modifiers():
 		KEY_D:                  _panel.trigger_detach()
 		KEY_MASK_SHIFT | KEY_D: _panel.trigger_duplicate()
+		# Also without a selection, or they would copy or cut the whole node.
+		KEY_MASK_CTRL | KEY_C:  _panel.trigger_copy()
+		KEY_MASK_CTRL | KEY_X:  _panel.trigger_cut_out()
+		KEY_MASK_CTRL | KEY_V when _panel.can_paste(): _panel.trigger_paste()
 		KEY_G:                  _panel.trigger_thicken()
 		KEY_MASK_ALT | KEY_X:   _panel.trigger_extrude_along_path()
 		KEY_H:                  _panel.trigger_hide()
@@ -863,6 +867,7 @@ func _handle_edge_in_global(key: InputEventKey) -> bool:
 	match key.get_keycode_with_modifiers():
 		KEY_Y:                _panel.trigger_arch()
 		KEY_G:                _panel.trigger_slide()
+		KEY_I:                _panel.trigger_snap_edges()
 		KEY_MASK_ALT | KEY_B: _panel.trigger_bridge_steps()
 		_:                    return false
 	return true

@@ -20,6 +20,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Snap** edges (`I` in Edge mode): moves the edge you selected first exactly onto the one
+  you selected second. Press `M` afterwards to join them
+- **Copy**, **Cut** and **Paste** faces (`Ctrl+C`, `Ctrl+X`, `Ctrl+V` in Face mode), within a
+  mesh, into another one, or into another scene. They keep their materials, textures and size
+- **Project Mesh** drawer: moves the selected vertices, or whole meshes, onto the surface of
+  what else is in the scene, along the view, their normals or straight down. With offsets and a
+  live preview. Needs Godot 4.5 or later
 - Switching modes keeps the selection: faces become their edges or corners, edges their ends,
   and the other way round what is selected completely. After Object mode it comes back
 - A click on a handle, without dragging it, selects what is under it

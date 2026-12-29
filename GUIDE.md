@@ -246,6 +246,18 @@ Colours are painted onto vertices and blend across the faces between them, so a 
 - **Alt + S** and **Alt + D** with the mouse change the size and strength. **Alt**-click picks up a colour.
 - Faces that share corners share their colours too, so painting a selected face also tints the edges of the faces joined to it.
 
+### Snapping edges together
+
+In **Edge** mode, click the edge that should move, **Shift + click** the edge it should go to, and press **I**, or **Snap** in the **Edge** drawer. The first edge moves exactly onto the second one, which stays where it is. Both stay selected, so **M** joins them right away. Edges with a face between them cannot be snapped, as that face would collapse.
+
+### Copying faces
+
+In **Face** mode, **Ctrl + C** copies the selected faces, **Ctrl + X** cuts them out, and **Ctrl + V** adds them to the mesh you are editing. The buttons are in the **Face** drawer. To paste into another mesh, also in another scene, select it and stay in or switch to **Face** mode.
+
+Pasted faces are selected and not joined to anything, so you can move them right away. They go where they were in the mesh they came from, seen from its origin: a window copied from one wall lands in the same spot of the other wall. They keep their materials, textures and size.
+
+In the other modes, these keys copy whole nodes, as usual in Godot. For a copy in the same mesh, **Shift + D** does it in one step.
+
 ### Lining things up
 
 These work on the selected vertices, edges or faces. The buttons are in the **General** drawer.
@@ -257,6 +269,25 @@ These work on the selected vertices, edges or faces. The buttons are in the **Ge
 In **Object mode**, **Page Down** drops the whole mesh with its children until it lies on something. If it is partly sunk into the ground, it is raised. This also works with several meshes selected, and there is a **Drop to Surface** button in the **Object** drawer.
 
 Dropping goes by what you see, not by collision, and works on meshes, CSG shapes and Terrain3D. It needs Godot 4.5 or later.
+
+### Project Mesh
+
+Use this to lay a mesh over something, such as a road over hills or a patch of moss over rocks. Give the mesh enough vertices first, for example with **Subdivide**, because only vertices move.
+
+1. Select vertices, edges or faces, or in **Object mode** one or more whole meshes.
+2. Open the **Project Mesh** drawer and press **Project**. Each vertex moves onto the first surface it meets. You see the result before anything changes.
+3. Change the options until it looks right, then press **Enter** to apply or **Esc** to cancel.
+
+| Option | What it does |
+|---|---|
+| **Direction** | **View**: the way you look; turn the view and press **Space** to project again. **Surface normal**: inwards, against the direction the faces point in. **World down** or **Object down**. |
+| **Start offset** | Starts this far behind the vertices, to find surfaces that already stick through the mesh. |
+| **Max distance** | How far to look. Vertices that find nothing stay where they are. |
+| **Surface offset** | Stops this far before the surface. |
+| **Normal offset** | Lifts the vertices straight off the surface. A small value such as 0.02 m keeps a road from flickering into the ground. |
+| **Hit back-faces** | Also stops at the backs of faces, which vertices otherwise go through. |
+
+It goes by what you see, like dropping, and never projects a mesh onto itself or onto the others that you project with it. The options are remembered for the project.
 
 ### Reading lengths
 

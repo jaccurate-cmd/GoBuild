@@ -1,6 +1,6 @@
 ## Edge merging operations for [GoBuildMesh].
 ##
-## Three entry points, each answering a different "these should be one edge"
+## Four entry points, each answering a different "these should be one edge"
 ## problem:
 ##
 ##   [method weld_topology]  — repair a mesh whose faces were authored as
@@ -15,11 +15,14 @@
 ##                             a seam without adding geometry.  Of more than two
 ##                             edges, join those that touch.
 ##
+##   [method snap_targets]   — where the ends of one edge go to lie on another
+##                             edge, without joining the two.
+##
 ##   [method merge_collinear] — remove the shared vertex between two collinear
 ##                             edges so they become one longer edge, undoing a
 ##                             subdivision or cleaning up after a cut.
 ##
-## All three finish through [method WeldOperation.apply_remap_and_clean] or an
+## Those that change the mesh finish through [method WeldOperation.apply_remap_and_clean] or an
 ## equivalent compaction, so [method GoBuildMesh.rebuild_edges] — and with it
 ## the [GoBuildHalfEdgeGraph] — is always current on return.
 @tool
@@ -141,17 +144,9 @@ static func merge_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
 
 	var a0: int = ea.vertex_a
 	var a1: int = ea.vertex_b
-	var b0: int = eb.vertex_a
-	var b1: int = eb.vertex_b
-	var straight: float = mesh.vertices[a0].distance_to(mesh.vertices[b0]) \
-			+ mesh.vertices[a1].distance_to(mesh.vertices[b1])
-	var crossed: float = mesh.vertices[a0].distance_to(mesh.vertices[b1]) \
-			+ mesh.vertices[a1].distance_to(mesh.vertices[b0])
-	var shares_corner: bool = a0 == b0 or a1 == b1
-	if a0 == b1 or a1 == b0 or (crossed < straight and not shares_corner):
-		var swap: int = b0
-		b0 = b1
-		b1 = swap
+	var ends: Vector2i = _ends_paired_with(mesh, ea, eb)
+	var b0: int = ends.x
+	var b1: int = ends.y
 
 	var group_first: Array[int] = _coincident_union(mesh, a0, b0)
 	var group_second: Array[int] = _coincident_union(mesh, a1, b1)
@@ -168,6 +163,44 @@ static func merge_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
 
 	WeldOperation.apply_remap_and_clean(mesh, remap)
 	return true
+
+
+## Where vertices of [param mesh] go so that edge [param from] lies on edge [param to]:
+## vertex → position.  Whatever is joined to [param from] comes along.  Empty if it is there
+## already, or if a face between the two would collapse.
+static func snap_targets(mesh: GoBuildMesh, from: int, to: int) -> Dictionary:
+	var edge: GoBuildEdge = mesh.edges[from]
+	var ends: Vector2i = _ends_paired_with(mesh, edge, mesh.edges[to])
+	var targets: Dictionary = {}
+	for pair: Vector2i in [Vector2i(edge.vertex_a, ends.x), Vector2i(edge.vertex_b, ends.y)]:
+		var place: Vector3 = mesh.vertices[pair.y]
+		if mesh.vertices[pair.x].is_equal_approx(place):
+			continue
+		var there: Array[int] = mesh.get_coincident_vertices(pair.y)
+		for vi: int in mesh.get_coincident_vertices(pair.x):
+			for fi: int in mesh.faces_of_vertex(vi):
+				if _arrays_intersect(mesh.faces[fi].vertex_indices, there):
+					return {}
+			targets[vi] = place
+	return targets
+
+
+## The ends of [param eb], first the one that belongs with [member GoBuildEdge.vertex_a] of
+## [param ea]: a corner they share, or else whichever pairing is closer overall.
+static func _ends_paired_with(
+		mesh: GoBuildMesh, ea: GoBuildEdge, eb: GoBuildEdge) -> Vector2i:
+	var a0: int = ea.vertex_a
+	var a1: int = ea.vertex_b
+	var b0: int = eb.vertex_a
+	var b1: int = eb.vertex_b
+	var straight: float = mesh.vertices[a0].distance_to(mesh.vertices[b0]) \
+			+ mesh.vertices[a1].distance_to(mesh.vertices[b1])
+	var crossed: float = mesh.vertices[a0].distance_to(mesh.vertices[b1]) \
+			+ mesh.vertices[a1].distance_to(mesh.vertices[b0])
+	var shares_corner: bool = a0 == b0 or a1 == b1
+	if a0 == b1 or a1 == b0 or (crossed < straight and not shares_corner):
+		return Vector2i(b1, b0)
+	return Vector2i(b0, b1)
 
 
 ## Join those of [param edge_indices] that are open and lie on each other, and return
@@ -344,7 +377,7 @@ static func _coincident_union(mesh: GoBuildMesh, va: int, vb: int) -> Array[int]
 	return result
 
 
-## Returns [code]true[/code] when the two sorted arrays share any entry.
+## Returns [code]true[/code] when the two arrays share any entry.
 static func _arrays_intersect(first: Array[int], second: Array[int]) -> bool:
 	for vi: int in first:
 		if second.has(vi):

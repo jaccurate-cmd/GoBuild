@@ -62,6 +62,7 @@ var _soft_edge_btn:    Button = null
 var _rip_btn:          Button = null
 var _dissolve_btn:     Button = null
 var _merge_btn:        Button = null
+var _snap_btn:         Button = null
 var _merge_line_btn:   Button = null
 var _arch_btn:         Button = null
 var _arch_steps_spin:  SpinBox = null
@@ -172,6 +173,14 @@ func _ready() -> void:
 	grid.add_child(_merge_btn)
 	_register_op(_merge_btn, _cond_edge_several)
 
+	_snap_btn = _op_button("Snap",
+		"Move the edge you selected first exactly onto the one you selected second (I).\n"
+		+ "The second edge stays where it is.  They are not joined; Merge (M) does that.\n"
+		+ "Requires Edge mode with 2 edges selected.")
+	_snap_btn.pressed.connect(trigger_snap)
+	grid.add_child(_snap_btn)
+	_register_op(_snap_btn, _cond_edge_two)
+
 	_merge_line_btn = _op_button("Merge Line",
 		"Join collinear edges by removing the vertex between them.\n"
 		+ "A vertex qualifies when it has exactly two edges running straight\n"
@@ -269,6 +278,23 @@ func trigger_merge() -> void:
 	_on_merge_pressed()
 
 
+## Move the edge that was selected first onto the second one.
+func trigger_snap() -> void:
+	if not _cond_edge_two() or _plugin == null:
+		return
+	var edges: Array[int] = _target.selection.get_selected_edges()
+	var targets: Dictionary = EdgeMergeOperation.snap_targets(
+			_target.go_build_mesh, edges[0], edges[1])
+	if targets.is_empty():
+		push_warning("GoBuild: nothing snapped. The edges are together already, or a face "
+				+ "between them would collapse")
+		return
+	_run_op("Snap Edges", func(mesh: GoBuildMesh) -> void:
+			for vi: int in targets:
+				mesh.vertices[vi] = targets[vi]
+			mesh.rebuild_edges(), false)
+
+
 ## Equivalent to pressing the Merge Line button.
 func trigger_merge_line() -> void:
 	_on_merge_line_pressed()
@@ -301,6 +327,10 @@ func _cond_edge_several() -> bool:
 	return _target != null \
 			and _target.selection.get_mode() == SelectionManager.Mode.EDGE \
 			and _target.selection.get_selected_edges().size() >= 2
+
+
+func _cond_edge_two() -> bool:
+	return _cond_edge_several() and _target.selection.get_selected_edges().size() == 2
 
 
 func _cond_edge_bridge() -> bool:

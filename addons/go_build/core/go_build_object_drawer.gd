@@ -42,7 +42,7 @@ func _ready() -> void:
 	_merge_btn = _add_button(grid, "Merge Meshes",
 		"Merge the selected meshes into the first one selected.\n"
 		+ "Where their open edges meet, they are joined.",
-		_on_merge_pressed, func() -> bool: return _nodes().size() > 1)
+		_on_merge_pressed, func() -> bool: return _selected_nodes().size() > 1)
 	_separate_btn = _add_button(grid, "Separate",
 		"Split the loose parts of the selected meshes into nodes of their own.\n"
 		+ "With faces selected in Face mode, split those off instead.",
@@ -83,7 +83,7 @@ func _process(_delta: float) -> void:
 ## Also ends the preview once its nodes are no longer the ones selected.
 func refresh_buttons() -> void:
 	super.refresh_buttons()
-	if _preview.is_active() and not _preview.is_for(_nodes()):
+	if _preview.is_active() and not _preview.is_for(_selected_nodes()):
 		_preview.stop()
 	_sync_preview_controls()
 
@@ -91,7 +91,7 @@ func refresh_buttons() -> void:
 ## Drop the selected nodes, if all of them are meshes of GoBuild.  Returns whether they are.
 func trigger_drop() -> bool:
 	if not GoBuildDrop.can_drop() or not _cond_any_node() \
-			or _nodes().size() < EditorInterface.get_selection().get_selected_nodes().size():
+			or _selected_nodes().size() < EditorInterface.get_selection().get_selected_nodes().size():
 		return false
 	_on_drop_pressed()
 	return true
@@ -159,23 +159,12 @@ func _add_button(
 	return button
 
 
-## The selected nodes that have a mesh, in the order they were selected.
-func _nodes() -> Array[GoBuildMeshInstance]:
-	var nodes: Array[GoBuildMeshInstance] = []
-	if Engine.is_editor_hint():
-		for node: Node in EditorInterface.get_selection().get_selected_nodes():
-			if node is GoBuildMeshInstance and node.go_build_mesh != null \
-					and not node.go_build_mesh.faces.is_empty():
-				nodes.append(node)
-	return nodes
-
-
 func _cond_any_node() -> bool:
-	return not _nodes().is_empty()
+	return not _selected_nodes().is_empty()
 
 
 func _cond_two_nodes() -> bool:
-	return _nodes().size() == 2
+	return _selected_nodes().size() == 2
 
 
 func _on_boolean_pressed(mode: BooleanOperation.Mode) -> void:
@@ -186,7 +175,7 @@ func _on_boolean_pressed(mode: BooleanOperation.Mode) -> void:
 	elif _preview.is_active():
 		_preview.start(_preview.first, _preview.second, mode)
 	else:
-		var nodes: Array[GoBuildMeshInstance] = _nodes()
+		var nodes: Array[GoBuildMeshInstance] = _selected_nodes()
 		_preview.start(nodes[0], nodes[1], mode)
 	_sync_preview_controls()
 
@@ -218,8 +207,8 @@ func _on_cancel_pressed() -> void:
 
 
 func _on_merge_pressed() -> void:
-	if _plugin != null and _nodes().size() > 1:
-		_select([GoBuildObjectTools.merge(_nodes(), _plugin.get_undo_redo())])
+	if _plugin != null and _selected_nodes().size() > 1:
+		_select([GoBuildObjectTools.merge(_selected_nodes(), _plugin.get_undo_redo())])
 
 
 func _on_separate_pressed() -> void:
@@ -229,12 +218,12 @@ func _on_separate_pressed() -> void:
 		_select(GoBuildObjectTools.separate_faces(
 				_target, _target.selection.get_selected_faces(), _plugin.get_undo_redo()))
 	else:
-		_select(GoBuildObjectTools.separate(_nodes(), _plugin.get_undo_redo()))
+		_select(GoBuildObjectTools.separate(_selected_nodes(), _plugin.get_undo_redo()))
 
 
 func _on_center_pressed() -> void:
 	if _plugin != null:
-		GoBuildObjectTools.center_origins(_nodes(), _plugin.get_undo_redo())
+		GoBuildObjectTools.center_origins(_selected_nodes(), _plugin.get_undo_redo())
 
 
 func _on_origin_pressed() -> void:
@@ -248,7 +237,7 @@ func _on_origin_pressed() -> void:
 
 func _on_bake_scale_pressed() -> void:
 	if _plugin != null:
-		GoBuildObjectTools.bake_scales(_nodes(), _plugin.get_undo_redo())
+		GoBuildObjectTools.bake_scales(_selected_nodes(), _plugin.get_undo_redo())
 
 
 func _on_drop_pressed() -> void:
@@ -256,4 +245,4 @@ func _on_drop_pressed() -> void:
 		# While a boolean is previewed, the nodes do not show their own meshes.
 		_on_cancel_pressed()
 		GoBuildDrop.drop_nodes(
-				_nodes(), EditorInterface.get_edited_scene_root(), _plugin.get_undo_redo())
+				_selected_nodes(), EditorInterface.get_edited_scene_root(), _plugin.get_undo_redo())

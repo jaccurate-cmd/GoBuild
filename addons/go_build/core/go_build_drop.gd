@@ -160,15 +160,15 @@ static func drop_nodes(nodes: Array[GoBuildMeshInstance], root: Node, ur: Object
 	var bottoms: Dictionary = {}
 	var before: Dictionary = {}
 	for node: GoBuildMeshInstance in waiting:
-		bottoms[node] = _bounds(_triangles_in(node, AABB(), Callable())).position.y
+		bottoms[node] = _bounds(triangles_in(node, AABB(), Callable())).position.y
 		before[node] = node.global_transform
 	# From the bottom up, so that what is stacked stays stacked.
 	waiting.sort_custom(func(a: Node, b: Node) -> bool: return bottoms[a] < bottoms[b])
 	var after: Dictionary = {}
 	while not waiting.is_empty():
 		var node: GoBuildMeshInstance = waiting[0]
-		var shape := Shape.new(_triangles_in(node, AABB(), Callable()))
-		var ground := Shape.new(_triangles_in(root, _bounds(shape.corners),
+		var shape := Shape.new(triangles_in(node, AABB(), Callable()))
+		var ground := Shape.new(triangles_in(root, _bounds(shape.corners),
 				func(other: Node) -> bool: return waiting.any(func(above: Node) -> bool:
 						return above == other or above.is_ancestor_of(other))))
 		var fall: float = fall_of(shape, ground)
@@ -196,7 +196,7 @@ static func drop_selection(node: GoBuildMeshInstance, root: Node, ur: Object) ->
 	var points := PackedVector3Array()
 	for index: int in GoBuildTransformHelpers.get_affected_vertex_indices(node):
 		points.append(to_world * node.go_build_mesh.vertices[index])
-	var ground := Shape.new(_triangles_in(root, _bounds(points),
+	var ground := Shape.new(triangles_in(root, _bounds(points),
 			func(other: Node) -> bool: return other == node))
 	var box: AABB = to_world * node.go_build_mesh.compute_aabb()
 	var to_mesh: Transform3D = to_world.affine_inverse()
@@ -281,7 +281,7 @@ static func _fall_across(shape: Shape, side: EdgeSide, ground_side: EdgeSide) ->
 
 ## The triangles of everything visible in [param root] and below it, in the world, except where
 ## [param is_left_out] says so.  With a [param box], only those that something in it can land on.
-static func _triangles_in(root: Node, box: AABB, is_left_out: Callable) -> PackedVector3Array:
+static func triangles_in(root: Node, box: AABB, is_left_out: Callable) -> PackedVector3Array:
 	var result := PackedVector3Array()
 	var is_all: bool = not is_left_out.is_valid()
 	var nodes: Array[Node] = [root]

@@ -279,6 +279,17 @@ func _screen_span(from: Vector3, to: Vector3) -> Vector2:
 	return camera.unproject_position(end) - camera.unproject_position(start)
 
 
+## The selected nodes that have a mesh, in the order they were selected.
+func _selected_nodes() -> Array[GoBuildMeshInstance]:
+	var nodes: Array[GoBuildMeshInstance] = []
+	if Engine.is_editor_hint():
+		for node: Node in EditorInterface.get_selection().get_selected_nodes():
+			if node is GoBuildMeshInstance and node.go_build_mesh != null \
+					and not node.go_build_mesh.faces.is_empty():
+				nodes.append(node)
+	return nodes
+
+
 ## Make [param nodes] what is selected in the editor.
 static func _select(nodes: Array[GoBuildMeshInstance]) -> void:
 	var selection: EditorSelection = EditorInterface.get_selection()
