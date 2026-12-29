@@ -23,6 +23,7 @@ enum CollisionType { CONCAVE, CONVEX }
 # reaching this file before selection_manager.gd.  The explicit preload forces
 # SelectionManager to be registered before this script is compiled.
 const _SEL_MGR_SCRIPT          := preload("res://addons/go_build/core/selection_manager.gd")
+const _SEL_HELPERS_SCRIPT      := preload("res://addons/go_build/core/selection_helpers.gd")
 const _PLANAR_UV_SCRIPT        := preload("res://addons/go_build/uv/planar_projection.gd")
 const _BOX_UV_SCRIPT           := preload("res://addons/go_build/uv/box_projection.gd")
 const _CYLINDRICAL_UV_SCRIPT   := preload("res://addons/go_build/uv/cylindrical_projection.gd")
@@ -149,6 +150,10 @@ var _hidden_channel: VertexColorOperation.TargetChannel = VertexColorOperation.T
 ## reassigned (which would trigger Godot's inspector property notification).
 ## Null when no preview is active.
 var _preview_mesh: ArrayMesh = null
+
+## What was selected before object mode: its [code]mode[/code] and [code]indices[/code], and the
+## [code]faces[/code] of the mesh, without which the indices mean nothing.
+var _before_object_mode: Dictionary = {}
 
 
 func _init() -> void:
@@ -441,6 +446,35 @@ func _do_operation(operation: Callable) -> void:
 	bake()
 	selection.drop_unselectable()
 	update_gizmos()
+
+
+## Switch to [param mode] and keep what is selected, as [method SelectionHelpers.convert_elements]
+## tells.  Object mode selects no elements, but they come back in the mode after it.
+func switch_mode(mode: SelectionManager.Mode) -> void:
+	var from: SelectionManager.Mode = selection.get_mode()
+	if mode == from:
+		return
+	var indices: Array[int] = selection.get_selected_elements()
+	selection.set_mode(mode)   # Also ends a drag, which can bring back another mesh.
+	if go_build_mesh == null:
+		return
+	if mode == SelectionManager.Mode.OBJECT:
+		_before_object_mode = {"mode": from, "indices": indices, "faces": _hash_faces()}
+		return
+	if from == SelectionManager.Mode.OBJECT:
+		if _before_object_mode.get("faces") != _hash_faces():
+			return
+		from = _before_object_mode["mode"]
+		indices = _before_object_mode["indices"]
+	if not indices.is_empty():
+		selection.set_selected_elements(
+				SelectionHelpers.convert_elements(go_build_mesh, from, mode, indices))
+
+
+## Changes when faces are added, removed or connected differently, but not when they move.
+func _hash_faces() -> int:
+	return hash(go_build_mesh.faces.map(func(face: GoBuildFace) -> Array[int]:
+			return face.vertex_indices))
 
 
 func _can_select(element: SelectionManager.Mode, index: int) -> bool:

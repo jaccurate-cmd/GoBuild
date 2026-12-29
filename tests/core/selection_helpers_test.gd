@@ -722,3 +722,35 @@ func test_edge_path_symmetry_on_cube() -> void:
 	assert_int(path_forward.size()).is_greater_equal(2)
 	assert_int(path_backward.size()).is_greater_equal(2)
 	assert_int(path_forward.size()).is_equal(path_backward.size())
+
+func test_converting_goes_down_to_all_parts_and_up_to_what_is_complete() -> void:
+	const VERTEX := SelectionManager.Mode.VERTEX
+	const EDGE := SelectionManager.Mode.EDGE
+	const FACE := SelectionManager.Mode.FACE
+	var mesh: GoBuildMesh = _make_two_adjacent_quads()
+	var convert := func(from: int, to: int, indices: Array[int]) -> Array[int]:
+			return SelectionHelpers.convert_elements(mesh, from, to, indices)
+	var edges: Array[int] = convert.call(FACE, EDGE, [0] as Array[int])
+	assert_int(edges.size()).is_equal(4)
+	assert_array(convert.call(EDGE, FACE, edges)).contains_exactly([0])
+	assert_array(convert.call(EDGE, FACE, edges.slice(1))).is_empty()
+	assert_array(convert.call(FACE, VERTEX, [0, 1] as Array[int])) \
+			.contains_exactly_in_any_order([0, 1, 2, 3, 4, 5])
+	assert_array(convert.call(VERTEX, FACE, [1, 2, 4, 5] as Array[int])).contains_exactly([1])
+	assert_int(convert.call(VERTEX, EDGE, [1, 4, 5] as Array[int]).size()).is_equal(2)
+	assert_array(convert.call(VERTEX, EDGE, [1] as Array[int])).is_empty()
+	assert_array(convert.call(EDGE, VERTEX, convert.call(VERTEX, EDGE, [0, 1] as Array[int]))) \
+			.contains_exactly_in_any_order([0, 1])
+
+
+func test_converting_counts_vertices_and_edges_in_the_same_place() -> void:
+	var mesh: GoBuildMesh = _make_two_adjacent_quads()
+	# Take the second face off the first one, without moving it.
+	mesh.vertices.append_array([mesh.vertices[1], mesh.vertices[4]])
+	mesh.faces[1].vertex_indices = [6, 2, 5, 7]
+	mesh.rebuild_edges()
+	assert_array(SelectionHelpers.convert_elements(mesh, SelectionManager.Mode.VERTEX,
+			SelectionManager.Mode.FACE, [1, 2, 4, 5])).contains_exactly([1])
+	var edges: Array[int] = SelectionHelpers.convert_elements(mesh,
+			SelectionManager.Mode.VERTEX, SelectionManager.Mode.EDGE, [1, 4])
+	assert_int(edges.size()).is_equal(2)

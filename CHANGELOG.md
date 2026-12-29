@@ -20,6 +20,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Switching modes keeps the selection: faces become their edges or corners, edges their ends,
+  and the other way round what is selected completely. After Object mode it comes back
+- A click on a handle, without dragging it, selects what is under it
 - **Doorway** shape: a wall section with an opening for a door, or a window with
   **Sill Height**, and a round top with **Arch Height**
 - **Selection** drawer, with options that are remembered for the project:

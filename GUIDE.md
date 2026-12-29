@@ -86,6 +86,8 @@ GoBuild has four modes. You switch between them using the buttons in the panel o
 3. The 3D viewport now shows coloured dots (vertices), lines (edges), or teal dots at face centres — these are the elements you can interact with.
 4. Press **1** to go back to Object mode and hand control back to Godot's normal transform gizmo.
 
+**Switching modes keeps your selection.** Selected faces become their edges or corners, and edges become their two ends. The other way round, an edge is selected if both its ends were, and a face if all its corners or edges were. So a single corner selects no face; **Ctrl + Z** brings it back. Object mode selects no elements, but your selection returns when you leave it, unless the mesh got other faces in the meantime.
+
 > **Tip:** If you press 2/3/4 but nothing appears in the viewport, make sure you actually have a `GoBuildMeshInstance` selected in the scene tree first.
 
 > **Linux / NumLock tip:** If your 1–4 keys are also triggering Godot camera views (ortho front/top etc.), your system may be reporting regular number keys as numpad events. The fix is to rebind the mode shortcuts to keys that don't conflict — see the **Rebinding mode keys** section below.
@@ -94,7 +96,7 @@ GoBuild has four modes. You switch between them using the buttons in the panel o
 
 ## Selecting elements
 
-Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to select it. Selected elements turn **orange**.
+Once you're in Vertex, Edge, or Face mode, click anything in the 3D viewport to select it. Selected elements turn **orange**. This also works through the coloured handles, as long as you click them without dragging.
 
 | Action | How to do it |
 |---|---|

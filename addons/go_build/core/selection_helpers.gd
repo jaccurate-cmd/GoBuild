@@ -500,6 +500,53 @@ static func all_elements(mesh: GoBuildMesh, mode: SelectionManager.Mode) -> Arra
 	return result
 
 
+## What to select in mode [param to] instead of [param indices] of mode [param from].
+##
+## Faces become their edges or corners, and edges their ends.  The other way, an edge or face is
+## selected if all its corners are, or all edges of a face.  Edges and corners in the same place
+## as a selected one count too, because they move together.
+static func convert_elements(
+		mesh: GoBuildMesh, from: SelectionManager.Mode, to: SelectionManager.Mode,
+		indices: Array[int]) -> Array[int]:
+	if from == to:
+		return indices.duplicate()
+	var found: Dictionary = {}
+	if to < from:
+		for index: int in indices:
+			for part: int in _parts(mesh, from, index, to):
+				found[part] = true
+	else:
+		var places: Dictionary = {}
+		for index: int in indices:
+			places[_place(mesh, from, index)] = true
+		for index: int in all_elements(mesh, to):
+			if _parts(mesh, to, index, from).all(func(part: int) -> bool:
+					return places.has(_place(mesh, from, part))):
+				found[index] = true
+	var result: Array[int] = []
+	result.assign(found.keys())
+	return result
+
+
+## The vertices or edges, as [param part_mode] tells, of an edge or face.
+static func _parts(
+		mesh: GoBuildMesh, mode: SelectionManager.Mode, index: int,
+		part_mode: SelectionManager.Mode) -> Array:
+	if mode == SelectionManager.Mode.EDGE:
+		return [mesh.edges[index].vertex_a, mesh.edges[index].vertex_b]
+	return mesh._face_to_edges[index] if part_mode == SelectionManager.Mode.EDGE \
+			else mesh.faces[index].vertex_indices
+
+
+## The same for all vertices, or all edges, that lie in one place.
+static func _place(mesh: GoBuildMesh, mode: SelectionManager.Mode, index: int) -> Vector2i:
+	if mode == SelectionManager.Mode.VERTEX:
+		return Vector2i.ONE * mesh.coincident_groups[index]
+	var a: int = mesh.coincident_groups[mesh.edges[index].vertex_a]
+	var b: int = mesh.coincident_groups[mesh.edges[index].vertex_b]
+	return Vector2i(mini(a, b), maxi(a, b))
+
+
 ## What is not in [param selection].  Vertices in the same place as a selected one are left out,
 ## because they move together.
 static func unselected_elements(mesh: GoBuildMesh, selection: SelectionManager) -> Array[int]:

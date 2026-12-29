@@ -52,7 +52,7 @@ var _face_set: Dictionary = {}
 # ---------------------------------------------------------------------------
 
 ## Switch to [param new_mode] and clear the selection.
-## No-op if already in the requested mode.
+## No-op if already in the requested mode.  [method GoBuildMeshInstance.switch_mode] keeps it.
 func set_mode(new_mode: Mode) -> void:
 	GoBuildDebug.log("[GoBuild] SEL.set_mode  old=%d  new=%d  noop=%s" \
 			% [_mode, new_mode, str(_mode == new_mode)])
@@ -233,11 +233,7 @@ func set_all_selected(indices: Array[int], selected: bool) -> void:
 			changing[index] = true
 	if changing.is_empty():
 		return
-	var now: Array[int] = []
-	match _mode:
-		Mode.VERTEX: now = get_selected_vertices()
-		Mode.EDGE:   now = get_selected_edges()
-		Mode.FACE:   now = get_selected_faces()
+	var now: Array[int] = get_selected_elements()
 	if selected:
 		now.append_array(changing.keys())
 	else:
@@ -305,6 +301,15 @@ func set_selected_faces(indices: Array[int]) -> void:
 func place_pivot(point: Vector3) -> void:
 	pivot = point
 	selection_changed.emit()
+
+
+## Returns a copy of the selected indices of the active mode.
+func get_selected_elements() -> Array[int]:
+	match _mode:
+		Mode.VERTEX: return get_selected_vertices()
+		Mode.EDGE:   return get_selected_edges()
+		Mode.FACE:   return get_selected_faces()
+	return []
 
 
 ## Select the elements at [param indices] instead, whatever the mode.

@@ -300,7 +300,7 @@ func _build_shape_mesh(shape_name: String, params: Dictionary) -> GoBuildMesh:
 ## Called via the signal from the target's [SelectionManager].
 func set_edit_mode(new_mode: SelectionManager.Mode) -> void:
 	if _target != null:
-		_target.selection.set_mode(new_mode)
+		_target.switch_mode(new_mode)
 	_sync_mode_buttons(new_mode)
 
 
@@ -696,7 +696,7 @@ func _refresh() -> void:
 ## Routes through the plugin's [method EditorPlugin.switch_mode] so that
 ## [method Node3D.update_gizmos] is always called — even when the mode is
 ## unchanged (a no-op in SelectionManager).  Falls back to direct
-## [method SelectionManager.set_mode] if the plugin reference is not set.
+## [method GoBuildMeshInstance.switch_mode] if the plugin reference is not set.
 ##
 ## The plugin's [method _on_mode_changed] handler (connected to the
 ## [signal SelectionManager.mode_changed] signal) takes care of the editor
@@ -708,7 +708,7 @@ func _on_mode_button_pressed(mode_index: int) -> void:
 	if _plugin != null:
 		_plugin.call("switch_mode", new_mode)
 	elif _target != null:
-		_target.selection.set_mode(new_mode)
+		_target.switch_mode(new_mode)
 	_sync_mode_buttons(new_mode)
 
 

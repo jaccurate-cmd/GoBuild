@@ -1718,7 +1718,7 @@ func _set_mode(mode: SelectionManager.Mode) -> void:
 	if _edited_node == null:
 		return
 	GoBuildDebug.log("[GoBuild] PLUGIN._set_mode  mode=%d  node=%s" % [mode, _edited_node.name])
-	_edited_node.selection.set_mode(mode)
+	_edited_node.switch_mode(mode)
 	_edited_node.update_gizmos()
 
 

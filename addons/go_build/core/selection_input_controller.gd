@@ -252,10 +252,14 @@ func process_input(
 
 ## Whether the mouse can place the pivot now.
 func _takes_pivot(edited_node: GoBuildMeshInstance) -> bool:
-	return _gizmo_plugin != null and edited_node != null \
-			and _gizmo_plugin.transform_mode == GoBuildGizmoPlugin.TransformMode.PIVOT \
+	return _is_pivot_mode() and edited_node != null \
 			and not edited_node.selection.is_empty() and not _context_menu_open \
 			and not has_active_drag() and not has_active_press()
+
+
+func _is_pivot_mode() -> bool:
+	return _gizmo_plugin != null \
+			and _gizmo_plugin.transform_mode == GoBuildGizmoPlugin.TransformMode.PIVOT
 
 
 ## Draw the hovered edge of [param edited_node], the box-select rectangle and the
@@ -625,11 +629,13 @@ func _handle_mouse_release(
 		return 1
 	if _pressed_handle_id != -1:
 		_pressed_handle_id = -1
-		# The first click puts the handles there, so the second one often hits them.
-		if _is_double_click and not mb.alt_pressed:
-			_select_connected(edited_node, camera, _handle_press_pos,
-					mb.shift_pressed, mb.ctrl_pressed)
-		return 1
+		# A click selects what is under the handle.  If that is nothing it only missed the handle,
+		# and in pivot mode it would put a placed pivot back.
+		if _is_pivot_mode() \
+				or _pick_element(edited_node, camera, _handle_press_pos) == -1:
+			return 1
+		_box_select_started = true
+		_box_select_start = _handle_press_pos
 	if not _box_select_started:
 		return 0
 	_box_select_started = false
@@ -693,7 +699,7 @@ func _handle_mouse_motion(
 	if _pressed_handle_id != -1:
 		if _handle_press_pos.distance_squared_to(mm.position) > BOX_SELECT_DRAG_THRESHOLD_SQ:
 			var started := false
-			if _gizmo_plugin.transform_mode == GoBuildGizmoPlugin.TransformMode.PIVOT:
+			if _is_pivot_mode():
 				started = _start_pivot_drag(edited_node, _pressed_handle_id)
 			elif _should_inset_drag(edited_node):
 				started = _begin_inset_drag(edited_node, _pressed_handle_id)

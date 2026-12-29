@@ -159,3 +159,30 @@ func test_undoing_a_selection_goes_back_to_its_node() -> void:
 	_node.selection.clear()
 	_history.watch(_node)
 	assert_array(_faces()).contains_exactly([1])
+
+
+func test_switching_modes_keeps_the_selection_in_one_step() -> void:
+	_select([3])
+	_node.switch_mode(SelectionManager.Mode.EDGE)
+	_history._settle()
+	assert_int(_node.selection.get_selected_edges().size()).is_equal(4)
+	assert_int(_manager.undo_redo.get_history_count()).is_equal(2)
+	_manager.undo()
+	assert_int(_node.selection.get_mode()).is_equal(SelectionManager.Mode.FACE)
+	assert_array(_faces()).contains_exactly([3])
+	_manager.redo()
+	assert_int(_node.selection.get_selected_edges().size()).is_equal(4)
+
+
+func test_the_selection_comes_back_after_object_mode_unless_the_faces_changed() -> void:
+	_select([3])
+	_node.switch_mode(SelectionManager.Mode.OBJECT)
+	assert_bool(_node.selection.is_empty()).is_true()
+	_node.go_build_mesh.vertices[0] += Vector3.UP
+	_node.switch_mode(SelectionManager.Mode.FACE)
+	assert_array(_faces()).contains_exactly([3])
+	_node.switch_mode(SelectionManager.Mode.OBJECT)
+	_node.go_build_mesh.faces.remove_at(0)
+	_node.go_build_mesh.rebuild_edges()
+	_node.switch_mode(SelectionManager.Mode.FACE)
+	assert_bool(_node.selection.is_empty()).is_true()

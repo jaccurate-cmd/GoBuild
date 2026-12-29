@@ -311,3 +311,35 @@ func test_menu_items_that_start_a_drag_exist_on_the_panel() -> void:
 	var panel: Node = auto_free(load("res://addons/go_build/core/go_build_panel.gd").new())
 	for method: String in SelectionInputController._DEFERRED_OPS.values():
 		assert_bool(panel.has_method(method)).is_true()
+
+
+## Press and release on a handle at [param spot], in metres on the plane, without dragging it.
+func _click_handle(spot: Vector2, shift := false, ctrl := false, double := false) -> void:
+	_input._pressed_handle_id = 0
+	_input._handle_press_pos = _camera.unproject_position(Vector3(spot.x, 0, spot.y))
+	_input._is_double_click = double
+	var release := InputEventMouseButton.new()
+	release.shift_pressed = shift
+	release.ctrl_pressed = ctrl
+	_input._handle_mouse_release(_node, _camera, release)
+
+
+func test_a_click_on_a_handle_selects_what_is_under_it() -> void:
+	_click_handle(Vector2(0, 1))
+	assert_int(_selected()).is_equal(1)
+	_click_handle(Vector2(1, 0), true)
+	assert_int(_selected()).is_equal(2)
+	_click_handle(Vector2(1, 0), false, true)
+	assert_int(_selected()).is_equal(1)
+	_click_handle(Vector2(1, 0))
+	assert_int(_selected()).is_equal(1)
+	_click_handle(Vector2(1, 0), false, false, true)
+	assert_int(_selected()).is_equal(2)   # The whole line.
+	assert_bool(_input._box_select_started).is_false()
+
+
+func test_a_click_on_a_handle_over_nothing_changes_nothing() -> void:
+	_click_handle(Vector2(0, 1))
+	_click_handle(Vector2(1, 1))
+	assert_int(_selected()).is_equal(1)
+	assert_int(_input._pressed_handle_id).is_equal(-1)
