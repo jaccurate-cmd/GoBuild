@@ -1713,6 +1713,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 					popup.add_item("Merge Edges", 28)
 				if sel.get_selected_edges().size() == 2:
 					popup.add_item("Snap First to Second  (I)", 79)
+					popup.add_item("Snap to Corner  (Alt+L)", 80)
 				popup.add_item("Merge Line (Collinear)", 29)
 				popup.add_separator()
 				popup.add_item("Hard Edge", 24)
@@ -1908,6 +1909,9 @@ func _on_context_menu_pressed(
 		79:  # Snap the first selected edge to the second
 			if _panel != null:
 				_panel.trigger_snap_edges()
+		80:  # Snap two open edges to a corner
+			if _panel != null:
+				_panel.trigger_snap_corner()
 		29:  # Merge collinear edges
 			if _panel != null:
 				_panel.trigger_merge_line()

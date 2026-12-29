@@ -20,6 +20,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Snap to Corner** (`Alt+L` in Edge mode): extends or shortens the faces of two open edges,
+  such as the ends of two walls, until they meet in a corner, and joins them
 - **Snap** edges (`I` in Edge mode): moves the edge you selected first exactly onto the one
   you selected second. Press `M` afterwards to join them
 - **Copy**, **Cut** and **Paste** faces (`Ctrl+C`, `Ctrl+X`, `Ctrl+V` in Face mode), within a

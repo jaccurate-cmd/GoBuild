@@ -250,6 +250,10 @@ Colours are painted onto vertices and blend across the faces between them, so a 
 
 In **Edge** mode, click the edge that should move, **Shift + click** the edge it should go to, and press **I**, or **Snap** in the **Edge** drawer. The first edge moves exactly onto the second one, which stays where it is. Both stay selected, so **M** joins them right away. Edges with a face between them cannot be snapped, as that face would collapse.
 
+### Closing a corner between two walls
+
+In **Edge** mode, select the open edge at the end of each wall and press **Alt + L**, or **Snap to Corner** in the **Edge** drawer. Both walls are extended, or shortened if they cross, along their own direction until they meet, and are joined there. Walls that run parallel meet halfway. For walls with a thickness, whose end faces are deleted, do the outer pair of edges first and then the inner pair.
+
 ### Copying faces
 
 In **Face** mode, **Ctrl + C** copies the selected faces, **Ctrl + X** cuts them out, and **Ctrl + V** adds them to the mesh you are editing. The buttons are in the **Face** drawer. To paste into another mesh, also in another scene, select it and stay in or switch to **Face** mode.

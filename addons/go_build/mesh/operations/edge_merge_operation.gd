@@ -144,7 +144,7 @@ static func merge_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
 
 	var a0: int = ea.vertex_a
 	var a1: int = ea.vertex_b
-	var ends: Vector2i = _ends_paired_with(mesh, ea, eb)
+	var ends: Vector2i = paired_ends(mesh, ea, eb)
 	var b0: int = ends.x
 	var b1: int = ends.y
 
@@ -170,7 +170,7 @@ static func merge_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
 ## already, or if a face between the two would collapse.
 static func snap_targets(mesh: GoBuildMesh, from: int, to: int) -> Dictionary:
 	var edge: GoBuildEdge = mesh.edges[from]
-	var ends: Vector2i = _ends_paired_with(mesh, edge, mesh.edges[to])
+	var ends: Vector2i = paired_ends(mesh, edge, mesh.edges[to])
 	var targets: Dictionary = {}
 	for pair: Vector2i in [Vector2i(edge.vertex_a, ends.x), Vector2i(edge.vertex_b, ends.y)]:
 		var place: Vector3 = mesh.vertices[pair.y]
@@ -187,7 +187,7 @@ static func snap_targets(mesh: GoBuildMesh, from: int, to: int) -> Dictionary:
 
 ## The ends of [param eb], first the one that belongs with [member GoBuildEdge.vertex_a] of
 ## [param ea]: a corner they share, or else whichever pairing is closer overall.
-static func _ends_paired_with(
+static func paired_ends(
 		mesh: GoBuildMesh, ea: GoBuildEdge, eb: GoBuildEdge) -> Vector2i:
 	var a0: int = ea.vertex_a
 	var a1: int = ea.vertex_b

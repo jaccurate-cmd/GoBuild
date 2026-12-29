@@ -118,6 +118,7 @@ needing to click a panel button.
 | `M` | Vertex mode | Merge vertices (submenu: at center / at cursor / by distance) | 📋 |
 | `M` | Edge mode | Merge the two selected edges, or every touching pair of more | ✅ |
 | `I` | Edge mode | Snap the edge selected first onto the one selected second, without joining them | ✅ |
+| `Alt+L` | Edge mode | Extend or shorten two open edges until they meet in a corner, and join them | ✅ |
 | `Ctrl+B` | Edge mode | Bevel selected edges | 📋 |
 | `Ctrl+R` | Any | Loop cut — insert edge loop on hovered quad ring | 📋 |
 | `K` | Any | Cut (knife) — click points to divide the faces between them. In the tool: `Enter` apply, `Space` apply and continue, `Backspace` / `Ctrl+Z` take back a point, `Esc` cancel, `Ctrl` no snap, `Shift` line up with the last point | ✅ |
@@ -195,7 +196,7 @@ Right-clicking on a selection opens a `PopupMenu` at the cursor with context-sen
 |---|---|
 | **Object** | Select All, Deselect All, Reset Transform, Enter Edit Mode |
 | **Vertex** | Merge (submenu), Delete, Duplicate, Select Loop, Select All |
-| **Edge** | Bevel, Loop Cut, Bridge, Bridge Steps, Slide, Arch, Extrude Edge, Rip, Dissolve, Merge Edges, Snap First to Second, Merge Line, Hard/Soft Edge, Delete, Select Loop, Select Ring, Select All |
+| **Edge** | Bevel, Loop Cut, Bridge, Bridge Steps, Slide, Arch, Extrude Edge, Rip, Dissolve, Merge Edges, Snap First to Second, Snap to Corner, Merge Line, Hard/Soft Edge, Delete, Select Loop, Select Ring, Select All |
 | **Face** | Extrude, Inset, Flip Normals, Delete, Subdivide, Auto UV (Planar), Assign Material, Select All |
 
 ### Implementation

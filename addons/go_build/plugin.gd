@@ -868,6 +868,7 @@ func _handle_edge_in_global(key: InputEventKey) -> bool:
 		KEY_Y:                _panel.trigger_arch()
 		KEY_G:                _panel.trigger_slide()
 		KEY_I:                _panel.trigger_snap_edges()
+		KEY_MASK_ALT | KEY_L: _panel.trigger_snap_corner()
 		KEY_MASK_ALT | KEY_B: _panel.trigger_bridge_steps()
 		_:                    return false
 	return true

@@ -177,6 +177,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "LMB Drag (Walls)", desc = "Move a point / bend a wall by its middle"},
 			{key = "G (Edge)", desc = "Slide edges along the faces beside them"},
 			{key = "I (Edge)", desc = "Snap the first selected edge onto the second"},
+			{key = "Alt + L (Edge)", desc = "Extend two open edges until they meet in a corner"},
 			{key = "Y (Edge)", desc = "Bend edges into an arch"},
 			{key = "F", desc = "Bridge / Fill edges"},
 			{key = "Alt + B (Edge)", desc = "Bridge edges in steps along a curve"},

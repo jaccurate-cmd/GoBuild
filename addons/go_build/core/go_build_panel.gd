@@ -369,6 +369,9 @@ func trigger_merge_edges() -> void:
 func trigger_snap_edges() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_snap()
 
+func trigger_snap_corner() -> void:
+	if _edge_drawer != null: _edge_drawer.trigger_snap_corner()
+
 func trigger_merge_line() -> void:
 	if _edge_drawer != null: _edge_drawer.trigger_merge_line()
 

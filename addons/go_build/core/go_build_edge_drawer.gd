@@ -39,6 +39,8 @@ const _DISSOLVE_SCRIPT_E      := \
 		preload("res://addons/go_build/mesh/operations/dissolve_operation.gd")
 const _EDGE_MERGE_SCRIPT_E    := \
 		preload("res://addons/go_build/mesh/operations/edge_merge_operation.gd")
+const _SNAP_CORNER_SCRIPT_E := \
+		preload("res://addons/go_build/mesh/operations/snap_corner_operation.gd")
 
 const _EDGE_EXTRUDE_DEFAULT_WIDTH: float = 0.5
 const _BEVEL_DEFAULT_WIDTH: float = 0.01
@@ -63,6 +65,7 @@ var _rip_btn:          Button = null
 var _dissolve_btn:     Button = null
 var _merge_btn:        Button = null
 var _snap_btn:         Button = null
+var _snap_corner_btn:  Button = null
 var _merge_line_btn:   Button = null
 var _arch_btn:         Button = null
 var _arch_steps_spin:  SpinBox = null
@@ -181,6 +184,14 @@ func _ready() -> void:
 	grid.add_child(_snap_btn)
 	_register_op(_snap_btn, _cond_edge_two)
 
+	_snap_corner_btn = _op_button("Snap to Corner",
+		"Extend or shorten the faces of two open edges, such as the ends of two walls,\n"
+		+ "until they meet in a corner, and join them there (Alt+L).\n"
+		+ "Requires Edge mode with 2 open edges selected.")
+	_snap_corner_btn.pressed.connect(trigger_snap_corner)
+	grid.add_child(_snap_corner_btn)
+	_register_op(_snap_corner_btn, _cond_edge_corner)
+
 	_merge_line_btn = _op_button("Merge Line",
 		"Join collinear edges by removing the vertex between them.\n"
 		+ "A vertex qualifies when it has exactly two edges running straight\n"
@@ -295,6 +306,21 @@ func trigger_snap() -> void:
 			mesh.rebuild_edges(), false)
 
 
+## Extend the faces of the two selected open edges until they meet in a corner.
+func trigger_snap_corner() -> void:
+	if not _cond_edge_corner() or _plugin == null:
+		return
+	var edges: Array[int] = _target.selection.get_selected_edges()
+	if SnapCornerOperation.targets(_target.go_build_mesh, edges[0], edges[1]).is_empty():
+		push_warning("GoBuild: no corner made. The edges belong to the same face, or a face "
+				+ "would collapse or turn over")
+		return
+	var corner: Array[int] = []
+	_run_op("Snap Edges to Corner", func(mesh: GoBuildMesh) -> void:
+			corner.assign(SnapCornerOperation.apply(mesh, edges[0], edges[1])))
+	_make_select_edges_fn(_target, corner).call()
+
+
 ## Equivalent to pressing the Merge Line button.
 func trigger_merge_line() -> void:
 	_on_merge_line_pressed()
@@ -331,6 +357,10 @@ func _cond_edge_several() -> bool:
 
 func _cond_edge_two() -> bool:
 	return _cond_edge_several() and _target.selection.get_selected_edges().size() == 2
+
+
+func _cond_edge_corner() -> bool:
+	return _cond_edge_two() and _cond_edge_bridge()
 
 
 func _cond_edge_bridge() -> bool:
