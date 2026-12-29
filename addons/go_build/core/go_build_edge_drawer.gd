@@ -463,6 +463,8 @@ func _on_bevel_pressed() -> void:
 		return
 	var edges_to_bevel: Array[int] = []
 	edges_to_bevel.assign(sel_edges)
+	var node: GoBuildMeshInstance = _target
+	var new_edges: Array[int] = []
 
 	var preview := GoBuildParamPreview.new()
 	preview.action_name = "Bevel Edge"
@@ -472,8 +474,9 @@ func _on_bevel_pressed() -> void:
 	preview.radial      = false
 	preview.snap_step   = 0.05
 	var segments: int = int(_bevel_segments_spin.value)
-	preview.apply_fn    = func(p: float) -> void: \
-			BevelOperation.apply(_target.go_build_mesh, edges_to_bevel, p, segments)
+	preview.apply_fn    = func(p: float) -> void:
+		new_edges.assign(BevelOperation.apply(node.go_build_mesh, edges_to_bevel, p, segments))
+	preview.post_commit_fn = _make_select_edges_fn(node, new_edges)
 	_plugin.call("begin_param_preview", preview)
 
 
@@ -567,9 +570,11 @@ func _on_loop_cut_pressed() -> void:
 		return
 	var edges_to_cut: Array[int] = []
 	edges_to_cut.assign(sel_edges)
+	var node: GoBuildMeshInstance = _target
+	var new_edges: Array[int] = []
 
 	# Dragging along the seed edge, as it is seen on screen, moves the cut that way.
-	var gbm: GoBuildMesh = _target.go_build_mesh
+	var gbm: GoBuildMesh = node.go_build_mesh
 	var seed_edge: GoBuildEdge = gbm.edges[edges_to_cut[0]]
 
 	var preview := GoBuildParamPreview.new()
@@ -586,8 +591,9 @@ func _on_loop_cut_pressed() -> void:
 	preview.snap_threshold   = 0.04
 	preview.snap_step        = 0.1
 	preview.radial           = false
-	preview.apply_fn         = func(p: float) -> void: \
-			LoopCutOperation.apply(_target.go_build_mesh, edges_to_cut, p)
+	preview.apply_fn         = func(p: float) -> void:
+		new_edges.assign(LoopCutOperation.apply(node.go_build_mesh, edges_to_cut, p))
+	preview.post_commit_fn   = _make_select_edges_fn(node, new_edges)
 	_plugin.call("begin_param_preview", preview)
 
 

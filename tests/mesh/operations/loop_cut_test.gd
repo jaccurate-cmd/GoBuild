@@ -511,3 +511,17 @@ func test_hard_edges_stay_hard() -> void:
 	LoopCutOperation.apply(mesh, [0])
 	assert_int(mesh.edges.filter(func(each: GoBuildEdge) -> bool:
 			return each.is_hard).size()).is_equal(2)
+
+
+func test_returns_the_edges_along_the_cut() -> void:
+	var mesh := CubeGenerator.generate(2.0, 2.0, 2.0)
+	var edge: GoBuildEdge = mesh.edges[0]
+	var from: Vector3 = mesh.vertices[edge.vertex_a]
+	var along: Vector3 = mesh.vertices[edge.vertex_b] - from
+	var created: Array[int] = LoopCutOperation.apply(mesh, [0], 0.25)
+	assert_int(created.size()).is_equal(4)
+	for ei: int in created:
+		for vi: int in [mesh.edges[ei].vertex_a, mesh.edges[ei].vertex_b]:
+			assert_float((mesh.vertices[vi] - from).dot(along) / along.length_squared()) \
+					.is_equal_approx(0.25, 0.0001)
+	assert_array(LoopCutOperation.apply(mesh, [])).is_empty()

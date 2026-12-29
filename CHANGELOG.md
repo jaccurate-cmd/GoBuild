@@ -300,6 +300,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   shared with `EdgeMergeOperation` rather than duplicated
 
 ### Fixed
+- **Bevel** and **Loop Cut** in Edge mode select the edges they make. They left an edge selected that
+  happened to have the number of the old one
 - Materials drawer: shader materials in a palette show a preview instead of a grey square, and
   each material shows its name
 - The UV editor no longer freezes when Shift or Ctrl adds or removes thousands of faces, and it

@@ -30,13 +30,15 @@ const _CUT_SCRIPT := preload("res://addons/go_build/mesh/operations/cut_operatio
 ## 1 = vertex_b, 0.5 = midpoint).  Values outside [0, 1] are clamped.
 ## Invalid or out-of-range edge indices are silently skipped.
 ## [method GoBuildMesh.rebuild_edges] is called automatically on completion.
+## Returns the edges along the cut.
 static func apply(
 		mesh: GoBuildMesh,
 		edge_indices: Array[int],
 		t: float = 0.5,
-) -> void:
+) -> Array[int]:
+	var created: Array[int] = []
 	if mesh == null or edge_indices.is_empty():
-		return
+		return created
 	t = clampf(t, 0.0, 1.0)
 
 	# Everything is found before anything is cut, while the edges are up to date.
@@ -54,6 +56,9 @@ static func apply(
 	for fi: int in faces:
 		CutOperation.split_face(mesh, fi, points[faces[fi][0]], points[faces[fi][1]])
 	mesh.rebuild_edges()
+	for ends: Array in faces.values():
+		created.append(mesh.find_edge(points[ends[0]], points[ends[1]]))
+	return created
 
 
 ## Add the ring that goes from the edge [param ei] through the face [param fi] to

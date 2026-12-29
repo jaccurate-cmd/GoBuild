@@ -172,7 +172,7 @@ In **Vertex** mode, select one or more corners and press **B**, or **Bevel** in 
 
 The cut stops where it meets the next corner, or the cut of a neighbouring corner. At that point the vertices are joined.
 
-In **Edge** mode, **B** bevels the selected edges. Set how round they become with **Bevel segments** in the **Edge** drawer.
+In **Edge** mode, **B** bevels the selected edges. Set how round they become with **Bevel segments** in the **Edge** drawer. The edges of the new faces stay selected.
 
 ---
 

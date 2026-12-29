@@ -779,3 +779,30 @@ func test_vertex_bevel_ignores_what_it_cannot_do() -> void:
 	assert_array(BevelOperation.apply_to_vertices(mesh, [0], 0.0)).is_empty()
 	assert_array(BevelOperation.apply_to_vertices(mesh, [-1, 99], 0.2)).is_empty()
 	assert_int(mesh.faces.size()).is_equal(6)
+
+
+func test_edge_bevel_returns_the_edges_of_the_new_faces() -> void:
+	for segments: int in [1, 3]:
+		var mesh := _make_cube()
+		var created: Array[int] = BevelOperation.apply(mesh, [0], 0.25, segments)
+		# Lines along the edge, and the steps between them at both ends.
+		assert_int(created.size()).is_equal(segments + 1 + 2 * segments)
+		for fi: int in range(6, mesh.faces.size()):
+			for ei: int in mesh.edges_of_face(fi):
+				assert_bool(created.has(ei)).is_true()
+
+
+func test_edge_bevel_returns_an_open_edge_that_moved() -> void:
+	var mesh := _make_plus_y_quad()
+	var created: Array[int] = BevelOperation.apply(mesh, [0], 0.25)
+	assert_int(created.size()).is_equal(1)
+	var edge: GoBuildEdge = mesh.edges[created[0]]
+	assert_int(edge.vertex_a).is_not_equal(edge.vertex_b)
+	var original := _make_plus_y_quad()
+	for vi: int in [edge.vertex_a, edge.vertex_b]:
+		assert_bool(original.vertices.has(mesh.vertices[vi])).is_false()
+
+
+func test_edge_bevel_that_does_nothing_returns_nothing() -> void:
+	assert_array(BevelOperation.apply(_make_cube(), [], 0.25)).is_empty()
+	assert_array(BevelOperation.apply(_make_cube(), [0], 0.0)).is_empty()

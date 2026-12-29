@@ -70,23 +70,37 @@ class Fan:
 ##
 ## The width is reduced, for the whole selection, to the widest that fits.
 ## Boundary edges have no second face to bevel towards; they move inward.
+## Returns the edges of the new faces, and the boundary edges that moved.
 static func apply(
 		mesh: GoBuildMesh,
 		edge_indices: Array[int],
 		width: float,
 		segments: int = 1,
-) -> void:
+) -> Array[int]:
+	var created: Array[int] = []
 	if mesh == null or width <= 0.0:
-		return
+		return created
 	var selected: Dictionary = {}
 	for ei: int in edge_indices:
 		if ei >= 0 and ei < mesh.edges.size() and mesh.edges[ei].half_edge != -1:
 			selected[ei] = true
 	if selected.is_empty():
-		return
-	_replace(mesh, _collect_fans(mesh, selected), selected, width, maxi(segments, 1))
-	mesh.compact_vertices()
+		return created
+	var fans: Array[Fan] = _collect_fans(mesh, selected)
+	var first_new: int = mesh.faces.size()
+	_replace(mesh, fans, selected, width, maxi(segments, 1))
+	var moved: Array[Vector2i] = _moved_boundary_edges(mesh, fans, selected)
+	var compacted: Dictionary = mesh.compact_vertices()
 	mesh.rebuild_edges()
+	var unique: Dictionary = {}
+	for fi: int in range(first_new, mesh.faces.size()):
+		for ei: int in mesh.edges_of_face(fi):
+			unique[ei] = true
+	for ends: Vector2i in moved:
+		unique[mesh.find_edge(compacted.get(ends.x, -1), compacted.get(ends.y, -1))] = true
+	unique.erase(-1)
+	created.assign(unique.keys())
+	return created
 
 
 ## Cut off the corners at [param vertex_indices] on [param mesh], [param width] along each
@@ -152,6 +166,23 @@ static func _replace(
 	var new_faces: Array[int] = []
 	new_faces.assign(range(first_new, mesh.faces.size()))
 	PlanarProjection.apply(mesh, new_faces)
+
+
+## The new ends of the [param selected] edges that have a face on one side only.
+static func _moved_boundary_edges(
+		mesh: GoBuildMesh, fans: Array[Fan], selected: Dictionary) -> Array[Vector2i]:
+	var starts: Dictionary = {}   # half-edge → the vertex it starts at now
+	var ends: Dictionary = {}     # half-edge → the vertex it ends at now
+	for fan: Fan in fans:
+		for i: int in fan.corners.size():
+			starts[fan.corners[i]] = fan.ends[i].index
+			ends[mesh.topology.prev_of(fan.corners[i])] = fan.starts[i].index
+	var result: Array[Vector2i] = []
+	for ei: int in selected:
+		var h: int = mesh.edges[ei].half_edge
+		if mesh.edges[ei].is_boundary():
+			result.append(Vector2i(starts[h], ends[h]))
+	return result
 
 
 ## The points of [param fans] that ended up where the other end of their edge is, each with
