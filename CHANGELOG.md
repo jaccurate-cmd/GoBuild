@@ -20,6 +20,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Repeat the last move** with `Ctrl+R`, on the same selection, another one, or a copy. Works
+  on vertices, edges and faces, and on whole nodes in Object mode
 - **Snap to Corner** (`Alt+L` in Edge mode): extends or shortens the faces of two open edges,
   such as the ends of two walls, until they meet in a corner, and joins them
 - **Snap** edges (`I` in Edge mode): moves the edge you selected first exactly onto the one

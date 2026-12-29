@@ -44,13 +44,14 @@ static func view_axes(axes: Basis, view: Basis) -> Array[Vector3]:
 ## Move the selection of [param node], or in Object mode the node, by [param move] in world
 ## space.  With [param extrudes], selected faces or edges are extruded that way instead.
 ## With [param locks_textures], faces take their textures along; see [TextureLock].
+## Undo calls a move [param title].
 static func move(
 		node: GoBuildMeshInstance, move: Vector3, extrudes: bool, ur: Object,
-		locks_textures: bool = false) -> void:
+		locks_textures: bool = false, title: String = "Nudge") -> void:
 	var mode: SelectionManager.Mode = node.selection.get_mode()
 	if mode == SelectionManager.Mode.OBJECT:
 		if not extrudes:
-			_transform_node(node, node.global_transform.translated(move), "Nudge", ur)
+			_transform_node(node, node.global_transform.translated(move), title, ur)
 		return
 	if node.selection.is_empty():
 		return
@@ -58,7 +59,7 @@ static func move(
 	if extrudes and mode != SelectionManager.Mode.VERTEX:
 		_extrude(node, by, ur, locks_textures)
 	else:
-		GoBuildTransformHelpers.place_selection(node, "Nudge", ur,
+		GoBuildTransformHelpers.place_selection(node, title, ur,
 				func(vertex: Vector3) -> Vector3: return vertex + by, locks_textures)
 	if node.selection.has_pivot():
 		node.selection.pivot += by

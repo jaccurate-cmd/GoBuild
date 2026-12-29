@@ -109,6 +109,7 @@ Status legend: ✅ Complete · 🔧 In Progress · 📋 Planned · ❌ Removed /
 | Double-click face select | ✅ Complete | `SelectionHelpers.flat_area`: connected faces in the same plane, or over bends up to an angle, optionally of one material; `Shift` adds |
 | Selection options | ✅ Complete | Selection drawer; `GoBuildSelectionOptions`, remembered for the project: tint, back faces, only what is fully inside, double-click angle and material |
 | Double-click edge select | ✅ Complete | `SelectionHelpers.edge_line` / `whole_edge_loop`; double-click for the line, `Ctrl` for the loop, `Shift` adds |
+| Repeat last move | ✅ Complete | `GoBuildLastMove`; `Ctrl`+`R`; remembers drags of the move handles, arrow keys and moves of the node in Object mode, in world space |
 | Arrow-key nudge | ✅ Complete | `GoBuildNudge`: arrows move, `Shift` extrudes, `Alt` rotates, by one step each |
 | Lengths in the 3D view | ✅ Complete | `GoBuildMeasures`: length of each selected edge, and the width, height and depth of the selected mesh; **Lengths** in the toolbar hides them |
 | Movable pivot | ✅ Complete | `T`; `GoBuildPivot` places it, `SelectionManager.pivot` holds it in mesh space, so `GoBuildSelectionHistory` makes it undoable; `GoBuildTransformHelpers.selection_center` tells where the handles are |

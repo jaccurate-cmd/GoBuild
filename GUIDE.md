@@ -166,6 +166,12 @@ In **Vertex** mode, **Merge** (**M**) turns the selected vertices into one, in t
 
 ---
 
+### Repeating a move
+
+Press **Ctrl + R** to move the selection once more, as far and in the same direction as the last move. You can select something else first, also in another mesh. For evenly spaced copies, press **Shift + D** in Face mode, move the copy, and then press **Shift + D** and **Ctrl + R** as often as you like. In Object mode it works the same with **Ctrl + D**, for whole nodes.
+
+After an extrusion by dragging, it moves the new faces further and does not extrude again.
+
 ### Moving with the arrow keys
 
 Click in the 3D view, then press an arrow key to move the selection by one grid step. It goes along the axis closest to that direction in your view. Hold **Shift** to extrude faces or edges by one step instead, or **Alt** to rotate by the **Rot** step in the toolbar. In Object mode the arrows move and rotate the whole mesh.
@@ -354,6 +360,7 @@ vertices, edges and faces. Undoing an edit also brings back what was selected be
 | **4** | Switch to Face mode |
 | **T** | Move the pivot |
 | **Arrows** | Move by one grid step |
+| **Ctrl + R** | Repeat the last move |
 | **Shift + arrows** | Extrude faces or edges by one grid step |
 | **Alt + arrows** | Rotate by the Rot step |
 | **Ctrl + arrows** | Line up with the furthest vertex |

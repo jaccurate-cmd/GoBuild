@@ -15,6 +15,9 @@
 class_name GoBuildDragController
 extends RefCounted
 
+## A drag ended that moved something by [param move] in world space.
+signal moved(move: Vector3)
+
 # Self-preloads (dependency order).
 const _DRAG_OP_SCRIPT     := preload("res://addons/go_build/core/go_build_drag_operation.gd")
 const _DELTA_STRAT_SCRIPT := preload("res://addons/go_build/core/go_build_delta_strategy.gd")
@@ -236,6 +239,8 @@ func commit() -> void:
 			ur.add_do_method(op.node, "restore_and_bake", after_snapshot)
 			ur.add_undo_method(op.node, "restore_and_bake", op.snapshot)
 			ur.commit_action(false)
+		if not op._gizmo_cumulative_translate.is_zero_approx():
+			moved.emit(op.node.global_basis * op._gizmo_cumulative_translate)
 
 		var fn_valid: bool = op.post_commit_fn.is_valid()
 		GoBuildDebug.log("[DC] commit: calling post_commit_fn valid=%s" % str(fn_valid))

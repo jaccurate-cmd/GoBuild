@@ -48,6 +48,7 @@ const _TOOL_PINNER_SCRIPT   := preload(
 const _PIVOT_SCRIPT := preload("res://addons/go_build/core/go_build_pivot.gd")
 const _SEL_HISTORY_SCRIPT  := preload(
 		"res://addons/go_build/core/go_build_selection_history.gd")
+const _LAST_MOVE_SCRIPT     := preload("res://addons/go_build/core/go_build_last_move.gd")
 const _DRAG_CTRL_SCRIPT    := preload(
 		"res://addons/go_build/core/go_build_drag_controller.gd")
 const _DRAG_OP_SCRIPT       := preload(
@@ -111,6 +112,7 @@ var _gizmo_plugin: GoBuildGizmoPlugin            = null
 var _export_inspector: GoBuildExportInspectorPlugin = null
 var _input_controller: SelectionInputController  = null
 var _selection_history: GoBuildSelectionHistory = null
+var _last_move: GoBuildLastMove               = null
 var _drag_controller: GoBuildDragController       = null
 var _shape_draw_controller: GoBuildShapeDrawController = null
 var _cut_controller: GoBuildCutController = null
@@ -249,6 +251,8 @@ func _enter_tree() -> void:
 	_input_controller.setup(_gizmo_plugin, _panel, self, _drag_controller)
 	_selection_history = _SEL_HISTORY_SCRIPT.new(get_undo_redo(), _is_selection_busy)
 	_selection_history.node_wanted.connect(_select_node)
+	_last_move = _LAST_MOVE_SCRIPT.new(get_undo_redo())
+	_drag_controller.moved.connect(func(by: Vector3) -> void: _last_move.move = by)
 
 	_build_toolbar()
 	_build_draw_overlay()
@@ -889,8 +893,8 @@ func _handle_pivot_in_global(key: InputEventKey) -> bool:
 	return true
 
 
-## Handle the keys that select the rest and that line up the selection.  Global because PgDn
-## would otherwise go to the editor, which always drops the whole node, and by its collision.
+## Handle the keys that select the rest, line up the selection or move it again.  Global because
+## PgDn would otherwise go to the editor, which always drops the whole node, by its collision.
 func _handle_align_in_global(key: InputEventKey) -> bool:
 	# With several nodes selected, none of them is edited.
 	if _edited_node == null and key.get_keycode_with_modifiers() == KEY_PAGEDOWN \
@@ -908,6 +912,8 @@ func _handle_align_in_global(key: InputEventKey) -> bool:
 			_panel.trigger_invert()
 		KEY_MASK_CTRL | KEY_B when not is_object:
 			snap_to_grid()
+		KEY_MASK_CTRL | KEY_R when not _last_move.move.is_zero_approx():
+			_last_move.repeat(_gizmo_plugin.selection_options.lock_moving)
 		_:
 			return false
 	return true
@@ -966,10 +972,9 @@ func _handle_nudge_in_global(key: InputEventKey) -> bool:
 		0, KEY_MASK_SHIFT:
 			# Each extrusion adds faces, so holding the key does not repeat it.
 			if not (key.echo and key.shift_pressed):
-				GoBuildNudge.move(_edited_node,
-						(axes[0] * arrow.x + axes[1] * arrow.y) * _grid.size(),
-						key.shift_pressed, get_undo_redo(),
-						_gizmo_plugin.selection_options.lock_moving)
+				_last_move.move = (axes[0] * arrow.x + axes[1] * arrow.y) * _grid.size()
+				GoBuildNudge.move(_edited_node, _last_move.move, key.shift_pressed,
+						get_undo_redo(), _gizmo_plugin.selection_options.lock_moving)
 		KEY_MASK_ALT:
 			# What is on top goes the way of the arrow, to the side or away from the viewer.
 			var axis: Vector3 = axes[0].cross(axes[1]) if arrow.x != 0 else axes[0]
@@ -1176,6 +1181,7 @@ func _edit(object: Object) -> void:
 		if _edited_node.selection.mode != SelectionManager.Mode.OBJECT:
 			call_deferred("_suppress_native_gizmo")
 	_selection_history.watch(_edited_node)
+	_last_move.watch(_edited_node)
 
 	if _panel:
 		_panel.set_target(_edited_node)

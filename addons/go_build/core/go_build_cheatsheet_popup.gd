@@ -148,6 +148,7 @@ static func _get_sections() -> Array[Dictionary]:
 			{key = "Drag side (Object)", desc = "Resize mesh"},
 			{key = "[ / ]", desc = "Finer / coarser grid"},
 			{key = "Arrows", desc = "Move by one grid step"},
+			{key = "Ctrl + R", desc = "Repeat the last move"},
 			{key = "Shift + Arrows", desc = "Extrude faces / edges by one step"},
 			{key = "Alt + Arrows", desc = "Rotate by the Rot step"},
 			{key = "Ctrl + Arrows", desc = "Line up with the furthest vertex"},

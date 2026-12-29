@@ -143,6 +143,7 @@ needing to click a panel button.
 | `Shift` + right-click | Any | Pick the material of the face under the cursor, on any mesh | ✅ |
 | `Ctrl` + right-drag | Any | Paint the picked material onto faces, on any mesh | ✅ |
 | Arrows | Any | Move by one grid step along the axis nearest to that direction in the view | ✅ |
+| `Ctrl+R` | Any | Move the selection, or in Object mode the node, as far as the last move | ✅ |
 | `Shift` + arrows | Face or Edge mode | Extrude by one grid step | ✅ |
 | `Alt` + arrows | Any | Rotate by the Rot step around the pivot; in Object mode around the node's origin | ✅ |
 | `Ctrl` + arrows | Vertex, Edge or Face mode | Line up the selection with its furthest vertex in that direction of the view | ✅ |
