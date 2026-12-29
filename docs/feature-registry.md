@@ -33,6 +33,7 @@ Status legend: ✅ Complete · 🔧 In Progress · 📋 Planned · ❌ Removed /
 | Torus | ✅ Complete | Major/minor radius, ring + tube segments |
 | Staircase | ✅ Complete | Steps, rise/run/width; closed solid |
 | Arch | ✅ Complete | Outer radius, thickness, angle, segments, depth |
+| Doorway | ✅ Complete | `DoorwayGenerator`; wall section with a door, window (sill) or arched opening through its thinner side; closed solid |
 | Shape insert toolbar | ✅ Complete | One-click creation in GoBuildPanel; full undo/redo |
 | Generator parameter preview (pre-commit) | ✅ Complete | Panel-native live preview + Accept/Cancel for Cylinder/Cone/Sphere/Staircase/Torus/Arch with configurable counts (sides/segments/steps/rings) and size params; defaults/schema/build dispatch moved into `ShapeCreationCatalog`; final commit inserts a normal node via undo/redo |
 | Shape placement at cursor | ✅ Complete | Right-click context menu "Add Shape" submenu in all modes; raycasts against GoBuild meshes for child placement with bottom-offset; Y-plane fallback for miss case; Create drawer places at viewport centre; preview shapes start positioned at cursor |

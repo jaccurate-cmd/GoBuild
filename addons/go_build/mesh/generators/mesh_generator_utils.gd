@@ -1,14 +1,20 @@
 ## Static helpers shared across all [GoBuildMesh] shape generators.
 ##
-## The primary helper is [method add_quad_grid], which builds a rectangular
-## grid of quad faces spanning four corner vertices. All generators that
-## produce planar or near-planar faces delegate to this method.
+## [method add_quad_grid] builds a rectangular grid of quad faces spanning four corner
+## vertices, for generators that produce planar or near-planar faces.
+## [method smooth_curves] finishes those that make curves out of flat pieces.
 class_name MeshGeneratorUtils
 extends RefCounted
 
 # Self-preloads — dependency order.
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _AXES_SCRIPT := preload("res://addons/go_build/uv/texture_axes.gd")
+const _SMOOTH_SCRIPT := preload(
+		"res://addons/go_build/mesh/operations/auto_smooth_operation.gd")
+
+## Faces that turn less than this, in degrees, are shaded as one curve.
+const _SMOOTH_ANGLE: float = 40.0
 
 
 ## Add a subdivided quad grid to [param mesh] spanning four CCW corners.
@@ -66,3 +72,15 @@ static func add_quad_grid(
 			]
 			mesh.faces.append(face)
 
+
+## Shade faces that turn a little as a curve, with a texture that runs on along it.
+static func smooth_curves(mesh: GoBuildMesh) -> void:
+	AutoSmoothOperation.apply(mesh, _SMOOTH_ANGLE)
+	var curves: Dictionary = {}   # smooth group → its faces
+	for fi: int in mesh.faces.size():
+		if mesh.faces[fi].smooth_group != 0:
+			curves.get_or_add(mesh.faces[fi].smooth_group, []).append(fi)
+	for group: Array in curves.values():
+		var face_indices: Array[int] = []
+		face_indices.assign(group)
+		TextureAxes.wrap_faces(mesh, face_indices)

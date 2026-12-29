@@ -73,6 +73,7 @@ Compact strip in Create drawer during draw:
 | Torus | `Rings [24]  Tube Segs [12]` |
 | Staircase | `Steps [4]` |
 | Arch | `Angle [180°]  Segments [8]  Thickness [0.2]` |
+| Doorway | `Opening Width [1.6]  Opening Height [2.2]  Sill Height [0]  Arch Height [0]  Arch Segments [8]` |
 
 Size/radius SpinBoxes are removed — these are drawn.
 

@@ -18,6 +18,8 @@ const _STAIR_SCRIPT := preload("res://addons/go_build/mesh/generators/staircase_
 const _ARCH_SCRIPT := preload("res://addons/go_build/mesh/generators/arch_generator.gd")
 const _POLYGON_SCRIPT := preload("res://addons/go_build/mesh/generators/polygon_generator.gd")
 const _WALL_SCRIPT := preload("res://addons/go_build/mesh/generators/wall_generator.gd")
+const _DOORWAY_SCRIPT := preload(
+		"res://addons/go_build/mesh/generators/doorway_generator.gd")
 
 
 ## All registered primitive shape names, in display order.
@@ -27,6 +29,7 @@ static func all_shapes() -> Array[String]:
 	return [
 		"Cube", "Plane", "Cylinder", "Sphere",
 		"Cone", "Torus", "Staircase", "Arch", "Polygon", "Wall",
+		"Doorway",
 	]
 
 
@@ -91,6 +94,9 @@ static func default_params(shape_name: String) -> Dictionary:
 			return {"height": 1.0, "cap_bottom": true, "cap_top": true}
 		"Wall":
 			return default_non_drawable_params(shape_name)
+		"Doorway":
+			return default_non_drawable_params(shape_name).merged(
+					{"width": 3.0, "height": 3.0, "depth": 0.2})
 		"Cube":
 			return {"width": 1.0, "height": 1.0, "depth": 1.0}
 		"Plane":
@@ -216,6 +222,14 @@ static func default_non_drawable_params(shape_name: String) -> Dictionary:
 				"cap_bottom": true,
 				"cap_top": true,
 			}
+		"Doorway":
+			return {
+				"door_width": 1.6,
+				"door_height": 2.2,
+				"sill_height": 0.0,
+				"arch_height": 0.0,
+				"arch_segments": 8,
+			}
 		_:
 			return {}
 
@@ -291,6 +305,19 @@ static func non_drawable_param_specs(shape_name: String) -> Array[Dictionary]:
 					"min": 2, "max": 64, "step": 1},
 				{"type": "bool", "key": "cap_bottom", "label": "Cap Bottom"},
 				{"type": "bool", "key": "cap_top", "label": "Cap Top"},
+			]
+		"Doorway":
+			return [
+				{"type": "float", "key": "door_width", "label": "Opening Width",
+					"min": 0.01, "max": 100.0, "step": 0.01},
+				{"type": "float", "key": "door_height", "label": "Opening Height",
+					"min": 0.01, "max": 100.0, "step": 0.01},
+				{"type": "float", "key": "sill_height", "label": "Sill Height",
+					"min": 0.0, "max": 100.0, "step": 0.01},
+				{"type": "float", "key": "arch_height", "label": "Arch Height",
+					"min": 0.0, "max": 100.0, "step": 0.01},
+				{"type": "int", "key": "arch_segments", "label": "Arch Segments",
+					"min": 2, "max": 64, "step": 1},
 			]
 		_:
 			return []
@@ -418,6 +445,17 @@ static func build_mesh(shape_name: String, params: Dictionary) -> GoBuildMesh:
 				int(p.get("alignment", WallGenerator.Alignment.CENTER)),
 				bool(p.get("cap_top", true)),
 				bool(p.get("cap_bottom", true)),
+			)
+		"Doorway":
+			return DoorwayGenerator.generate(
+				float(p.get("width", 3.0)),
+				float(p.get("height", 3.0)),
+				float(p.get("depth", 0.2)),
+				float(p.get("door_width", 1.6)),
+				float(p.get("door_height", 2.2)),
+				float(p.get("sill_height", 0.0)),
+				float(p.get("arch_height", 0.0)),
+				int(p.get("arch_segments", 8)),
 			)
 		_:
 			return CubeGenerator.generate()

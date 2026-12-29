@@ -43,6 +43,7 @@ const _STAIR_GEN      := preload("res://addons/go_build/mesh/generators/staircas
 const _POLYGON_GEN    := preload("res://addons/go_build/mesh/generators/polygon_generator.gd")
 const _WALL_GRAPH     := preload("res://addons/go_build/mesh/generators/wall_graph.gd")
 const _WALL_GEN       := preload("res://addons/go_build/mesh/generators/wall_generator.gd")
+const _DOORWAY_GEN    := preload("res://addons/go_build/mesh/generators/doorway_generator.gd")
 const _SHAPE_CATALOG  := preload("res://addons/go_build/mesh/generators/shape_creation_catalog.gd")
 const _SHAPE_PARAMS   := preload("res://addons/go_build/mesh/generators/shape_param_mapping.gd")
 

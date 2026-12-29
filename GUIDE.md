@@ -365,6 +365,7 @@ All shapes are inserted at the world origin and can be repositioned with Godot's
 | **Torus** | A donut shape. Useful for rings, tyres, and looping tracks. |
 | **Staircase** | A multi-step staircase solid with a configurable number of steps. |
 | **Arch** | A curved arch with configurable outer radius, thickness, and segment count. |
+| **Doorway** | A piece of wall with an opening in the middle. Draw the wall; the opening goes through its thinner side. **Sill Height** turns it into a window, and **Arch Height** rounds the top: half the opening's width makes a half circle. |
 
 ---
 

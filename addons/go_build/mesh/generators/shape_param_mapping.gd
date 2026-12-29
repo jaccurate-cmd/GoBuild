@@ -46,6 +46,8 @@ static func build_params(
 			return _polygon_params(h, extra)
 		"Wall":
 			return extra.duplicate()  # Its height is not drawn.
+		"Doorway":
+			return extra.merged({"width": w, "height": h, "depth": d}, true)
 		_:
 			return {"width": w, "height": h, "depth": d}
 

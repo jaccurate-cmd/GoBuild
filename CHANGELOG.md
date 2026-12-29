@@ -20,6 +20,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Doorway** shape: a wall section with an opening for a door, or a window with
+  **Sill Height**, and a round top with **Arch Height**
 - **Selection** drawer, with options that are remembered for the project:
   - **Tint selected faces** — turn it off to see their texture
   - **Only what is fully inside** — boxes and lassos need all corners of an edge or face
