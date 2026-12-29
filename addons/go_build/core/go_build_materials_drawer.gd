@@ -404,6 +404,8 @@ func _rebuild_pal_material_list() -> void:
 			mat_name = mat.resource_path.get_file()
 		else:
 			mat_name = mat.get_class()
+		slot_btn.text += "  " + mat_name.get_basename().capitalize()
+		slot_btn.clip_text = true
 		slot_btn.tooltip_text = mat_name + "\nClick to open in Inspector."
 		slot_btn.pressed.connect(_on_slot_inspect_pressed.bind(i))
 		row.add_child(slot_btn)
@@ -455,13 +457,25 @@ func _make_material_preview(mat: Material) -> Control:
 		swatch.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		container.add_child(swatch)
 	else:
-		var swatch := ColorRect.new()
-		swatch.color = Color(0.5, 0.5, 0.5)
-		swatch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		swatch.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		container.add_child(swatch)
+		var tex_rect := TextureRect.new()
+		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tex_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		container.add_child(tex_rect)
+		if Engine.is_editor_hint():
+			EditorInterface.get_resource_previewer().queue_edited_resource_preview(
+					mat, self, &"_show_material_preview", tex_rect.get_instance_id())
 
 	return container
+
+
+## Fills in the picture of a shader material once the editor has drawn it.
+func _show_material_preview(
+		_path: String, preview: Texture2D, _thumbnail: Texture2D, tex_rect_id: int) -> void:
+	var tex_rect := instance_from_id(tex_rect_id) as TextureRect
+	if tex_rect != null:
+		tex_rect.texture = preview
 
 
 func _on_preview_input(event: InputEvent, mat: Material) -> void:

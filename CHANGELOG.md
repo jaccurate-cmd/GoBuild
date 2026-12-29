@@ -265,6 +265,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   shared with `EdgeMergeOperation` rather than duplicated
 
 ### Fixed
+- Materials drawer: shader materials in a palette show a preview instead of a grey square, and
+  each material shows its name
 - The UV editor no longer freezes when Shift or Ctrl adds or removes thousands of faces, and it
   draws large meshes with far fewer calls
 - Dragging UV corners no longer fails when some were left selected from another mesh
