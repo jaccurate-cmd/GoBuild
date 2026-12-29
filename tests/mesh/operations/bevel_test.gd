@@ -806,3 +806,85 @@ func test_edge_bevel_returns_an_open_edge_that_moved() -> void:
 func test_edge_bevel_that_does_nothing_returns_nothing() -> void:
 	assert_array(BevelOperation.apply(_make_cube(), [], 0.25)).is_empty()
 	assert_array(BevelOperation.apply(_make_cube(), [0], 0.0)).is_empty()
+
+
+func test_roundness_goes_from_flat_to_a_quarter_circle() -> void:
+	# The distance from the middle of the new faces to the old edge, of a bevel 0.25 wide.
+	var middle_of := func(roundness: float) -> float:
+		var mesh := _make_cube()
+		var a: Vector3 = mesh.vertices[mesh.edges[0].vertex_a]
+		var b: Vector3 = mesh.vertices[mesh.edges[0].vertex_b]
+		BevelOperation.apply(mesh, [0], 0.25, 2, roundness)
+		var nearest: float = INF
+		for vertex: Vector3 in mesh.vertices:
+			nearest = minf(nearest, vertex.distance_to(
+					Geometry3D.get_closest_point_to_segment(vertex, a, b)))
+		return nearest
+	assert_float(middle_of.call(0.0)).is_equal_approx(0.25 / sqrt(2.0), 0.0001)
+	assert_float(middle_of.call(1.0)).is_equal_approx(0.25 * (sqrt(2.0) - 1.0), 0.0001)
+	assert_float(middle_of.call(0.5)).is_equal_approx(
+			0.125 / sqrt(2.0) + 0.125 * (sqrt(2.0) - 1.0), 0.0001)
+
+
+func test_flat_bevel_of_every_cube_edge_has_flat_faces() -> void:
+	var mesh := _make_cube()
+	BevelOperation.apply(mesh, _all_edges(mesh), 0.2, 3, 0.0)
+	assert_bool(mesh.edges.all(func(e: GoBuildEdge) -> bool: return e.face_indices.size() == 2)) \
+			.is_true()
+	for face: GoBuildFace in mesh.faces:
+		var normal: Vector3 = mesh.compute_face_normal(face).abs()
+		# Along an axis, or halfway between two or three of them.
+		var sides: Array = [normal.x, normal.y, normal.z].filter(
+				func(part: float) -> bool: return part > 0.001)
+		for part: float in sides:
+			assert_float(part).is_equal_approx(1.0 / sqrt(sides.size()), 0.001)
+
+
+func test_width_across_is_the_distance_between_the_sides() -> void:
+	# Edges of different angles in one mesh, one at a time and all together.
+	var wedge := GoBuildMesh.new()
+	wedge.vertices = [Vector3.ZERO, Vector3(4, 0, 0), Vector3(0, 1, 0),
+			Vector3(0, 0, 4), Vector3(4, 0, 4), Vector3(0, 1, 4)]
+	for ring: Array in [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [1, 4, 5, 2], [2, 5, 3, 0]]:
+		var face := GoBuildFace.new()
+		face.vertex_indices.assign(ring)
+		wedge.faces.append(face)
+	wedge.rebuild_edges()
+	var long_edges: Array[int] = [
+			wedge.find_edge(0, 3), wedge.find_edge(1, 4), wedge.find_edge(2, 5)]
+	for selected: Array[int] in [[long_edges[0]] as Array[int], [long_edges[1]] as Array[int],
+			[long_edges[2]] as Array[int], long_edges]:
+		var mesh := GoBuildMesh.new()
+		mesh.restore_snapshot(wedge.take_snapshot())
+		BevelOperation.apply(mesh, selected, 0.1, 1, 1.0, false, true)
+		assert_int(mesh.faces.size()).is_equal(5 + selected.size())
+		for fi: int in range(5, mesh.faces.size()):
+			var ring: Array[int] = mesh.faces[fi].vertex_indices
+			var lengths: Array = range(4).map(func(k: int) -> float:
+					return mesh.vertices[ring[k]].distance_to(mesh.vertices[ring[(k + 1) % 4]]))
+			lengths.sort()
+			assert_float(lengths[0]).is_equal_approx(0.1, 0.0001)
+
+
+func test_width_across_keeps_every_cube_edge_combination_closed() -> void:
+	var mesh := _make_cube()
+	mesh.vertices[0] += Vector3(0.2, 0.3, 0.1)
+	mesh.rebuild_edges()
+	BevelOperation.apply(mesh, _all_edges(mesh), 0.1, 2, 0.5, true, true)
+	assert_bool(mesh.edges.all(func(e: GoBuildEdge) -> bool: return e.face_indices.size() == 2)) \
+			.is_true()
+
+
+func test_soft_bevel_smooths_only_the_new_faces() -> void:
+	var mesh := _make_cube()
+	mesh.faces[0].smooth_group = 4
+	BevelOperation.apply(mesh, _all_edges(mesh), 0.2, 2, 1.0, true)
+	for fi: int in mesh.faces.size():
+		var expected: int = 5 if fi >= 6 else (4 if fi == 0 else 0)
+		assert_int(mesh.faces[fi].smooth_group).is_equal(expected)
+
+
+func _all_edges(mesh: GoBuildMesh) -> Array[int]:
+	var result: Array[int] = []
+	result.assign(range(mesh.edges.size()))
+	return result

@@ -20,6 +20,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Edge bevel options**: the wheel sets the steps in the preview and `Alt`+wheel the roundness.
+  **Soft bevel** shades the new faces smoothly, and **Width across** measures from side to side
 - **The panel shows only the sections for the current mode**: Create Shape and Object in Object
   mode, and Vertex, Edge or Face in theirs. Open and closed sections stay as you left them
 - **Connect** (`C`) joins selected vertices, or the middles of selected edges, across their faces

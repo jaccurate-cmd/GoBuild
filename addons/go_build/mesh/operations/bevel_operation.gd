@@ -65,8 +65,13 @@ class Fan:
 	var slides: Dictionary = {}
 
 
-## Bevel the edges at [param edge_indices] on [param mesh] by [param width],
-## rounding with [param segments] steps.
+## Bevel the edges at [param edge_indices] on [param mesh] by [param width], with
+## [param segments] steps across.  [param roundness] goes from 0, flat, to 1, a quarter circle
+## between square faces.
+##
+## [param width] is how far each face moves back, or with [param across] the distance between
+## the two sides of the bevel.  With [param soft] the new faces are shaded as one smooth surface,
+## with a crease around them.
 ##
 ## The width is reduced, for the whole selection, to the widest that fits.
 ## Boundary edges have no second face to bevel towards; they move inward.
@@ -76,19 +81,24 @@ static func apply(
 		edge_indices: Array[int],
 		width: float,
 		segments: int = 1,
+		roundness: float = 1.0,
+		soft: bool = false,
+		across: bool = false,
 ) -> Array[int]:
 	var created: Array[int] = []
 	if mesh == null or width <= 0.0:
 		return created
-	var selected: Dictionary = {}
+	var selected: Dictionary = {}   # edge → how far its faces move back per unit of width
 	for ei: int in edge_indices:
 		if ei >= 0 and ei < mesh.edges.size() and mesh.edges[ei].half_edge != -1:
-			selected[ei] = true
+			selected[ei] = _setback(mesh, mesh.edges[ei]) if across else 1.0
 	if selected.is_empty():
 		return created
 	var fans: Array[Fan] = _collect_fans(mesh, selected)
 	var first_new: int = mesh.faces.size()
-	_replace(mesh, fans, selected, width, maxi(segments, 1))
+	_replace(mesh, fans, selected, width, maxi(segments, 1), clampf(roundness, 0.0, 1.0))
+	if soft:
+		_smooth_together(mesh, first_new)
 	var moved: Array[Vector2i] = _moved_boundary_edges(mesh, fans, selected)
 	var compacted: Dictionary = mesh.compact_vertices()
 	mesh.rebuild_edges()
@@ -140,7 +150,7 @@ static func apply_to_vertices(
 ## between them.  Leaves the unused vertices, and the mesh's edges out of date.
 static func _replace(
 		mesh: GoBuildMesh, fans: Array[Fan], selected: Dictionary,
-		width: float, segments: int) -> void:
+		width: float, segments: int, roundness: float = 1.0) -> void:
 	# topology keeps describing the original mesh until rebuild_edges() is called.
 	var fan_of: Dictionary = {}      # corner half-edge → its Fan
 	var slot_of: Dictionary = {}     # corner half-edge → position within that fan
@@ -153,19 +163,38 @@ static func _replace(
 	var arcs: Dictionary = {}        # corner half-edge → strip end across its edge
 	for fan: Fan in fans:
 		_create_points(mesh, fan, width)
-		_create_arcs(mesh, fan, selected, width, segments, arcs)
+		_create_arcs(mesh, fan, selected, width, segments, roundness, arcs)
 
 	var first_new: int = mesh.faces.size()
 	for ei: int in selected:
 		_add_strip(mesh, ei, segments, arcs)
 	for fan: Fan in fans:
-		_add_cap(mesh, fan, width, segments, arcs)
+		_add_cap(mesh, fan, width, segments, roundness, arcs)
 	_move_hard_edges(mesh, fans)
 	_update_faces(mesh, first_new, fan_of, slot_of, arcs)
 
 	var new_faces: Array[int] = []
 	new_faces.assign(range(first_new, mesh.faces.size()))
 	PlanarProjection.apply(mesh, new_faces)
+
+
+## How far the faces beside [param edge] move back for a bevel that is one unit wide across.
+static func _setback(mesh: GoBuildMesh, edge: GoBuildEdge) -> float:
+	if edge.face_indices.size() != 2:
+		return 1.0
+	# Moving back by one unit on both sides leaves a gap as long as the sum of the normals.
+	var gap: Vector3 = mesh.compute_face_normal(mesh.faces[edge.face_indices[0]]) \
+			+ mesh.compute_face_normal(mesh.faces[edge.face_indices[1]])
+	return 1.0 / maxf(gap.length(), 1.0 / _MAX_SLIDE)
+
+
+## Give the faces from [param first_new] on a smooth group of their own.
+static func _smooth_together(mesh: GoBuildMesh, first_new: int) -> void:
+	var group: int = 1
+	for face: GoBuildFace in mesh.faces:
+		group = maxi(group, face.smooth_group + 1)
+	for fi: int in range(first_new, mesh.faces.size()):
+		mesh.faces[fi].smooth_group = group
 
 
 ## The new ends of the [param selected] edges that have a face on one side only.
@@ -270,6 +299,7 @@ static func _plan_points(mesh: GoBuildMesh, fan: Fan, selected: Dictionary) -> v
 	var inner: Array[BevelPoint] = []   # Per corner: its point if between two selected edges.
 	var slide_rates: Dictionary = {}    # Unselected edge → distances its neighbours ask for.
 	var slide_dirs: Dictionary = {}
+	var setbacks: Array[float] = []     # Of the selected edges here.
 
 	for h: int in fan.corners:
 		var before: int = graph.prev_of(h)
@@ -283,10 +313,18 @@ static func _plan_points(mesh: GoBuildMesh, fan: Fan, selected: Dictionary) -> v
 		var edge_in: int = graph.get_half_edge(before).edge
 		var edge_out: int = graph.get_half_edge(h).edge
 
+		for ei: int in [edge_in, edge_out]:
+			if selected.has(ei):
+				setbacks.append(selected[ei])
 		var point: BevelPoint = null
 		if selected.has(edge_in) and selected.has(edge_out):
-			point = BevelPoint.new((inward_in + inward_out)
-					/ maxf(1.0 + inward_in.dot(inward_out), 1.0 / _MAX_SLIDE))
+			# As far from each of the two edges as that one asks for.
+			var mean: float = (selected[edge_in] + selected[edge_out]) * 0.5
+			var rest: float = (selected[edge_in] - selected[edge_out]) * 0.5
+			var cosine: float = inward_in.dot(inward_out)
+			point = BevelPoint.new(
+					(inward_in + inward_out) * mean / maxf(1.0 + cosine, 1.0 / _MAX_SLIDE)
+					+ (inward_in - inward_out) * rest / maxf(1.0 - cosine, 1.0 / _MAX_SLIDE))
 		inner.append(point)
 
 		for side: Array in [
@@ -301,13 +339,12 @@ static func _plan_points(mesh: GoBuildMesh, fan: Fan, selected: Dictionary) -> v
 				var gain: float = (side[1] as Vector3).dot(side[3])
 				# An edge running on in line with the bevel can only slide by the width.
 				(slide_rates[side[0]] as Array).append(
-						1.0 / gain if gain > 1.0 / _MAX_SLIDE else 1.0)
+						selected[side[2]] / (gain if gain > 1.0 / _MAX_SLIDE else 1.0))
 
+	var usual: float = 1.0 if setbacks.is_empty() else _mean(setbacks)
 	for ei: int in slide_rates:
 		var asked: Array = slide_rates[ei]
-		var rate: float = 1.0
-		if not asked.is_empty():
-			rate = asked.reduce(func(sum: float, r: float) -> float: return sum + r) / asked.size()
+		var rate: float = usual if asked.is_empty() else _mean(asked)
 		fan.slides[ei] = BevelPoint.new(slide_dirs[ei] * rate)
 
 	for i: int in fan.corners.size():
@@ -320,6 +357,10 @@ static func _plan_points(mesh: GoBuildMesh, fan: Fan, selected: Dictionary) -> v
 		for point: BevelPoint in [fan.starts[i], fan.ends[i]]:
 			if not fan.points.has(point):
 				fan.points.append(point)
+
+
+static func _mean(values: Array) -> float:
+	return values.reduce(func(sum: float, value: float) -> float: return sum + value) / values.size()
 
 
 ## Return [param width], reduced if needed so no face edge shrinks past nothing.
@@ -360,7 +401,7 @@ static func _create_points(mesh: GoBuildMesh, fan: Fan, width: float) -> void:
 ## [code]segments + 1[/code] vertices leading over it to the next corner.
 static func _create_arcs(
 		mesh: GoBuildMesh, fan: Fan, selected: Dictionary,
-		width: float, segments: int, arcs: Dictionary) -> void:
+		width: float, segments: int, roundness: float, arcs: Dictionary) -> void:
 	var count: int = fan.corners.size()
 	var first_arc: Array[int] = []
 	for i: int in (count if fan.closed else count - 1):
@@ -375,15 +416,18 @@ static func _create_arcs(
 			arc.assign(first_arc)
 			arc.reverse()
 		else:
-			# Quarter ellipse, leaving each side in line with its face.  For square
-			# faces that is a true quarter circle.
+			# Between a straight line and a quarter ellipse, which leaves each side in line
+			# with its face.  For square faces that is a true quarter circle.
 			var a: Vector3 = from.rate * width
 			var b: Vector3 = to.rate * width
 			for step: int in range(1, segments):
-				var angle: float = PI * 0.5 * step / segments
+				var along: float = float(step) / segments
+				var angle: float = PI * 0.5 * along
+				var part_a: float = lerpf(1.0 - along, 1.0 - sin(angle), roundness)
+				var part_b: float = lerpf(along, 1.0 - cos(angle), roundness)
 				arc.append(from.index if from == to else mesh.append_vertex_from(
 						fan.vertex, mesh.vertices[fan.vertex]
-						+ a * (1.0 - sin(angle)) + b * (1.0 - cos(angle))))
+						+ a * part_a + b * part_b))
 			arc.append(to.index)
 			first_arc = arc
 		arcs[h] = arc
@@ -404,7 +448,8 @@ static func _add_strip(mesh: GoBuildMesh, ei: int, segments: int, arcs: Dictiona
 
 ## Close the ring of points around a fan, if it encloses anything.
 static func _add_cap(
-		mesh: GoBuildMesh, fan: Fan, width: float, segments: int, arcs: Dictionary) -> void:
+		mesh: GoBuildMesh, fan: Fan, width: float, segments: int, roundness: float,
+		arcs: Dictionary) -> void:
 	if fan.points.size() < 3:
 		return
 	var ring: Array[int] = []
@@ -429,7 +474,7 @@ static func _add_cap(
 	for point: BevelPoint in fan.points:
 		centre += point.rate * width / fan.points.size()
 	var ci: int = mesh.append_vertex_from(
-			fan.vertex, mesh.vertices[fan.vertex] + centre * _CAP_DEPTH)
+			fan.vertex, mesh.vertices[fan.vertex] + centre * lerpf(1.0, _CAP_DEPTH, roundness))
 	for i: int in ring.size():
 		_add_face(mesh, source, [ring[i], ring[(i + 1) % ring.size()], ci])
 

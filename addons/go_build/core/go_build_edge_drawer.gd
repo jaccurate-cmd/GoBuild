@@ -55,7 +55,10 @@ const _SLIDE_MIN_SPAN: float = 20.0
 # Buttons — exposed for tests.
 var _extrude_edge_btn: Button = null
 var _bevel_btn:        Button = null
-var _bevel_segments_spin: SpinBox = null
+var _bevel_steps_spin: SpinBox = null
+var _bevel_roundness_spin: SpinBox = null
+var _bevel_soft_check: CheckBox = null
+var _bevel_across_check: CheckBox = null
 var _bridge_btn:       Button = null
 var _bridge_steps_btn: Button = null
 var _bridge_steps_spin: SpinBox = null
@@ -228,8 +231,17 @@ func _ready() -> void:
 	_arch_btn.pressed.connect(_on_arch_pressed)
 	grid.add_child(_arch_btn)
 	_register_op(_arch_btn, _cond_edge_any)
-	_bevel_segments_spin = _add_spin_box(grid, "Bevel segments:", 1, 16, 1,
-			"Quads across each bevelled edge. 1 = flat, more = rounder.")
+	_bevel_steps_spin = _add_spin_box(grid, "Bevel steps:", 1, 32, 1,
+			"Quads across each bevelled edge. The wheel changes it in the preview.")
+	_bevel_roundness_spin = _add_spin_box(grid, "Bevel roundness:", 0, 1, 0.1,
+			"0 = flat, 1 = fully round. Needs 2 steps or more.\n"
+			+ "Alt+wheel changes it in the preview.")
+	_bevel_roundness_spin.value = 1
+	_bevel_soft_check = _add_check_box(grid, "Soft bevel",
+			"Shade the new faces as one smooth surface, with a crease around them.")
+	_bevel_across_check = _add_check_box(grid, "Width across",
+			"Measure the width of a bevel from one side to the other. Otherwise it is\n"
+			+ "how far each face moves back.")
 	_bridge_steps_spin = _add_spin_box(grid, "Bridge steps:", 1, 128, 1,
 			"Faces from one side of a bridge with steps to the other.")
 	_bridge_steps_spin.value = 4
@@ -473,9 +485,14 @@ func _on_bevel_pressed() -> void:
 	preview.param_min   = 0.0001
 	preview.radial      = false
 	preview.snap_step   = 0.05
-	var segments: int = int(_bevel_segments_spin.value)
 	preview.apply_fn    = func(p: float) -> void:
-		new_edges.assign(BevelOperation.apply(node.go_build_mesh, edges_to_bevel, p, segments))
+		new_edges.assign(BevelOperation.apply(node.go_build_mesh, edges_to_bevel, p,
+				int(_bevel_steps_spin.value), _bevel_roundness_spin.value,
+				_bevel_soft_check.button_pressed, _bevel_across_check.button_pressed))
+	preview.wheel_fn    = func(direction: int, alt: bool) -> void:
+		var spin_box: SpinBox = _bevel_roundness_spin if alt else _bevel_steps_spin
+		spin_box.value += direction * spin_box.step
+	preview.wheel_hint  = "Wheel: steps   Alt+Wheel: roundness"
 	preview.post_commit_fn = _make_select_edges_fn(node, new_edges)
 	_plugin.call("begin_param_preview", preview)
 
