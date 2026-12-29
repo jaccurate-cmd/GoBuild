@@ -102,7 +102,7 @@ var wheel_hint: String = ""
 ## Snap step for Ctrl+snap during param drag.  When Ctrl is held and this
 ## value is positive, the parameter snaps to the nearest multiple of this step.
 ## Set to 0 (default) to disable Ctrl-snap entirely.
-## For normalised 0–1 parameters like inset amount, use 0.1.
+## For normalised 0–1 parameters like the slide of an edge, use 0.1.
 var snap_step: float = 0.0
 ## Whether the parameter is a distance that snaps to the size of the grid, as moves do.
 ## [member snap_step] is not used then.

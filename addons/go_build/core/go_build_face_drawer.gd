@@ -44,13 +44,14 @@ const _BAR_SCRIPT_F := preload("res://addons/go_build/core/go_build_preview_bar.
 const _TOOLS_SCRIPT_F := preload("res://addons/go_build/core/go_build_object_tools.gd")
 
 const _EXTRUDE_DEFAULT_DISTANCE: float = 0.5
-const _INSET_DEFAULT_AMOUNT: float = 0.1
+const _INSET_DEFAULT_WIDTH: float = 0.1
 const _THICKEN_DEFAULT: float = 0.1
 
 # Buttons — exposed for tests.
 var _extrude_btn:   Button = null
 var _along_path_btn: Button = null
 var _inset_btn:     Button = null
+var _inset_rings_spin: SpinBox = null
 var _subdivide_btn: Button = null
 var _flip_btn:      Button = null
 var _dissolve_btn:    Button = null
@@ -90,8 +91,10 @@ func _ready() -> void:
 	_register_op(_along_path_btn, _cond_face_any)
 
 	_inset_btn = _op_button("Inset",
-		"Inset selected face(s) toward their centroid (0 = none, 1 = collapse).\n"
-		+ "Drag to adjust amount. Requires Face mode with \u22651 face selected.")
+		"Put a border of even width around selected face(s), in metres.  Faces that\n"
+		+ "share an edge get one border together.  Drag sets the width, the wheel\n"
+		+ "divides the border into rings.  It stops where corners would meet.\n"
+		+ "Requires Face mode with \u22651 face selected.")
 	_inset_btn.pressed.connect(_on_inset_pressed)
 	grid.add_child(_inset_btn)
 	_register_op(_inset_btn, _cond_face_any)
@@ -163,6 +166,9 @@ func _ready() -> void:
 	_unhide_btn.pressed.connect(_on_unhide_pressed)
 	grid.add_child(_unhide_btn)
 	_register_op(_unhide_btn, _cond_hidden)
+
+	_inset_rings_spin = _add_spin_box(grid, "Inset rings:", 0, 32, 1,
+			"Extra rings in the border of an inset.  0 = one plain border.")
 
 	_path_bar = GoBuildPreviewBar.new("Extrude the faces", "Leave the mesh as it was")
 	_path_bar.applied.connect(_on_path_applied)
@@ -418,28 +424,43 @@ func _drag_direction(face_indices: Array[int], side: float) -> Vector2:
 	return _screen_direction(centre, centre + normal / count * side)
 
 
-func _on_inset_pressed() -> void:
-	if _target == null or _plugin == null:
-		return
-	if _target.selection.get_mode() != SelectionManager.Mode.FACE:
-		return
-	var sel_faces: Array[int] = _target.selection.get_selected_faces()
-	if sel_faces.is_empty():
-		return
-	var faces_to_inset: Array[int] = []
-	faces_to_inset.assign(sel_faces)
+## A preview that insets the selected faces, or [code]null[/code] if they cannot be, after
+## telling the user why.
+func prepare_inset() -> GoBuildParamPreview:
+	if not _cond_face_any():
+		return null
+	var node: GoBuildMeshInstance = _target
+	var faces: Array[int] = node.selection.get_selected_faces()
+	var widest: float = InsetOperation.max_width(
+			node.go_build_mesh, faces, node.global_transform)
+	if widest <= 0.0:
+		push_warning("GoBuild: cannot inset. The selected faces are too small, or go all the "
+				+ "way around, so there is no edge to inset from. Leave one of them out.")
+		return null
 
 	var preview := GoBuildParamPreview.new()
-	preview.action_name = "Inset Face"
-	preview.param_label = "Amount"
-	preview.param_start = _INSET_DEFAULT_AMOUNT
+	preview.action_name = "Inset Faces"
+	preview.param_label = "Border"
+	preview.param_start = minf(_INSET_DEFAULT_WIDTH, widest / 2.0)
 	preview.param_min   = 0.0
-	preview.param_max   = 1.0
+	preview.param_max   = widest
 	preview.radial      = false
-	preview.snap_step   = 0.1
-	preview.apply_fn    = func(p: float) -> void: \
-			InsetOperation.apply(_target.go_build_mesh, faces_to_inset, p)
-	_plugin.call("begin_param_preview", preview)
+	preview.snap_to_grid = true
+	preview.apply_fn    = func(width: float) -> void:
+		InsetOperation.apply(node.go_build_mesh, faces, width,
+				int(_inset_rings_spin.value), node.global_transform)
+	preview.wheel_fn    = func(direction: int, _alt: bool) -> void:
+		_inset_rings_spin.value += direction
+	preview.wheel_hint  = "Wheel: extra rings"
+	return preview
+
+
+func _on_inset_pressed() -> void:
+	if _plugin == null:
+		return
+	var preview: GoBuildParamPreview = prepare_inset()
+	if preview != null:
+		_plugin.call("begin_param_preview", preview)
 
 
 func _on_subdivide_pressed() -> void:

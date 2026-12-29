@@ -92,7 +92,7 @@ you work, and hides while nothing snaps.
 
 Status: plain drag/Ctrl/Alt on Translate = ✅; all Shift+drag variants = 📋 Planned.
 
-> **Why Scale → Inset?** Inset shrinks a face proportionally inward — this maps naturally onto
+> **Why Scale → Inset?** Inset shrinks a face inward to make room for a border — this maps naturally onto
 > the Scale gesture. Holding `Shift` while scaling signals "operate on this face's boundary"
 > rather than the whole selection's bounding box.
 

@@ -224,6 +224,18 @@ static func continue_over(
 		last = axes
 
 
+## Run the texture of [param from] on over [param face], as if they were one flat face.
+## [param from] has texture axes, as from [method with_axes], and need not be in the mesh.
+static func extend_onto(mesh: GoBuildMesh, from: GoBuildFace, face: GoBuildFace) -> void:
+	face.uvs.resize(face.vertex_indices.size())
+	for k: int in face.uvs.size():
+		face.uvs[k] = _uv_at(from, mesh.vertices[face.vertex_indices[k]])
+	if face.uv_projection_mode == GoBuildFace.UvMode.AXES:
+		face.uv_axis_u = from.uv_axis_u
+		face.uv_axis_v = from.uv_axis_v
+		face.uv_offset = from.uv_offset
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

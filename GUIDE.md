@@ -187,6 +187,14 @@ Press **Shift+X**, or **Clip** in the **General** drawer, and drag a line over t
 
 In **Edge** mode, select the open edges around two openings and press **Alt+B**, or **Bridge Steps** in the **Edge** drawer, to connect them with a tunnel. Drag to bend it, use the wheel for the number of steps and **Alt**+wheel to twist it, then click. Lines of open edges, such as the edges of a floor and a wall, work too. **F** connects them without a curve, and closes a single opening with a face.
 
+### Insetting faces
+
+In **Face** mode, select faces and press **Inset** in the **Face** drawer, or hold **Shift** and drag a handle of the Scale gizmo, to put a border around them, such as the frame of a window. The border has the same width all around, in metres. Faces that share an edge get one border together, also around a corner; to give each its own, inset them one at a time. The texture stays where it is.
+
+- **Inset rings** in the drawer, or the wheel while you set the width with the button, divides the border into more rings.
+- The width snaps to the grid. Hold **Ctrl** for any width.
+- The border stops growing where corners would meet. On faces divided into small ones that is after one of those, so dissolve them first for a wide border.
+
 ### Sliding edges
 
 In **Edge** mode, select edges that form a line or a loop and press **G**, or **Slide** in the **Edge** drawer. Move the mouse and the edges slide along the faces beside them, such as a loop cut along a wall. Slide them all the way and they merge with the edges there, which is a quick way to remove a loop cut. The texture stays where it is.

@@ -46,7 +46,7 @@ func _drag(id: int, by: Callable, locks: bool) -> GoBuildDragController:
 		initial[vertex] = _node.go_build_mesh.vertices[vertex]
 	var op := GoBuildDragOperation.create_for_gizmo_handle(
 			_node, id, initial, _node.go_build_mesh.take_snapshot(), "",
-			0.25, 15.0, 0.1, GoBuildDragOperation.SnapMode.WORLD_GRID, {}, 0.0, true, false)
+			0.25, 15.0, 0.1, GoBuildDragOperation.SnapMode.WORLD_GRID, true, false)
 	op.locks_textures = locks
 	var controller := GoBuildDragController.new()
 	controller.begin(op)

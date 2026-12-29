@@ -26,7 +26,7 @@ func _drag(node: GoBuildMeshInstance, handle: int) -> GoBuildDragOperation:
 		verts[i] = node.go_build_mesh.vertices[i]
 	return GoBuildDragOperation.create_for_gizmo_handle(
 			node, handle, verts, node.go_build_mesh.take_snapshot(), "Test", 1.0, 15.0, 0.1,
-			GoBuildDragOperation.SnapMode.WORLD_GRID, {}, 0.0, true, true)
+			GoBuildDragOperation.SnapMode.WORLD_GRID, true, true)
 
 
 func test_selecting_something_else_resets_the_pivot() -> void:

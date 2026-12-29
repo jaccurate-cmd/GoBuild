@@ -82,8 +82,6 @@ var world_axis: Vector3 = Vector3.ZERO
 ## [member GoBuildGizmoPlugin.transform_space].
 var transform_space: int = 0
 
-var inset_centroids: Dictionary = {}
-
 var preview_mode: bool = false
 var vertex_update_mode: bool = false
 
@@ -123,7 +121,6 @@ var is_shift_taken: bool = false
 var _gizmo_cumulative_translate: Vector3 = Vector3.ZERO
 var _gizmo_cumulative_angle: float = 0.0
 var _gizmo_cumulative_scale: float = 1.0
-var _gizmo_inset_offset: float = 0.0
 
 
 ## Return a default undo/redo action name for [param handle_id].
@@ -139,8 +136,8 @@ static func action_name_for_handle(handle_id: int) -> String:
 
 ## Factory: create a [GoBuildDragOperation] for a gizmo handle drag.
 ##
-## Populates delta_mode, world_axis, axis_index, snap_step, inset_centroids,
-## and all other fields from the given handle ID and drag state.
+## Populates delta_mode, world_axis, axis_index, snap_step and all other fields from the
+## given handle ID and drag state.
 ## [param initial_verts] maps vertex indices to their local-space positions at
 ## drag start.  [param snapshot] is the full mesh snapshot for undo/redo.
 ## [param action_name_override] overrides the auto-generated action name.
@@ -149,8 +146,6 @@ static func action_name_for_handle(handle_id: int) -> String:
 ## [param snap_step_scale] is the snap step for scale handles.
 ## [param snap_mode] determines whether translate snap is world-grid (absolute)
 ## or delta-grid (incremental). See [enum SnapMode].
-## [param inset_centroids] maps inner-ring vertex indices to face centroids.
-## [param inset_offset] is the accumulated inset offset before drag start.
 ## [param vertex_update_mode] enables the fast vertex-only bake path.
 ## [param preview_mode] enables bake_preview instead of full bake during drag.
 ## [param transform_space] selects LOCAL (object-aligned) or WORLD (global axes)
@@ -165,8 +160,6 @@ static func create_for_gizmo_handle(
 		snap_step_rotate: float,
 		snap_step_scale: float,
 		snap_mode: SnapMode,
-		inset_centroids: Dictionary,
-		inset_offset: float,
 		vertex_update_mode: bool,
 		preview_mode: bool,
 		transform_space: int = 0,
@@ -181,8 +174,6 @@ static func create_for_gizmo_handle(
 	op.action_name = action_name_override
 	op.vertex_update_mode = vertex_update_mode
 	op.preview_mode = preview_mode
-	op.inset_centroids = inset_centroids.duplicate()
-	op._gizmo_inset_offset = inset_offset
 	op.snap_step = snap_step_default
 	op.snap_mode = snap_mode
 	op.transform_space = transform_space
@@ -191,10 +182,7 @@ static func create_for_gizmo_handle(
 	var use_basis: Basis = node.global_transform.basis
 	if transform_space == 1:  # TransformSpace.WORLD
 		use_basis = Basis()
-	if not inset_centroids.is_empty():
-		op.delta_mode = DeltaMode.INSET
-		op.snap_step = snap_step_scale
-	elif handle_id >= UNIFORM_SCALE_HANDLE_ID:
+	if handle_id >= UNIFORM_SCALE_HANDLE_ID:
 		op.delta_mode = DeltaMode.SCALE_UNIFORM
 		op.snap_step = snap_step_scale
 	elif handle_id >= VIEW_PLANE_HANDLE_ID:

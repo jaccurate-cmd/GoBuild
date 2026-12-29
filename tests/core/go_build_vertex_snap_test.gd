@@ -56,7 +56,7 @@ func _drag(handle: int, to: Vector3) -> Vector3:
 		initial[vi] = _node.go_build_mesh.vertices[vi]
 	var op := GoBuildDragOperation.create_for_gizmo_handle(
 			_node, handle, initial, _node.go_build_mesh.take_snapshot(), "",
-			0.25, 15.0, 0.1, GoBuildDragOperation.SnapMode.WORLD_GRID, {}, 0.0, true, false)
+			0.25, 15.0, 0.1, GoBuildDragOperation.SnapMode.WORLD_GRID, true, false)
 	op.press_position = _camera.unproject_position(_node.position)
 	op.snap_to_grid = true
 	op.snap_meshes = [_node, _other]

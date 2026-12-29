@@ -29,7 +29,7 @@ func _begin(handle_id: int, press: Vector2) -> GoBuildDragOperation:
 		initial[vi] = _node.go_build_mesh.vertices[vi]
 	var op := GoBuildDragOperation.create_for_gizmo_handle(
 			_node, handle_id, initial, _node.go_build_mesh.take_snapshot(), "",
-			0.25, 15.0, 0.1, GoBuildDragOperation.SnapMode.WORLD_GRID, {}, 0.0, true, false)
+			0.25, 15.0, 0.1, GoBuildDragOperation.SnapMode.WORLD_GRID, true, false)
 	op.press_position = press
 	_controller.begin(op)
 	return op

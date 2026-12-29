@@ -35,7 +35,7 @@ const _MIN_FORESHORTENING: float = 0.05
 ##   [member float_value] is the scale ratio (1.0 = no change).
 ##
 ## For MODE_INSET:
-##   [member float_value] is the lerp amount (0–1).
+##   [member float_value] is the width of the border in world units.
 ##
 ## For MODE_PARAM_RADIAL, MODE_PARAM_LINEAR:
 ##   [member float_value] is the raw delta from [GoBuildMouseTracker].
@@ -282,25 +282,6 @@ static func scale_uniform(
 	return make_result_float(scale_ratio)
 
 
-## Inset: compute a 0–1 lerp amount from screen-space horizontal offset.
-## Returns [StrategyResult] with [member float_value] = inset amount (0–1).
-static func inset(
-		screen_pos: Vector2,
-		snap_step: float,
-		snap_enabled: bool,
-		precision_multiplier: float,
-		initial_screen: Vector2,
-		inset_offset: float,
-) -> StrategyResult:
-	var offset: float = (screen_pos - initial_screen).dot(Vector2(1.0, 0.0))
-	var amount: float = offset * 0.005
-	if snap_enabled:
-		amount = snappedf(amount, snap_step)
-	amount *= precision_multiplier
-	amount = clampf(amount + inset_offset, 0.0, 1.0)
-	return make_result_float(amount)
-
-
 ## Param radial: delta is Euclidean distance from anchor, driven by
 ## [GoBuildMouseTracker].
 ## Returns [StrategyResult] with [member float_value] = param value.
@@ -502,15 +483,6 @@ static func scale_uniform_frame(
 	var projected_pixels: float = frame_delta.dot(screen_up.normalized())
 	var world_delta: float = projected_pixels * upp / reach * precision_multiplier
 	return make_result_float(world_delta)
-
-
-## Per-frame inset: horizontal pixel delta converted to inset delta.
-static func inset_frame(
-		frame_delta: Vector2,
-		precision_multiplier: float,
-) -> StrategyResult:
-	var offset: float = frame_delta.dot(Vector2(1.0, 0.0)) * 0.005 * precision_multiplier
-	return make_result_float(offset)
 
 
 ## Compute world-space distance per screen pixel at [param world_point].

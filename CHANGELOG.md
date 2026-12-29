@@ -241,6 +241,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   or imported. Auto UV leaves these faces alone; projecting a face again clears it
 
 ### Changed
+- **Inset makes an even border**, with a width in metres that snaps to the grid. It used to
+  shrink each face by a percentage, so long faces got uneven borders. Selected faces that share
+  an edge get one border together, **Inset rings** (or the wheel) divides it, and textures stay
+  where they are. It stops before faces fold over, so it no longer shrinks a face to a point.
+  `InsetOperation.apply` takes the width, the extra rings and the node's transform
 - **Planar UVs are measured from the mesh origin** instead of restarting on each face, so
   textures run on across neighbouring faces. Planar faces that are re-projected can shift
 - **Planar and Box UVs place textures upright** and match "To Grid" in the Face Texture

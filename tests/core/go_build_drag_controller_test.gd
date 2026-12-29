@@ -264,9 +264,9 @@ func test_overlay_text_inset() -> void:
 	var c := _make_ctrl()
 	var op := _make_op()
 	op.delta_mode = GoBuildDragOperation.DeltaMode.INSET
-	op._gizmo_cumulative_scale = 0.5
+	op.param = 0.5
 	c.begin(op)
-	assert_str(c.get_overlay_text()).contains("inset")
+	assert_str(c.get_overlay_text()).is_equal("inset 0.500 m")
 
 
 func test_overlay_text_rotate() -> void:
@@ -338,8 +338,3 @@ func test_drag_op_default_cumulative_angle() -> void:
 func test_drag_op_default_cumulative_scale() -> void:
 	var op := _make_op()
 	assert_float(op._gizmo_cumulative_scale).is_equal_approx(1.0, 0.001)
-
-
-func test_drag_op_default_inset_offset() -> void:
-	var op := _make_op()
-	assert_float(op._gizmo_inset_offset).is_equal_approx(0.0, 0.001)

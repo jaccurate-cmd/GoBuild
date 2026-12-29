@@ -436,6 +436,12 @@ func trigger_subdivide() -> void:
 func trigger_inset() -> void:
 	if _face_drawer != null: _face_drawer.trigger_inset()
 
+
+## See [method GoBuildFaceDrawer.prepare_inset].
+func prepare_inset() -> GoBuildParamPreview:
+	return _face_drawer.prepare_inset() if _face_drawer != null else null
+
+
 func trigger_hotspot() -> void:
 	if _texture_drawer != null: _texture_drawer.trigger_hotspot()
 

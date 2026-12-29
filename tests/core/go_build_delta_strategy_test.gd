@@ -193,76 +193,6 @@ func test_param_linear_clamped_min() -> void:
 
 
 # ---------------------------------------------------------------------------
-# inset
-# ---------------------------------------------------------------------------
-
-func test_inset_basic() -> void:
-	var result := GoBuildDeltaStrategy.inset(
-		Vector2(200, 300),   # screen_pos
-		0.1,                  # snap_step (unused when snap_enabled=false)
-		false,               # snap_enabled
-		1.0,                  # precision_multiplier (no shift)
-		Vector2(100, 300),    # initial_screen
-		0.0                   # inset_offset
-	)
-	# offset = (200-100)*1.0 = 100, amount = 100*0.005 = 0.5
-	assert_float(result.float_value).is_equal_approx(0.5, 0.001)
-
-
-func test_inset_clamped_to_zero_one() -> void:
-	var result := GoBuildDeltaStrategy.inset(
-		Vector2(50, 300),    # screen_pos (move left = negative offset)
-		0.1,                  # snap_step
-		false,               # snap_enabled
-		1.0,                  # precision_multiplier
-		Vector2(100, 300),    # initial_screen
-		0.0                   # inset_offset
-	)
-	# offset = (50-100)*1.0 = -50, amount = -50*0.005 = -0.25, clamped to 0.0
-	assert_float(result.float_value).is_equal_approx(0.0, 0.001)
-
-
-func test_inset_with_offset() -> void:
-	var result := GoBuildDeltaStrategy.inset(
-		Vector2(120, 300),    # screen_pos (20px from initial)
-		0.1,                   # snap_step
-		false,                # snap_enabled
-		1.0,                   # precision_multiplier
-		Vector2(100, 300),     # initial_screen
-		0.3                    # inset_offset (previously accumulated)
-	)
-	# offset = 20, amount = 20*0.005 + 0.3 = 0.1 + 0.3 = 0.4
-	assert_float(result.float_value).is_equal_approx(0.4, 0.001)
-
-
-func test_inset_with_precision() -> void:
-	var result := GoBuildDeltaStrategy.inset(
-		Vector2(200, 300),   # screen_pos
-		0.1,                  # snap_step
-		false,               # snap_enabled
-		0.1,                  # precision_multiplier (shift held)
-		Vector2(100, 300),    # initial_screen
-		0.0                   # inset_offset
-	)
-	# offset = 100, amount = 100*0.005*0.1 = 0.05
-	assert_float(result.float_value).is_equal_approx(0.05, 0.001)
-
-
-func test_inset_with_snap() -> void:
-	var result := GoBuildDeltaStrategy.inset(
-		Vector2(230, 300),   # screen_pos
-		0.1,                  # snap_step (0.1)
-		true,                # snap_enabled
-		1.0,                  # precision_multiplier
-		Vector2(100, 300),    # initial_screen
-		0.0                   # inset_offset
-	)
-	# offset = 130, amount_raw = 130*0.005 = 0.65, snapped to 0.1 increments → 0.7
-	# Actually: amount = 130*0.005 = 0.65, snappedf(0.65, 0.1) = 0.7
-	assert_float(result.float_value).is_equal_approx(0.7, 0.001)
-
-
-# ---------------------------------------------------------------------------
 # StrategyResult helpers
 # ---------------------------------------------------------------------------
 
@@ -324,32 +254,5 @@ func test_per_frame_strategy_functions_exist() -> void:
 	assert_bool(script.has_method("rotate_frame")).is_true()
 	assert_bool(script.has_method("scale_axis_frame")).is_true()
 	assert_bool(script.has_method("scale_uniform_frame")).is_true()
-	assert_bool(script.has_method("inset_frame")).is_true()
 	assert_bool(script.has_method("compute_units_per_pixel")).is_true()
 	assert_bool(script.has_method("world_axis_to_screen")).is_true()
-
-
-## Per-frame inset strategy is pure-math (no Camera3D needed) and can be
-## tested headless.
-func test_inset_frame_basic() -> void:
-	var result := GoBuildDeltaStrategy.inset_frame(
-			Vector2(10.0, 0.0),
-			1.0
-	)
-	assert_float(result.float_value).is_equal_approx(0.05, 0.001)
-
-
-func test_inset_frame_negative_direction() -> void:
-	var result := GoBuildDeltaStrategy.inset_frame(
-			Vector2(-10.0, 0.0),
-			1.0
-	)
-	assert_float(result.float_value).is_equal_approx(-0.05, 0.001)
-
-
-func test_inset_frame_precision() -> void:
-	var result := GoBuildDeltaStrategy.inset_frame(
-			Vector2(10.0, 0.0),
-			0.1
-	)
-	assert_float(result.float_value).is_equal_approx(0.005, 0.001)

@@ -24,8 +24,6 @@ const _SHAPE_CATALOG_SCRIPT  := preload(
 const _PANEL_SCRIPT          := preload("res://addons/go_build/core/go_build_panel.gd")
 const _EXTRUDE_SCRIPT       := preload(
 		"res://addons/go_build/mesh/operations/extrude_operation.gd")
-const _INSET_SCRIPT         := preload(
-		"res://addons/go_build/mesh/operations/inset_operation.gd")
 const _OBJECT_TOOLS_SCRIPT  := preload(
 		"res://addons/go_build/core/go_build_object_tools.gd")
 const _PAINTER_SCRIPT       := preload(
@@ -836,42 +834,29 @@ func _should_inset_drag(edited_node: GoBuildMeshInstance) -> bool:
 	return _pressed_handle_id >= GoBuildGizmoPlugin.SCALE_HANDLE_OFFSET
 
 
-## Perform an inset(0) on the selected faces, then start an inset drag.
-## Builds the DragOperation directly via GoBuildDragController.
-## Returns false if anything fails.
-func _begin_inset_drag(
-		edited_node: GoBuildMeshInstance,
-		handle_id: int,
-) -> bool:
-	var gbm = edited_node.go_build_mesh
-	if gbm == null:
+## Start a drag that insets the selected faces, with the settings of the Inset button.
+## Returns false if they cannot be inset.
+func _begin_inset_drag(edited_node: GoBuildMeshInstance, handle_id: int) -> bool:
+	var preview: GoBuildParamPreview = _panel.prepare_inset() if _panel != null else null
+	if preview == null:
 		return false
-	var faces: Array[int] = edited_node.selection.get_selected_faces()
-	if faces.is_empty():
-		return false
-
-	var pre_snap: Dictionary = edited_node.begin_edit()
-	gbm = edited_node.go_build_mesh
-
-	# Inset at amount=0: creates inner-ring verts at same positions as outer.
-	var centroids_out: Dictionary = {}
-	InsetOperation.apply(gbm, faces, 0.0, centroids_out)
-	edited_node.bake()
-
-	# Build initial_verts from all affected vertices.
-	var affected: Array[int] = GoBuildTransformHelpers.get_affected_vertex_indices(edited_node)
-	if affected.is_empty():
-		edited_node.restore_and_bake(pre_snap)
-		return false
-	var initial_verts: Dictionary = {}
-	for idx: int in affected:
-		initial_verts[idx] = gbm.vertices[idx]
-
-	var started: bool = _start_gizmo_drag_with_verts(
-			edited_node, handle_id, initial_verts, pre_snap, "Inset Face", centroids_out)
-	if not started:
-		edited_node.restore_and_bake(pre_snap)
-	return started
+	var op := GoBuildDragOperation.new()
+	op.node = edited_node
+	op.handle_id = handle_id
+	op.snapshot = edited_node.begin_edit()
+	op.action_name = preview.action_name
+	op.delta_mode = GoBuildDragOperation.DeltaMode.INSET
+	op.apply_fn = preview.apply_fn
+	op.param_max = preview.param_max
+	op.units_per_pixel = preview.units_per_pixel * _gizmo_plugin.compute_drag_scale(edited_node)
+	op.snap_step = _gizmo_plugin.grid.size()
+	op.snap_to_grid = _gizmo_plugin.grid.is_on
+	op.is_shift_taken = true
+	op.pivot_before = edited_node.selection.pivot
+	op.press_position = _handle_press_pos
+	_drag_controller.begin(op, false)
+	_seed_drag_controller_viewport()
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -1569,7 +1554,7 @@ func _start_pivot_drag(edited_node: GoBuildMeshInstance, handle_id: int) -> bool
 		return false
 	edited_node.selection.pivot = center
 	var started: bool = _start_gizmo_drag_with_verts(
-			edited_node, handle_id, {0: center}, {}, "Move Pivot", {}, true)
+			edited_node, handle_id, {0: center}, {}, "Move Pivot", true)
 	if started:
 		_drag_controller.get_operation().pivot_before = before
 	return started
@@ -1586,7 +1571,6 @@ func _start_gizmo_drag_with_verts(
 		initial_verts: Dictionary,
 		snapshot: Dictionary,
 		action_name: String,
-		inset_centroids: Dictionary = {},
 		moves_only_pivot: bool = false,
 ) -> bool:
 	if edited_node == null or edited_node.go_build_mesh == null:
@@ -1604,8 +1588,6 @@ func _start_gizmo_drag_with_verts(
 			_gizmo_plugin.rot_snap_override,
 			_gizmo_plugin.scale_snap_override,
 			_gizmo_plugin.snap_mode_override,
-			inset_centroids,
-			0.0,  # no inset offset
 			true,  # vertex_update_mode
 			preview_mode,
 			_gizmo_plugin.transform_space)
@@ -1619,8 +1601,6 @@ func _start_gizmo_drag_with_verts(
 	match op.delta_mode:
 		GoBuildDragOperation.DeltaMode.SCALE_AXIS, GoBuildDragOperation.DeltaMode.SCALE_UNIFORM:
 			op.locks_textures = _options().lock_scaling
-		GoBuildDragOperation.DeltaMode.INSET:
-			pass   # The texture goes on over the new faces around it.
 		_:
 			op.locks_textures = _options().lock_moving
 	_drag_controller.begin(op, false)

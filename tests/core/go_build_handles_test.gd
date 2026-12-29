@@ -102,7 +102,7 @@ func test_plane_handles_move_in_the_plane_that_is_drawn() -> void:
 	for i: int in 3:
 		var op := GoBuildDragOperation.create_for_gizmo_handle(
 				node, GoBuildDragOperation.PLANE_HANDLE_OFFSET + i, {0: Vector3.ZERO}, {}, "",
-				0.0, 0.0, 0.0, GoBuildDragOperation.SnapMode.WORLD_GRID, {}, 0.0, false, false)
+				0.0, 0.0, 0.0, GoBuildDragOperation.SnapMode.WORLD_GRID, false, false)
 		for axis: int in [[0, 1], [1, 2], [0, 2]][i]:
 			assert_float(op.world_axis.dot(axes[axis])).is_equal_approx(0.0, 1e-5)
 
@@ -135,7 +135,7 @@ func _dragged(handle: int, space: int, result: float) -> Array[PackedVector3Arra
 			* PackedVector3Array(node.go_build_mesh.vertices)
 	var op: GoBuildDragOperation = GoBuildDragOperation.create_for_gizmo_handle(
 			node, handle, verts, {}, "Test", 1.0, 15.0, 0.1,
-			GoBuildDragOperation.SnapMode.WORLD_GRID, {}, 0.0, true, true, space)
+			GoBuildDragOperation.SnapMode.WORLD_GRID, true, true, space)
 	GoBuildDragController.new()._apply_strategy_result(
 			op, GoBuildDeltaStrategy.make_result_float(result))
 	return [before, node.global_transform * PackedVector3Array(node.go_build_mesh.vertices)]

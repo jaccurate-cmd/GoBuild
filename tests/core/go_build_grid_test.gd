@@ -19,7 +19,7 @@ func _make_op(
 	# One and a half wide, so its middle is between grid lines when its sides are on them.
 	var verts: Dictionary = {0: Vector3(0, 0.3, 0.1), 1: Vector3(1.5, 0.3, 0.1)}
 	return GoBuildDragOperation.create_for_gizmo_handle(
-			node, handle_id, verts, {}, "Move", 0.5, 15.0, 0.1, mode, {}, 0.0, true, false, space)
+			node, handle_id, verts, {}, "Move", 0.5, 15.0, 0.1, mode, true, false, space)
 
 
 func test_ctrl_does_the_opposite() -> void:

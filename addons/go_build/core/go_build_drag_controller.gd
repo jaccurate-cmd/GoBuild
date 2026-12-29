@@ -575,12 +575,11 @@ func _compute_frame_result(
 			return total_result
 
 		GoBuildDragOperation.DeltaMode.INSET:
-			frame_result = GoBuildDeltaStrategy.inset_frame(
-					frame_delta, precision_mult)
-			_raw_inset += frame_result.float_value
-			var result_val: float = clampf(_raw_inset, 0.0, 1.0)
+			_raw_inset = clampf(_raw_inset + frame_delta.x * op.units_per_pixel * precision_mult,
+					op.param_min, op.param_max)
+			var result_val: float = _raw_inset
 			if snap_enabled:
-				result_val = snappedf(result_val, snap_step)
+				result_val = minf(snappedf(result_val, snap_step), op.param_max)
 			var total_result := GoBuildDeltaStrategy.StrategyResult.new()
 			total_result.float_value = result_val
 			return total_result
@@ -696,9 +695,7 @@ func _apply_strategy_result(
 				_apply_in_world(op, Basis() * result.float_value)
 			op._gizmo_cumulative_scale = result.float_value
 		GoBuildDragOperation.DeltaMode.INSET:
-			if mutate:
-				_apply_inset(op, result.float_value)
-			op._gizmo_cumulative_scale = result.float_value
+			op.param = result.float_value   # Applied when the drag is shown.
 
 
 func _apply_vertex_translate(
@@ -735,15 +732,12 @@ static func _stretch(axis: Vector3, ratio: float) -> Basis:
 			Vector3.BACK + more * axis.z)
 
 
-func _apply_inset(op: GoBuildDragOperation, amount: float) -> void:
-	if op.node == null:
-		return
-	var gbm: GoBuildMesh = op.node.go_build_mesh
-	for idx: int in op.initial_vertex_positions:
-		if op.inset_centroids.has(idx):
-			var init_pos: Vector3 = op.initial_vertex_positions[idx]
-			var centroid: Vector3 = op.inset_centroids[idx]
-			gbm.vertices[idx] = lerp(init_pos, centroid, amount)
+## An inset is made anew from the mesh before the drag: its textures and rings depend on how
+## wide it is.
+func _apply_inset() -> void:
+	if _op.delta_mode == GoBuildDragOperation.DeltaMode.INSET:
+		_op.node.go_build_mesh.restore_snapshot(_op.snapshot)
+		_op.apply_fn.call(_op.param)
 
 
 func _schedule_gizmo_apply(node: GoBuildMeshInstance) -> void:
@@ -760,6 +754,7 @@ func _flush_gizmo_apply_deferred() -> void:
 		return
 	var node: GoBuildMeshInstance = _apply_node
 	_apply_node = null
+	_apply_inset()
 	if _op.moves_only_pivot:
 		pass
 	elif _op.preview_mode:
@@ -780,6 +775,7 @@ func _flush_gizmo_apply_sync(node: GoBuildMeshInstance) -> void:
 	_apply_node = null
 	if _op == null:
 		return
+	_apply_inset()
 	if _op.preview_mode:
 		if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
 			node._apply_auto_uv()
@@ -929,7 +925,7 @@ func _gizmo_value_text() -> String:
 	if _op == null:
 		return ""
 	if _op.delta_mode == GoBuildDragOperation.DeltaMode.INSET:
-		return "inset %.3f" % _op._gizmo_cumulative_scale
+		return "inset %.3f m" % _op.param
 	if _op.delta_mode == GoBuildDragOperation.DeltaMode.SCALE_AXIS \
 			or _op.delta_mode == GoBuildDragOperation.DeltaMode.SCALE_UNIFORM:
 		return "%.2fx" % _op._gizmo_cumulative_scale
