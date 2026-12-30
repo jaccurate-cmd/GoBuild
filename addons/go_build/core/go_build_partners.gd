@@ -80,6 +80,22 @@ func has_selection() -> bool:
 	return all().any(func(node: Node) -> bool: return not node.selection.is_empty())
 
 
+## How many elements are selected on all meshes together.
+func count_selected() -> int:
+	return all().reduce(func(sum: int, node: Node) -> int:
+			return sum + node.selection.get_selected_elements().size(), 0)
+
+
+## The mesh on which something was selected last, or [code]null[/code] if nothing is selected.
+func last_selected() -> Node:
+	var last: Node = null
+	for node: Node in all():
+		if not node.selection.is_empty() \
+				and (last == null or node.selection.added_at > last.selection.added_at):
+			last = node
+	return last
+
+
 ## The meshes that a tool works on: those with something selected, or all if there are none or
 ## the tool is for [param whole] meshes.  In Object mode it is the leader alone.
 func to_change(whole: bool = false) -> Array:
@@ -114,6 +130,9 @@ func get_state() -> Dictionary:
 	for node: Node in list():
 		others[node.get_instance_id()] = node.selection.get_state()
 	state["partners"] = others
+	# With only one it does not matter, and would make equal states differ.
+	if all().filter(func(node: Node) -> bool: return not node.selection.is_empty()).size() > 1:
+		state["last"] = last_selected().get_instance_id()
 	return state
 
 
@@ -130,6 +149,8 @@ func restore(state: Dictionary) -> void:
 			node.selection.restore(others[id])
 	# Last, because a change of a partner takes away the pivot.
 	_leader.selection.restore(state)
+	if state.has("last") and is_instance_id_valid(state["last"]):
+		(instance_from_id(state["last"]) as Node).selection.mark_added()
 
 
 func _follow_mode(mode: SelectionManager.Mode) -> void:

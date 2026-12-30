@@ -221,7 +221,7 @@ static func merge(nodes: Array[GoBuildMeshInstance], ur: Object) -> GoBuildMeshI
 	var parts: Array[Array] = []
 	for source: GoBuildMeshInstance in _deepest_first(nodes, target):
 		parts.append([mesh_for_merge(source, target), placement(source, target)])
-	_replace("Merge Meshes", nodes, target, ur, func(mesh: GoBuildMesh) -> void:
+	replace("Merge Meshes", nodes, target, ur, func(mesh: GoBuildMesh) -> void:
 		for part: Array in parts:
 			MergeMeshesOperation.apply(mesh, part[0], part[1]))
 	return target
@@ -242,7 +242,7 @@ static func combine(
 	if result.faces.is_empty():
 		return null
 	var action: String = "Boolean " + BooleanOperation.Mode.find_key(mode).capitalize()
-	_replace(action, nodes, target, ur, func(mesh: GoBuildMesh) -> void:
+	replace(action, nodes, target, ur, func(mesh: GoBuildMesh) -> void:
 		mesh.restore_snapshot(result.take_snapshot()))
 	return target
 
@@ -276,8 +276,9 @@ static func placement(
 	return target.global_transform.affine_inverse() * source.global_transform
 
 
-## Edit [param target]'s mesh and remove the rest of [param nodes], in one action.
-static func _replace(
+## Edit [param target]'s mesh with [param edit], which is given it, and remove the rest of
+## [param nodes], in one action.
+static func replace(
 		action: String, nodes: Array[GoBuildMeshInstance], target: GoBuildMeshInstance,
 		ur: Object, edit: Callable) -> void:
 	# So that nothing is removed along with its parent.

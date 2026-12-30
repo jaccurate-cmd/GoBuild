@@ -23,6 +23,8 @@ enum Mode {
 	FACE   = 3, ## Individual face selection.
 }
 
+static var _last_added_at: int = 0
+
 ## The active editing mode. Change via [method set_mode].
 var mode: Mode = Mode.OBJECT:
 	get:
@@ -36,6 +38,10 @@ var can_select: Callable = Callable()
 ## [constant Vector3.INF] for the middle.  Goes back to that when other elements are selected.
 ## Set with [method place_pivot], except while it is dragged.
 var pivot: Vector3 = Vector3.INF
+
+## Grows when an element is added to the selection.  The largest of several meshes belongs to
+## the one where that happened last.
+var added_at: int = 0
 
 var _mode: Mode = Mode.OBJECT
 
@@ -84,6 +90,7 @@ func select_vertex(index: int) -> void:
 	if _vertex_set.has(index) or not _allows(Mode.VERTEX, index):
 		return
 	_vertex_set[index] = true
+	mark_added()
 	_selected_vertices.append(index)
 	_on_elements_changed()
 
@@ -126,6 +133,7 @@ func select_edge(index: int) -> void:
 	if _edge_set.has(index) or not _allows(Mode.EDGE, index):
 		return
 	_edge_set[index] = true
+	mark_added()
 	_selected_edges.append(index)
 	_on_elements_changed()
 
@@ -168,6 +176,7 @@ func select_face(index: int) -> void:
 	if _face_set.has(index) or not _allows(Mode.FACE, index):
 		return
 	_face_set[index] = true
+	mark_added()
 	_selected_faces.append(index)
 	_on_elements_changed()
 
@@ -266,6 +275,8 @@ func set_selected_vertices(indices: Array[int]) -> void:
 	var allowed: Array[int] = _allowed(Mode.VERTEX, indices)
 	if allowed != _selected_vertices:
 		pivot = Vector3.INF
+	if not allowed.is_empty() and not _vertex_set.has(allowed[-1]):
+		mark_added()
 	_selected_vertices = allowed
 	_vertex_set.clear()
 	for vi: int in _selected_vertices:
@@ -278,6 +289,8 @@ func set_selected_edges(indices: Array[int]) -> void:
 	var allowed: Array[int] = _allowed(Mode.EDGE, indices)
 	if allowed != _selected_edges:
 		pivot = Vector3.INF
+	if not allowed.is_empty() and not _edge_set.has(allowed[-1]):
+		mark_added()
 	_selected_edges = allowed
 	_edge_set.clear()
 	for ei: int in _selected_edges:
@@ -290,6 +303,8 @@ func set_selected_faces(indices: Array[int]) -> void:
 	var allowed: Array[int] = _allowed(Mode.FACE, indices)
 	if allowed != _selected_faces:
 		pivot = Vector3.INF
+	if not allowed.is_empty() and not _face_set.has(allowed[-1]):
+		mark_added()
 	_selected_faces = allowed
 	_face_set.clear()
 	for fi: int in _selected_faces:
@@ -318,6 +333,12 @@ func set_selected_elements(indices: Array[int]) -> void:
 		Mode.VERTEX: set_selected_vertices(indices)
 		Mode.EDGE:   set_selected_edges(indices)
 		Mode.FACE:   set_selected_faces(indices)
+
+
+## Make this the selection that was added to last.  See [member added_at].
+func mark_added() -> void:
+	_last_added_at += 1
+	added_at = _last_added_at
 
 
 func has_pivot() -> bool:

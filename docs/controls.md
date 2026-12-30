@@ -117,11 +117,11 @@ needing to click a panel button.
 | Key | Context | Action | Status |
 |---|---|---|---|
 | `Delete` or `X` | Any sub-element mode | Delete selected elements | ✅ |
-| `F` | Edge mode | Bridge two lines or loops of open edges, or fill a single loop | ✅ |
+| `F` | Edge mode | Bridge two lines or loops of open edges, or fill a single loop. Lines on two meshes make them one node | ✅ |
 | `Alt+B` | Edge mode | Bridge in steps along a curve. Drag curve, wheel steps, `Alt`+wheel twist | ✅ |
 | `M` | Vertex mode | Merge vertices | ✅ |
 | `M` | Edge mode | Merge the two selected edges, or every touching pair of more | ✅ |
-| `I` | Edge mode | Snap the edge selected first onto the one selected second, without joining them | ✅ |
+| `I` | Edge mode | Snap the edge selected first onto the one selected second, without joining them; also between two meshes | ✅ |
 | `Alt+L` | Edge mode | Extend or shorten two open edges until they meet in a corner, and join them | ✅ |
 | `B` | Vertex / Edge mode | Bevel the selected corners or edges | ✅ |
 | `K` | Any | Cut (knife) — click points to divide the faces between them. In the tool: `Enter` apply, `Space` apply and continue, `Backspace` / `Ctrl+Z` take back a point, `Esc` cancel, `Ctrl` no snap, `Shift` line up with the last point | ✅ |
@@ -157,7 +157,7 @@ needing to click a panel button.
 | `Home` / `Ctrl+Home` / `Ctrl+End` | Any sub-element mode | Reset the pivot / center it / put it at the world origin | ✅ |
 | `N` | Any | Show face normals | ✅ |
 | `C` | Vertex / Edge mode | Connect vertices, or the middles of edges | ✅ |
-| `I` | Vertex mode | Move the selected vertices onto the last one selected | ✅ |
+| `I` | Vertex mode | Move the selected vertices of all meshes onto the last one selected | ✅ |
 | `Backspace` | Vertex, Edge or Face mode | Dissolve | ✅ |
 | `Shift+O` | Edge / Face mode | Collapse to a point | ✅ |
 | `Shift+U` | Vertex, Edge or Face mode | Weld UVs | ✅ |

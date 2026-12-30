@@ -79,12 +79,12 @@ func _ready() -> void:
 	_register_op(_connect_btn, _cond_vertex_merge, true)
 
 	_snap_btn = _op_button("Snap to Last",
-		"Move the selected vertices onto the one you selected last (I).\n"
+		"Move the selected vertices, of all meshes, onto the one you selected last (I).\n"
 		+ "They are not joined; Merge (M) does that.\n"
 		+ "Requires Vertex mode with \u22652 vertices selected.")
 	_snap_btn.pressed.connect(trigger_snap)
 	grid.add_child(_snap_btn)
-	_register_op(_snap_btn, _cond_vertex_merge)
+	_register_op(_snap_btn, _cond_vertex_snap)
 
 	_rip_btn = _op_button("Rip",
 		"Rip selected vertices, creating an open seam, then drag to move (V).\n"
@@ -143,15 +143,21 @@ func trigger_connect() -> void:
 
 ## Move the selected vertices onto the one that was selected last.
 func trigger_snap() -> void:
-	if _plugin == null or not _cond_vertex_merge():
+	if _plugin == null or not _cond_vertex_snap():
 		return
-	# With the ones in the same place, as a click selects only one of them.
-	var moving: Array[int] = GoBuildTransformHelpers.get_affected_vertex_indices(_target)
-	var last: int = _target.selection.get_selected_vertices()[-1]
-	_run_op("Snap Vertices", func(mesh: GoBuildMesh) -> void:
-			for vi: int in moving:
-				mesh.vertices[vi] = mesh.vertices[last]
-			mesh.rebuild_edges(), false)
+	var last: GoBuildMeshInstance = _target.partners.last_selected()
+	var place: Vector3 = last.go_build_mesh.vertices[last.selection.get_selected_vertices()[-1]]
+	var snap: Callable = func() -> void:
+		# With the ones in the same place, as a click selects only one of them.
+		var moving: Array[int] = GoBuildTransformHelpers.get_affected_vertex_indices(_target)
+		var there: Vector3 = place if _target == last \
+				else _target.to_local(last.to_global(place))
+		_run_op("Snap Vertices", func(mesh: GoBuildMesh) -> void:
+				for vi: int in moving:
+					mesh.vertices[vi] = there
+				mesh.rebuild_edges(), false)
+	if not _spread(snap):
+		snap.call()
 
 
 ## Equivalent to pressing the Rip button.
@@ -172,6 +178,10 @@ func _cond_vertex_merge() -> bool:
 	return _target != null \
 			and _target.selection.get_mode() == SelectionManager.Mode.VERTEX \
 			and _target.selection.get_selected_vertices().size() >= 2
+
+
+func _cond_vertex_snap() -> bool:
+	return _cond_vertex_any() and _target.partners.count_selected() >= 2
 
 
 func _cond_vertex_any() -> bool:

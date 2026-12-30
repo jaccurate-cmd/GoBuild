@@ -89,7 +89,7 @@ const _DEFERRED_TRIGGERS: Dictionary = {
 
 ## The items of the context menu that only work on the mesh that leads the others.
 const _LEADER_ITEMS: Array[int] = [
-	37, 67, 76, 77, 79, 80, 84, 86]
+	37, 67, 76, 77, 84]
 
 # ---------------------------------------------------------------------------
 # External references (set by setup())
@@ -1705,8 +1705,9 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				if sel.get_selected_vertices().size() >= 2:
 					popup.add_item("Merge at Center  (M)", 11)
 					popup.add_item("Connect  (C)", 81)
-					popup.add_item("Snap to Last  (I)", 86)
 					popup.add_item("Select Loop  (L)", 40)
+				if edited_node.partners.count_selected() >= 2:
+					popup.add_item("Snap to Last  (I)", 86)
 				popup.add_item("Weld (Merge by Distance)", 12)
 				popup.add_item("Bevel  (B)", 20)
 				popup.add_item("Rip  (V)", 13)
@@ -1729,7 +1730,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				if sel.get_selected_edges().size() >= 2:
 					popup.add_item("Merge Edges  (M)", 28)
 					popup.add_item("Connect  (C)", 81)
-				if sel.get_selected_edges().size() == 2:
+				if edited_node.partners.count_selected() == 2:
 					popup.add_item("Snap First to Second  (I)", 79)
 					popup.add_item("Snap to Corner  (Alt+L)", 80)
 				popup.add_item("Merge Line (Collinear)", 29)

@@ -211,6 +211,11 @@ func commit() -> void:
 		_end()
 		return
 
+	if op.commit_fn.is_valid():
+		cancel()
+		op.commit_fn.call(op.param)
+		return
+
 	if op.moves_only_pivot and is_instance_valid(op.node):
 		op.node.selection.place_pivot(op.node.selection.pivot)
 	elif op.node != null and is_instance_valid(op.node):

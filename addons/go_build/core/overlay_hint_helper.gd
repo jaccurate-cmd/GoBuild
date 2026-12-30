@@ -128,7 +128,7 @@ static func build_hint(
 ## [param leader] is the one that the panel works on.
 static func build_partners(count: int, leader: String) -> String:
 	return ("Editing %d meshes. Moving, selecting and most tools work on all of them. Cut, Clip, "
-			+ "Mirror, paths, snapping parts together, and copy and paste only work on %s.") \
+			+ "Mirror, paths, and copy and paste only work on %s.") \
 			% [count, leader]
 
 

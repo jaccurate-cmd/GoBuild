@@ -92,6 +92,12 @@ var finish_fn: Callable = Callable()
 ## Used to update the selection (e.g. select the new edges after extrude).
 var post_commit_fn: Callable = Callable()
 
+## Optional callback that makes the change when the preview is accepted, for one that is more
+## than another mesh for each node.  The preview only shows it then, and all is back as it was
+## before this is called.  It has to add the undo step itself.
+## Signature: [code](param: float) -> void[/code].
+var commit_fn: Callable = Callable()
+
 ## Optional callback for the mouse wheel, to change a second setting of the operation;
 ## [member apply_fn] is called again afterwards.
 ## Signature: [code](direction: int, alt: bool) -> void[/code], with 1 for up and -1 for

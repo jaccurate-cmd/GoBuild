@@ -121,6 +121,11 @@ static func find_problem(mesh: GoBuildMesh, edge_indices: Array[int]) -> String:
 	return _find_problem(_find_lines(mesh, edge_indices))
 
 
+## How many lines or loops the open ones among [param edge_indices] form.
+static func count_lines(mesh: GoBuildMesh, edge_indices: Array[int]) -> int:
+	return _find_lines(mesh, edge_indices).size()
+
+
 ## Whether these edges are a single loop, which [method apply] fills.
 static func is_hole(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
 	return _is_hole(_find_lines(mesh, edge_indices))

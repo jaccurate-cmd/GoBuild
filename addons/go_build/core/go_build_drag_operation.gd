@@ -52,6 +52,9 @@ var apply_fn: Callable = Callable()
 ## See [member GoBuildParamPreview.finish_fn].
 var finish_fn: Callable = Callable()
 
+## See [member GoBuildParamPreview.commit_fn].
+var commit_fn: Callable = Callable()
+
 var action_name: String = ""
 var overlay_label: String = "Value"
 
@@ -143,6 +146,7 @@ func take_previews(previews: Array[GoBuildParamPreview]) -> void:
 	action_name = first.action_name
 	apply_fn = first.apply
 	finish_fn = first.finish
+	commit_fn = first.commit_fn
 	param_min = first.param_min
 	param_max = first.param_max
 	for preview: GoBuildParamPreview in previews.slice(1):
