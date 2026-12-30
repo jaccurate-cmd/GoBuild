@@ -26,6 +26,10 @@ const _FLIP_SCRIPT          := preload(
 		"res://addons/go_build/mesh/operations/flip_normals_operation.gd")
 const _MATERIAL_SCRIPT      := preload(
 		"res://addons/go_build/mesh/operations/material_assign_operation.gd")
+const _WELD_SCRIPT          := preload(
+		"res://addons/go_build/mesh/operations/weld_operation.gd")
+const _HELPERS_SCRIPT       := preload(
+		"res://addons/go_build/core/go_build_transform_helpers.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 
 
@@ -225,6 +229,41 @@ static func merge(nodes: Array[GoBuildMeshInstance], ur: Object) -> GoBuildMeshI
 		for part: Array in parts:
 			MergeMeshesOperation.apply(mesh, part[0], part[1]))
 	return target
+
+
+## Join the selected vertices of [param nodes] in one, halfway between all of them, and the
+## nodes in [param target].  Returns that vertex, or none if no face uses it any more.
+static func merge_vertices(
+		nodes: Array[GoBuildMeshInstance], target: GoBuildMeshInstance,
+		ur: Object) -> Array[int]:
+	var parts: Array[Array] = []
+	var joined: Array[int] = []
+	var places: Array[Vector3] = []
+	var first: int = 0
+	for node: GoBuildMeshInstance in [target] + _deepest_first(nodes, target):
+		var to_target: Transform3D = placement(node, target)
+		if node != target:
+			parts.append([mesh_for_merge(node, target), to_target])
+		for vi: int in node.selection.get_selected_vertices():
+			places.append(to_target * node.go_build_mesh.vertices[vi])
+		# With the ones in the same place, as a click selects only one of them.
+		for vi: int in GoBuildTransformHelpers.get_affected_vertex_indices(node):
+			joined.append(vi + first)
+		first += node.go_build_mesh.vertices.size()
+	var middle: Vector3 = places.reduce(func(a: Vector3, b: Vector3) -> Vector3:
+			return a + b) / places.size()
+
+	replace("Merge Vertices", nodes, target, ur, func(mesh: GoBuildMesh) -> void:
+		for part: Array in parts:
+			MergeMeshesOperation.append(mesh, part[0], part[1])
+		for vi: int in joined:
+			mesh.vertices[vi] = middle
+		WeldOperation.apply_merge(mesh, joined))
+	var found: Array[int] = []
+	for vi: int in target.go_build_mesh.vertices.size():
+		if found.is_empty() and target.go_build_mesh.vertices[vi].is_equal_approx(middle):
+			found.append(vi)
+	return found
 
 
 ## Combine two solids with [BooleanOperation]; with SUBTRACT, [param second] is cut out

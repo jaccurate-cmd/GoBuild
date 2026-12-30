@@ -250,6 +250,20 @@ static func _confirm_merge(
 	_confirm("Merge Meshes", merge_question(nodes, kept), "Merge", on_confirmed)
 
 
+## After nodes became the one node [param kept]: select [param elements] of it.
+## [param leader] was [member _target] before that.
+func _select_in_merged(
+		leader: GoBuildMeshInstance, kept: GoBuildMeshInstance,
+		mode: SelectionManager.Mode, elements: Array[int]) -> void:
+	if not leader.is_inside_tree():
+		# It was below the other in the scene and is gone, so go on with that one.
+		EditorInterface.get_selection().add_node(kept)
+	kept.selection.set_mode(mode)
+	kept.selection.set_selected_elements(elements)
+	kept.update_gizmos()
+	refresh()
+
+
 static func merge_question(
 		nodes: Array[GoBuildMeshInstance], kept: GoBuildMeshInstance) -> String:
 	var names := PackedStringArray()

@@ -648,12 +648,7 @@ func _unite(pair: GoBuildMeshPair, title: String, join: Callable) -> void:
 	GoBuildObjectTools.replace(title, [pair.base, pair.other], pair.base,
 			_plugin.get_undo_redo(), func(mesh: GoBuildMesh) -> void:
 				new_edges.assign(join.call(mesh)))
-	if leader == pair.other:
-		# It was below the other in the scene and is gone, so go on with that one.
-		EditorInterface.get_selection().add_node(pair.base)
-	pair.base.selection.set_mode(SelectionManager.Mode.EDGE)
-	_make_select_edges_fn(pair.base, new_edges).call()
-	refresh()
+	_select_in_merged(leader, pair.base, SelectionManager.Mode.EDGE, new_edges)
 
 
 func _on_bridge_steps_pressed() -> void:

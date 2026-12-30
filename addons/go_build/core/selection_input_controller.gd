@@ -1702,8 +1702,9 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 		SelectionManager.Mode.VERTEX:
 			if not sel.get_selected_vertices().is_empty():
 				popup.add_separator()
-				if sel.get_selected_vertices().size() >= 2:
+				if edited_node.partners.count_selected() >= 2:
 					popup.add_item("Merge at Center  (M)", 11)
+				if sel.get_selected_vertices().size() >= 2:
 					popup.add_item("Connect  (C)", 81)
 					popup.add_item("Select Loop  (L)", 40)
 				if edited_node.partners.count_selected() >= 2:

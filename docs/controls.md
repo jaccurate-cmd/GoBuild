@@ -119,7 +119,7 @@ needing to click a panel button.
 | `Delete` or `X` | Any sub-element mode | Delete selected elements | ✅ |
 | `F` | Edge mode | Bridge two lines or loops of open edges, or fill a single loop. Lines on two meshes make them one node; it asks first | ✅ |
 | `Alt+B` | Edge mode | Bridge in steps along a curve. Drag curve, wheel steps, `Alt`+wheel twist | ✅ |
-| `M` | Vertex mode | Merge vertices | ✅ |
+| `M` | Vertex mode | Merge the selected vertices into one. Those of several meshes make them one node; it asks first | ✅ |
 | `M` | Edge mode | Merge the two selected edges, or every touching pair of more. Edges of two meshes make them one node; it asks first | ✅ |
 | `I` | Edge mode | Snap the edge selected first onto the one selected second, without joining them; also between two meshes | ✅ |
 | `Alt+L` | Edge mode | Extend or shorten two open edges until they meet in a corner, and join them | ✅ |

@@ -24,6 +24,7 @@ const _CONNECT_SCRIPT_V    := \
 		preload("res://addons/go_build/mesh/operations/connect_operation.gd")
 const _RIP_SCRIPT          := preload("res://addons/go_build/mesh/operations/rip_operation.gd")
 const _HELPERS_SCRIPT_V    := preload("res://addons/go_build/core/go_build_transform_helpers.gd")
+const _OBJECT_TOOLS_SCRIPT_V := preload("res://addons/go_build/core/go_build_object_tools.gd")
 const _DISSOLVE_SCRIPT_V  := preload("res://addons/go_build/mesh/operations/dissolve_operation.gd")
 const _PARAM_PREVIEW_SCRIPT_V := preload("res://addons/go_build/core/go_build_param_preview.gd")
 
@@ -50,11 +51,12 @@ func _ready() -> void:
 	_content.add_child(grid)
 
 	_merge_btn = _op_button("Merge",
-		"Merge selected vertices to their centroid (M).\n"
+		"Merge the selected vertices into one, halfway between them (M).\n"
+		+ "Vertices of several meshes make those one node; it asks first.\n"
 		+ "Requires Vertex mode with \u22652 vertices selected.")
 	_merge_btn.pressed.connect(_on_merge_pressed)
 	grid.add_child(_merge_btn)
-	_register_op(_merge_btn, _cond_vertex_merge, true)
+	_register_op(_merge_btn, _cond_vertex_two)
 
 	_weld_btn = _op_button("Weld",
 		"Merge vertices that are within the Weld distance of each other.\n"
@@ -76,7 +78,7 @@ func _ready() -> void:
 		+ "Requires Vertex mode with \u22652 vertices selected.")
 	_connect_btn.pressed.connect(trigger_connect)
 	grid.add_child(_connect_btn)
-	_register_op(_connect_btn, _cond_vertex_merge, true)
+	_register_op(_connect_btn, _cond_vertex_connect, true)
 
 	_snap_btn = _op_button("Snap to Last",
 		"Move the selected vertices, of all meshes, onto the one you selected last (I).\n"
@@ -84,7 +86,7 @@ func _ready() -> void:
 		+ "Requires Vertex mode with \u22652 vertices selected.")
 	_snap_btn.pressed.connect(trigger_snap)
 	grid.add_child(_snap_btn)
-	_register_op(_snap_btn, _cond_vertex_snap)
+	_register_op(_snap_btn, _cond_vertex_two)
 
 	_rip_btn = _op_button("Rip",
 		"Rip selected vertices, creating an open seam, then drag to move (V).\n"
@@ -130,7 +132,7 @@ func trigger_bevel() -> void:
 func trigger_connect() -> void:
 	if _spread(trigger_connect):
 		return
-	if _plugin == null or not _cond_vertex_merge():
+	if _plugin == null or not _cond_vertex_connect():
 		return
 	var vertices: Array[int] = _target.selection.get_selected_vertices()
 	var edges: Array[int] = []
@@ -143,7 +145,7 @@ func trigger_connect() -> void:
 
 ## Move the selected vertices onto the one that was selected last.
 func trigger_snap() -> void:
-	if _plugin == null or not _cond_vertex_snap():
+	if _plugin == null or not _cond_vertex_two():
 		return
 	var last: GoBuildMeshInstance = _target.partners.last_selected()
 	var place: Vector3 = last.go_build_mesh.vertices[last.selection.get_selected_vertices()[-1]]
@@ -174,13 +176,13 @@ func trigger_dissolve() -> void:
 # Conditions
 # ---------------------------------------------------------------------------
 
-func _cond_vertex_merge() -> bool:
+func _cond_vertex_connect() -> bool:
 	return _target != null \
 			and _target.selection.get_mode() == SelectionManager.Mode.VERTEX \
 			and _target.selection.get_selected_vertices().size() >= 2
 
 
-func _cond_vertex_snap() -> bool:
+func _cond_vertex_two() -> bool:
 	return _cond_vertex_any() and _target.partners.count_selected() >= 2
 
 
@@ -217,6 +219,12 @@ func _cond_vertex_rip() -> bool:
 # ---------------------------------------------------------------------------
 
 func _on_merge_pressed() -> void:
+	if _joint == null and _plugin != null and _cond_vertex_two():
+		var nodes: Array[GoBuildMeshInstance] = []
+		nodes.assign(_target.partners.to_change())
+		if nodes.size() > 1:
+			_merge_across(nodes)
+			return
 	if _spread(_on_merge_pressed):
 		return
 	if _target == null or _plugin == null:
@@ -230,6 +238,15 @@ func _on_merge_pressed() -> void:
 	to_merge.assign(sel_verts)
 	_run_op("Merge Vertices",
 			func(mesh: GoBuildMesh): WeldOperation.apply_merge(mesh, to_merge))
+
+
+## Merge the selected vertices of [param nodes], which makes them one node.
+func _merge_across(nodes: Array[GoBuildMeshInstance]) -> void:
+	var leader: GoBuildMeshInstance = _target
+	var kept: GoBuildMeshInstance = GoBuildObjectTools.node_to_keep(nodes)
+	_confirm_merge(nodes, kept, func() -> void:
+			_select_in_merged(leader, kept, SelectionManager.Mode.VERTEX,
+					GoBuildObjectTools.merge_vertices(nodes, kept, _plugin.get_undo_redo())))
 
 
 func _on_weld_pressed() -> void:

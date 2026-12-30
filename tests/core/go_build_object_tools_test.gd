@@ -278,6 +278,57 @@ func test_merge_keeps_the_ancestor() -> void:
 	assert_int(parent.go_build_mesh.faces.size()).is_equal(12)
 
 
+func test_merging_vertices_joins_them_and_their_nodes_and_undoes() -> void:
+	var nodes: Array[GoBuildMeshInstance] = [
+		_add("A", _root, Transform3D.IDENTITY),
+		_add("B", _root, _tilted(Vector3(5, 1, 0))),
+		_add("C", _root, Transform3D(Basis(), Vector3(0, 6, 1))),
+	]
+	var tree: String = _describe()
+	var middle := Vector3.ZERO
+	var picked: Array[Array] = [[0, 1], [6], [3]]
+	for i: int in 3:
+		nodes[i].selection.set_mode(SelectionManager.Mode.VERTEX)
+		nodes[i].selection.set_selected_vertices(Array(picked[i], TYPE_INT, "", null))
+		for vi: int in picked[i]:
+			middle += _world(nodes[i])[vi] / 4.0
+	var before: PackedVector3Array = _world(nodes[1])
+	var found: Array[int] = GoBuildObjectTools.merge_vertices(nodes, nodes[0], _undo)
+	assert_int(found.size()).is_equal(1)
+	assert_vector(_world(nodes[0])[found[0]]).is_equal_approx(middle, Vector3.ONE * 1e-3)
+	var mesh: GoBuildMesh = nodes[0].go_build_mesh
+	assert_int(mesh.faces.size()).is_equal(18)
+	assert_int(mesh.vertices.size()).is_equal(3 * 8 - 3)
+	assert_bool(nodes[1].is_inside_tree() or nodes[2].is_inside_tree()).is_false()
+	var merged: PackedVector3Array = _world(nodes[0])
+	_undo.history.undo()
+	assert_str(_describe()).is_equal(tree)
+	_check_same(_world(nodes[1]), before)
+	_undo.history.redo()
+	_check_same(_world(nodes[0]), merged)
+	_undo.history.undo()
+
+
+func test_merging_vertices_takes_those_in_the_same_place_along() -> void:
+	var a: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
+	var b: GoBuildMeshInstance = _add("B", _root, Transform3D(Basis(), Vector3(4, 0, 0)))
+	# One face of its own at the corner.
+	var face: GoBuildFace = a.go_build_mesh.faces[0]
+	var corner: int = face.vertex_indices[0]
+	a.go_build_mesh.vertices.append(a.go_build_mesh.vertices[corner])
+	face.vertex_indices[0] = a.go_build_mesh.vertices.size() - 1
+	a.go_build_mesh.rebuild_edges()
+	a.go_build_mesh.rebuild_coincident_groups()
+	var middle: Vector3 = (_world(a)[corner] + _world(b)[0]) * 0.5
+	for node: GoBuildMeshInstance in [a, b]:
+		node.selection.set_mode(SelectionManager.Mode.VERTEX)
+	a.selection.select_vertex(corner)
+	b.selection.select_vertex(0)
+	var found: Array[int] = GoBuildObjectTools.merge_vertices([a, b], a, _undo)
+	assert_vector(_world(a)[found[0]]).is_equal_approx(middle, Vector3.ONE * 1e-4)
+	assert_int(a.go_build_mesh.vertices.size()).is_equal(15)
+
+
 func test_merged_faces_keep_their_own_uv_setup() -> void:
 	var first: GoBuildMeshInstance = _add("A", _root, Transform3D.IDENTITY)
 	var second: GoBuildMeshInstance = _add("B", _root, Transform3D.IDENTITY)

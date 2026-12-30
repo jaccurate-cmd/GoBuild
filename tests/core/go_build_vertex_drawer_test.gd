@@ -66,6 +66,22 @@ func test_merge_disabled_with_zero_vertices_selected() -> void:
 	assert_bool(d._merge_btn.disabled).is_true()
 
 
+func test_merge_enabled_with_one_vertex_on_each_of_two_meshes() -> void:
+	var d := _make_drawer()
+	var nodes: Array[GoBuildMeshInstance] = [_make_node(), _make_node()]
+	for node: GoBuildMeshInstance in nodes:
+		add_child(node)
+	d.set_target(nodes[0])
+	nodes[0].selection.set_mode(SelectionManager.Mode.VERTEX)
+	nodes[0].partners.add(nodes[1])
+	nodes[1].selection.select_vertex(0)
+	d.refresh_buttons()
+	assert_bool(d._merge_btn.disabled).is_true()
+	nodes[0].selection.select_vertex(1)
+	d.refresh_buttons()
+	assert_bool(d._merge_btn.disabled).is_false()
+
+
 func test_merge_disabled_with_one_vertex_selected() -> void:
 	var d := _make_drawer()
 	var node := _make_node()

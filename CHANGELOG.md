@@ -28,9 +28,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   bevel. Cut, Clip, Mirror, extruding along a path, and copy and paste
   change only the first
 - **Snap, bridge and merge between two meshes**: with edges of two meshes selected, **Bridge** and
-  **Bridge Steps** connect them, and **Merge** joins them; both make them one node. **Snap**, **Snap to Corner** and
+  **Bridge Steps** connect them, and **Merge** joins them; both make them one node. In Vertex mode
+  **Merge** joins the selected vertices of all meshes in one point, not those of each mesh. **Snap**, **Snap to Corner** and
   **Snap to Last** move parts of one mesh onto the other and keep both nodes.
-- **Merging meshes asks first**: **Merge Meshes**, and bridging or merging edges of two meshes.
+- **Merging meshes asks first**: **Merge Meshes**, bridging or merging edges of two
+  meshes, and merging vertices of several.
 - **Edge bevel options**: the wheel sets the steps in the preview and `Alt`+wheel the roundness.
   **Soft bevel** shades the new faces smoothly, and **Width across** measures from side to side
 - **The panel shows only the sections for the current mode**: Create Shape and Object in Object
