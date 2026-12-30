@@ -123,20 +123,26 @@ static func center(node: GoBuildMeshInstance) -> void:
 
 ## Put the pivot at the origin of the world.
 static func to_world_origin(node: GoBuildMeshInstance) -> void:
-	if not node.selection.is_empty():
+	if node.partners.has_selection():
 		node.selection.place_pivot(node.global_transform.affine_inverse().origin)
 
 
 ## The middle, the corners, and the middles of the bottom and top of the box around the
-## selection, in mesh space.  Each one once, as the box can be flat.
+## selection of [param node] and its partners, in mesh space.  Each one once, as the box can be
+## flat.
 static func positions(node: GoBuildMeshInstance) -> Array[Vector3]:
 	var result: Array[Vector3] = []
-	var selected: Array[int] = GoBuildTransformHelpers.get_affected_vertex_indices(node)
+	var selected := PackedVector3Array()
+	for each: GoBuildMeshInstance in node.partners.all():
+		var to_mesh := Transform3D.IDENTITY if each == node \
+				else node.global_transform.affine_inverse() * each.global_transform
+		for index: int in GoBuildTransformHelpers.get_affected_vertex_indices(each):
+			selected.append(to_mesh * each.go_build_mesh.vertices[index])
 	if selected.is_empty():
 		return result
-	var box := AABB(node.go_build_mesh.vertices[selected[0]], Vector3.ZERO)
-	for index: int in selected:
-		box = box.expand(node.go_build_mesh.vertices[index])
+	var box := AABB(selected[0], Vector3.ZERO)
+	for point: Vector3 in selected:
+		box = box.expand(point)
 	var middle: Vector3 = box.get_center()
 	var all: Array[Vector3] = [middle]
 	for corner: int in 8:

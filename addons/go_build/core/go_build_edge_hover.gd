@@ -31,7 +31,7 @@ func forget() -> void:
 
 
 ## Highlight on [param overlay] the edge of [param node] that a click would pick, which
-## [param pick] tells: [code](node, camera, position) -> int[/code].  Picked here, so once
+## [param pick] tells, see [method SelectionInputController._pick_edited].  Picked here, so once
 ## per frame however often the mouse moves, and always on the mesh as it is now.
 func draw_over(overlay: Control, node: GoBuildMeshInstance, pick: Callable) -> void:
 	# The other viewports are drawn too, and the mouse may have left this one.
@@ -46,9 +46,9 @@ func draw_hovered(overlay: Control, node: GoBuildMeshInstance, pick: Callable) -
 			or node.go_build_mesh == null \
 			or node.selection.get_mode() != SelectionManager.Mode.EDGE:
 		return
-	var ei: int = pick.call(node, _camera, _mouse)
-	if ei != -1:
-		draw(overlay, _camera, node, ei)
+	var part: Dictionary = pick.call(node, _camera, _mouse)
+	if not part.is_empty():
+		draw(overlay, _camera, part["node"], part["index"])
 
 
 ## Draw edge [param ei] of [param node] as [param camera] sees it.

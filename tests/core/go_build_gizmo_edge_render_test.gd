@@ -83,3 +83,24 @@ func test_clearing_the_selection_stops_styling_open_edges() -> void:
 	sel.select_edge(0)
 	sel.clear()
 	assert_bool(GoBuildGizmo._should_style_open_edges(sel)).is_false()
+
+
+# ---------------------------------------------------------------------------
+# Tint of selected faces
+# ---------------------------------------------------------------------------
+
+func test_the_tint_is_nearer_to_the_camera_in_the_same_place_of_the_view() -> void:
+	var camera: Camera3D = auto_free(Camera3D.new())
+	add_child(camera)
+	camera.look_at_from_position(Vector3(3.0, 4.0, 5.0), Vector3.ZERO)
+	var points := PackedVector3Array([Vector3(1.0, 0.0, 0.5), Vector3(-2.0, 1.0, 0.0)])
+	for projection: Camera3D.ProjectionType in [
+			Camera3D.PROJECTION_PERSPECTIVE, Camera3D.PROJECTION_ORTHOGONAL]:
+		camera.projection = projection
+		var lifted: PackedVector3Array = GoBuildGizmo._lifted(points, camera)
+		for i: int in points.size():
+			var from: Vector3 = camera.to_local(points[i])
+			var to: Vector3 = camera.to_local(lifted[i])
+			assert_float(to.z).is_greater(from.z + 1e-4)
+			assert_vector(camera.unproject_position(lifted[i])).is_equal_approx(
+					camera.unproject_position(points[i]), Vector2.ONE * 0.01)

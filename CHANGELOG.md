@@ -20,6 +20,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Edit parts of several meshes at once**: `Shift`+click a part of another mesh to add that mesh,
+  or select several meshes and press `2`, `3` or `4`. One set of handles and the arrow keys then
+  move, rotate and scale all that is selected, in one undo step. Box and lasso select work on the
+  added meshes only. A plain click ends it. Tools still change only the first mesh, as the panel says
 - **Edge bevel options**: the wheel sets the steps in the preview and `Alt`+wheel the roundness.
   **Soft bevel** shades the new faces smoothly, and **Width across** measures from side to side
 - **The panel shows only the sections for the current mode**: Create Shape and Object in Object
@@ -278,6 +282,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   or imported. Auto UV leaves these faces alone; projecting a face again clears it
 
 ### Changed
+- Selected edges and vertices show through walls, the others no longer do: **X-Ray** is now off by
+  default. The tint of selected faces never shows through, so both sides of a mesh do not mix
 - **Origin to Sel.** is now **Origin Here** in the General section, next to the pivot buttons, and
   splitting off selected faces moved from **Separate** to **To New Node** in the Face section
 - **Inset makes an even border**, with a width in metres that snaps to the grid. It used to
@@ -302,6 +308,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   shared with `EdgeMergeOperation` rather than duplicated
 
 ### Fixed
+- With X-Ray off, clicks missed visible vertices and edges at the far side of a large face
+- Removing a node a second time, after undo brought it back, ended the editing of another one
 - **Bevel** and **Loop Cut** in Edge mode select the edges they make. They left an edge selected that
   happened to have the number of the old one
 - Materials drawer: shader materials in a palette show a preview instead of a grey square, and

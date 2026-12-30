@@ -96,7 +96,7 @@ var mat_normal_face: StandardMaterial3D
 var mat_normal_vertex: StandardMaterial3D
 
 ## Depth-tested variants for X-Ray off mode — unselected elements are occluded
-## by the mesh.  Selected elements always use the no_depth_test versions.
+## by the mesh.  Selected vertices and edges always use the no_depth_test versions.
 var mat_edge_normal_depth:     StandardMaterial3D
 var mat_edge_context_depth:    StandardMaterial3D
 var mat_edge_boundary_depth:   StandardMaterial3D
@@ -107,13 +107,13 @@ var mat_vertex_normal_depth:   StandardMaterial3D
 var mat_vertex_colored:        StandardMaterial3D
 var mat_vertex_colored_depth:  StandardMaterial3D
 
-## When true (default), all gizmo elements are drawn with no_depth_test (always
-## visible on top of geometry) and picking ignores occlusion — the user can select
-## any element regardless of whether it is behind the mesh surface.
-## When false, unselected elements use depth-tested materials (occluded by the
+## When true, all gizmo elements but the tint of selected faces are drawn with no_depth_test
+## (always visible on top of geometry) and picking ignores occlusion — the user can select any
+## element regardless of whether it is behind the mesh surface.
+## When false (default), unselected elements use depth-tested materials (occluded by the
 ## mesh surface) with brighter colours so they remain visible against the surface,
 ## and picking skips what is behind the surface.
-var xray_mode: bool = true
+var xray_mode: bool = false
 
 ## What is selected, and how it is shown.
 var selection_options := GoBuildSelectionOptions.new()
@@ -442,14 +442,13 @@ func _line_mat_nodepth(color: Color) -> StandardMaterial3D:
 
 ## Create a semi-transparent filled surface material for face selection overlays.
 ## Uses the same hue as [constant COLOR_SELECTED] at 30 % opacity, rendered
-## double-sided and always on top of geometry.
+## double-sided.  Faces in front hide it, or the layers of both sides of a mesh would mix.
 func _face_fill_mat() -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode    = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color    = Color(COLOR_SELECTED.r, COLOR_SELECTED.g, COLOR_SELECTED.b, 0.3)
 	mat.transparency    = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode       = BaseMaterial3D.CULL_DISABLED
-	mat.no_depth_test   = true
 	mat.render_priority = 2
 	return mat
 

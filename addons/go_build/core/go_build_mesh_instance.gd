@@ -24,6 +24,7 @@ enum CollisionType { CONCAVE, CONVEX }
 # SelectionManager to be registered before this script is compiled.
 const _SEL_MGR_SCRIPT          := preload("res://addons/go_build/core/selection_manager.gd")
 const _SEL_HELPERS_SCRIPT      := preload("res://addons/go_build/core/selection_helpers.gd")
+const _PARTNERS_SCRIPT         := preload("res://addons/go_build/core/go_build_partners.gd")
 const _PLANAR_UV_SCRIPT        := preload("res://addons/go_build/uv/planar_projection.gd")
 const _BOX_UV_SCRIPT           := preload("res://addons/go_build/uv/box_projection.gd")
 const _CYLINDRICAL_UV_SCRIPT   := preload("res://addons/go_build/uv/cylindrical_projection.gd")
@@ -130,6 +131,9 @@ const _FACE_SCRIPT             := preload("res://addons/go_build/mesh/go_build_f
 ## Per-instance selection state: which mode is active and which elements are
 ## selected. The gizmo and panel both hold a reference to this object.
 var selection: SelectionManager = SelectionManager.new()
+
+## Other nodes whose parts are edited along with those of this one.
+var partners := GoBuildPartners.new(self)
 
 ## The channel of the mesh that is shown as its vertex colours.  Only changes how this node
 ## looks, from the next bake on; [member go_build_mesh] keeps its own colours.

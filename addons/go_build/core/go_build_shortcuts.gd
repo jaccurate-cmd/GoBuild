@@ -334,7 +334,9 @@ func _handle_object_mode(key: InputEventKey) -> bool:
 ## shortcuts.  Returns [code]true[/code] if the event was consumed.
 func _handle_mode_switch(key: InputEventKey) -> bool:
 	if _edited_node == null:
-		return false
+		# Starts to edit all selected meshes.
+		return _plugin.can_edit_selected() and _viewport_3d_has_focus() \
+				and _switch_mode_with(key, SelectionHelpers.Reach.WHOLE)
 	if _text_input_has_focus():
 		return false
 	# Grow/Shrink: Ctrl+= / Ctrl+- (only in sub-element modes).
@@ -403,9 +405,11 @@ func handle_in_view(key: InputEventKey) -> int:
 
 ## Deselect all vertices, edges or faces.  Returns 1 if there were any.
 func _handle_deselect() -> int:
-	if _edited_node == null or _plugin.is_tool_active() or _edited_node.selection.is_empty() \
+	if _edited_node == null or _plugin.is_tool_active() \
+			or not _edited_node.partners.has_selection() \
 			or _edited_node.selection.get_mode() == SelectionManager.Mode.OBJECT:
 		return 0
+	_edited_node.partners.clear()
 	_edited_node.selection.clear()
 	_edited_node.update_gizmos()
 	return 1

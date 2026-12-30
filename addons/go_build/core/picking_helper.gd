@@ -25,6 +25,7 @@ const _EDGE_SCRIPT          := preload("res://addons/go_build/mesh/go_build_edge
 const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _VISIBLE_FACES_SCRIPT := preload("res://addons/go_build/core/visible_faces.gd")
+const _VERTEX_SNAP_SCRIPT   := preload("res://addons/go_build/core/go_build_vertex_snap.gd")
 const _HANDLES_SCRIPT       := preload("res://addons/go_build/core/go_build_handles.gd")
 
 ## No pick radius is smaller than this, in pixels.  It is roughly the size of a fingertip.
@@ -92,15 +93,6 @@ static func find_nearest_vertex(
 	if threshold_px < 0.0:
 		threshold_px = vertex_pick_radius(camera)
 
-	# Pre-compute the nearest face distance for occlusion culling.
-	var occlude_t: float = INF
-	if cull_occluded:
-		occlude_t = nearest_face_distance(camera, click_pos, node, gbm, true)
-
-	var inv_gt: Transform3D = node.global_transform.affine_inverse()
-	var ray_origin: Vector3 = inv_gt * camera.project_ray_origin(click_pos)
-	var ray_dir: Vector3 = (inv_gt.basis * camera.project_ray_normal(click_pos)).normalized()
-
 	var reach_sq: float = threshold_px * threshold_px
 
 	# The nearest come first, because the rest is slow.
@@ -115,21 +107,13 @@ static func find_nearest_vertex(
 	var view: Callable = GoBuildVisibleFaces.view_from(camera, node)
 	for candidate: Array in candidates:
 		var idx: int = candidate[1]
-		var local_pos: Vector3 = gbm.vertices[idx]
-		var world_pos: Vector3 = gt * local_pos
+		var world_pos: Vector3 = gt * gbm.vertices[idx]
 		if not camera.is_position_in_frustum(world_pos) or gbm.is_vertex_hidden(idx):
 			continue
 		if cull_backfaces and _are_turned_away(gbm, gbm.faces_of_vertex(idx), view):
 			continue
-		if cull_occluded:
-			# Compute the parametric t of this vertex along the camera ray.
-			# If the vertex is farther than the nearest face, it is occluded.
-			var diff: Vector3 = local_pos - ray_origin
-			var denom: float = ray_dir.dot(ray_dir)
-			if denom > 1e-9:
-				var t_v: float = diff.dot(ray_dir) / denom
-				if t_v > occlude_t + 0.001:
-					continue
+		if cull_occluded and _is_covered(camera, node, gbm, world_pos):
+			continue
 		return idx
 	return -1
 
@@ -141,10 +125,8 @@ static func find_nearest_vertex(
 ## Return the index of the nearest edge whose projected screen segment comes
 ## within [param threshold_px] pixels of [param click_pos], or [code]-1[/code].
 ##
-## When [param cull_occluded] is true, edges whose midpoint is hidden behind the
-## mesh surface are skipped.  An edge is considered occluded if the nearest
-## front-facing face along the camera ray is closer to the camera than the
-## edge's midpoint.
+## When [param cull_occluded] is true, edges are skipped if the mesh surface hides
+## them where they are nearest to [param click_pos].
 ##
 ## When [param cull_backfaces] is true, edges are skipped if all their faces are turned away.
 ##
@@ -165,19 +147,6 @@ static func find_nearest_edge(
 	var gt: Transform3D = node.global_transform
 	if threshold_px < 0.0:
 		threshold_px = edge_pick_radius(camera)
-
-	# Pre-compute the nearest face distance for occlusion culling.
-	var occlude_t: float = INF
-	var inv_gt: Transform3D
-	var ray_origin: Vector3
-	var ray_dir: Vector3
-	var denom: float = 0.0
-	if cull_occluded:
-		occlude_t = nearest_face_distance(camera, click_pos, node, gbm, true)
-		inv_gt = node.global_transform.affine_inverse()
-		ray_origin = inv_gt * camera.project_ray_origin(click_pos)
-		ray_dir = (inv_gt.basis * camera.project_ray_normal(click_pos)).normalized()
-		denom = ray_dir.dot(ray_dir)
 
 	var best_idx: int = -1
 	# One pixel more, for rounding.
@@ -215,21 +184,9 @@ static func find_nearest_edge(
 		if gbm.is_edge_hidden(idx) \
 				or cull_backfaces and _are_turned_away(gbm, edge.face_indices, view):
 			continue
-		if cull_occluded:
-			# An edge is pickable if EITHER endpoint is in front of the nearest
-			# visible face.  Using just the midpoint is too aggressive — edges
-			# that straddle the surface get rejected even though part is visible.
-			var va_local: Vector3 = gbm.vertices[edge.vertex_a]
-			var vb_local: Vector3 = gbm.vertices[edge.vertex_b]
-			var t_a: float = INF
-			var t_b: float = INF
-			if denom > 1e-9:
-				t_a = (va_local - ray_origin).dot(ray_dir) / denom
-				t_b = (vb_local - ray_origin).dot(ray_dir) / denom
-			var a_occluded: bool = t_a > occlude_t + 0.001
-			var b_occluded: bool = t_b > occlude_t + 0.001
-			if a_occluded and b_occluded:
-				continue
+		if cull_occluded and _is_covered(
+				camera, node, gbm, point_on_edge(camera, click_pos, node, gbm, idx)):
+			continue
 		best_idx = idx
 		break
 
@@ -597,12 +554,31 @@ static func _is_point_seen(
 ) -> bool:
 	if GoBuildVisibleFaces.can_cast():
 		return seen.is_point_seen(point)
-	# Godot 4.4: slower, and only [param gbm] hides anything.
+	return not _is_covered(camera, node, gbm, point)
+
+
+## Whether [param point], in the world, is behind the faces of [param node] that are drawn.
+static func _is_covered(
+		camera: Camera3D, node: GoBuildMeshInstance, gbm: GoBuildMesh, point: Vector3) -> bool:
+	if GoBuildVisibleFaces.can_cast():
+		return not GoBuildVertexSnap.is_seen(camera, point, [node] as Array[GoBuildMeshInstance])
+	# Godot 4.4: slower.
 	var screen_pos: Vector2 = camera.unproject_position(point)
 	var hit: Dictionary = nearest_face_hit(camera, screen_pos, node, gbm, true)
 	var from: Vector3 = camera.project_ray_origin(screen_pos)
-	return hit["face"] == -1 or from.distance_to(point) \
-			<= from.distance_to(node.global_transform * hit["point"]) + 0.001
+	return hit["face"] != -1 and from.distance_to(point) \
+			> from.distance_to(node.global_transform * hit["point"]) + 0.001
+
+
+## The point in the world of edge [param index] that is nearest to [param at] in the view.
+static func point_on_edge(
+		camera: Camera3D, at: Vector2, node: GoBuildMeshInstance, gbm: GoBuildMesh,
+		index: int) -> Vector3:
+	var from: Vector3 = camera.project_ray_origin(at)
+	return Geometry3D.get_closest_points_between_segments(
+			node.global_transform * gbm.vertices[gbm.edges[index].vertex_a],
+			node.global_transform * gbm.vertices[gbm.edges[index].vertex_b],
+			from, from + camera.project_ray_normal(at) * camera.far)[0]
 
 
 static func _bounds(points: PackedVector2Array) -> Rect2:

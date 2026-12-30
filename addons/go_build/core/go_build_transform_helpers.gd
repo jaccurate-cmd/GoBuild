@@ -161,16 +161,35 @@ static func ray_plane_intersect(
 	return ray_origin + ray_dir * t
 
 
-## The point that the selection of [param node] is transformed around, where the handles are:
-## its pivot, or the average of the corners of what is selected.  In mesh space.
+## The point that the selection of [param node] and its partners is transformed around, where the
+## handles are: its pivot, or the average of the corners of what is selected.  In mesh space.
 ## [constant Vector3.INF] if nothing is selected.
 static func selection_center(node: GoBuildMeshInstance) -> Vector3:
+	if node.selection.has_pivot():
+		return node.selection.pivot
+	var corners: Array[Vector3] = _selected_corners(node)
+	if node.partners.has_any():
+		var from_world: Transform3D = node.global_transform.affine_inverse()
+		for partner: GoBuildMeshInstance in node.partners.list():
+			var to_mesh: Transform3D = from_world * partner.global_transform
+			for corner: Vector3 in _selected_corners(partner):
+				corners.append(to_mesh * corner)
+	if corners.is_empty():
+		return Vector3.INF
+	var sum := Vector3.ZERO
+	for corner: Vector3 in corners:
+		sum += corner
+	return sum / corners.size()
+
+
+## The corners of all selected elements of [param node], in mesh space.  Those that elements
+## share come once for each.
+static func _selected_corners(node: GoBuildMeshInstance) -> Array[Vector3]:
+	var result: Array[Vector3] = []
 	var sel: SelectionManager = node.selection
-	if sel.has_pivot():
-		return sel.pivot
 	var gbm: GoBuildMesh = node.go_build_mesh
 	if gbm == null:
-		return Vector3.INF
+		return result
 	var corners: Array[int] = []
 	match sel.get_mode():
 		SelectionManager.Mode.VERTEX:
@@ -183,13 +202,10 @@ static func selection_center(node: GoBuildMeshInstance) -> Vector3:
 			for fi: int in sel.get_selected_faces():
 				if fi >= 0 and fi < gbm.faces.size():
 					corners.append_array(gbm.faces[fi].vertex_indices)
-	var sum := Vector3.ZERO
-	var count: int = 0
 	for vi: int in corners:
 		if vi >= 0 and vi < gbm.vertices.size():
-			sum += gbm.vertices[vi]
-			count += 1
-	return sum / count if count > 0 else Vector3.INF
+			result.append(gbm.vertices[vi])
+	return result
 
 
 ## The vertices that the [param elements] of a mesh consist of, each once.  They are vertices,
@@ -220,6 +236,33 @@ static func vertices_of(
 static func place_selection(
 		node: GoBuildMeshInstance, title: String, ur: Object, place: Callable,
 		locks_textures: bool = false) -> void:
+	var edit: Callable = _placing(node, place, locks_textures)
+	if edit.is_valid():
+		node.apply_operation(title, edit, ur)
+
+
+## Like [method place_selection], for the selection of [param node] and of its partners, in one
+## action.  [param place_for] returns the [code]place[/code] for the node that it is given.
+static func place_selections(
+		node: GoBuildMeshInstance, title: String, ur: Object, place_for: Callable,
+		locks_textures: bool = false) -> void:
+	var edits: Dictionary = {}
+	for each: GoBuildMeshInstance in node.partners.all():
+		var edit: Callable = _placing(each, place_for.call(each), locks_textures)
+		if edit.is_valid():
+			edits[each] = edit
+	if edits.is_empty():
+		return
+	ur.create_action(title)
+	for each: GoBuildMeshInstance in edits:
+		ur.add_undo_method(each, "restore_and_bake", each.begin_edit())
+		ur.add_do_method(each, "_do_operation", edits[each])
+	ur.commit_action()
+
+
+## The operation of [method place_selection], or an empty callable if nothing would move.
+static func _placing(
+		node: GoBuildMeshInstance, place: Callable, locks_textures: bool) -> Callable:
 	var places: Dictionary = {}
 	var moving: Array[int] = get_affected_vertex_indices(node)
 	for index: int in moving:
@@ -228,15 +271,15 @@ static func place_selection(
 		if to.distance_to(from) > 1e-5:
 			places[index] = to
 	if places.is_empty():
-		return
-	node.apply_operation(title, func() -> void:
+		return Callable()
+	return func() -> void:
 			var mesh: GoBuildMesh = node.go_build_mesh
 			var lock := TextureLock.new(mesh, moving) if locks_textures else null
 			for index: int in places:
 				mesh.vertices[index] = places[index]
 			if lock != null:
 				lock.release()
-			mesh.rebuild_coincident_groups(), ur)
+			mesh.rebuild_coincident_groups()
 
 
 ## Like [method place_selection], and puts a pivot that the user placed where it belongs too.

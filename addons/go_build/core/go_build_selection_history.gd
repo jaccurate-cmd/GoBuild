@@ -2,7 +2,8 @@
 ##
 ## Remembers what was selected at each version of the undo history.  Undo and redo bring that
 ## back, also for operations, which change the selection along with the mesh.  A selection that
-## changes without an operation gets an action of its own.
+## changes without an operation gets an action of its own.  What is selected on the partners of
+## the edited node counts too, see [GoBuildPartners].
 @tool
 class_name GoBuildSelectionHistory
 extends RefCounted
@@ -52,9 +53,9 @@ func watch(node: GoBuildMeshInstance) -> void:
 	_node.selection.selection_changed.connect(_schedule)
 	_settled_version = _history()["version"]
 	if _wanted.has(node.get_instance_id()):
-		_node.selection.restore(_wanted[node.get_instance_id()])
+		_node.partners.restore(_wanted[node.get_instance_id()])
 	_wanted = {}
-	_settled = _node.selection.get_state()
+	_settled = _node.partners.get_state()
 
 
 ## Stop following without keeping the last change, for when the node goes away.
@@ -94,7 +95,7 @@ func _settle() -> void:
 			next_frame.connect(_settle, CONNECT_ONE_SHOT)
 		return
 	var history: Dictionary = _history()
-	var state: Dictionary = _node.selection.get_state()
+	var state: Dictionary = _node.partners.get_state()
 	_keep(history, _settled_version, _settled)
 	if history["version"] == _settled_version and state != _settled \
 			and _selects(state) + _selects(_settled) > 0:
@@ -108,17 +109,27 @@ func _keep(history: Dictionary, version: int, state: Dictionary) -> void:
 	history["states"].get_or_add(version, {})[_node.get_instance_id()] = state
 
 
+## The states of the node and of its partners in [param state].
+static func _parts(state: Dictionary) -> Array:
+	return [state] + state["partners"].values()
+
+
 static func _selects(state: Dictionary) -> int:
-	return _ELEMENTS.reduce(func(sum: int, element: String) -> int:
-			return sum + state[element].size(), 0)
+	var sum: int = 0
+	for part: Dictionary in _parts(state):
+		for element: String in _ELEMENTS:
+			sum += part[element].size()
+	return sum
 
 
 func _add_action(state: Dictionary) -> void:
 	var title: String = "Clear Selection"
-	for element: String in _ELEMENTS:
-		if not state[element].is_empty():
-			title = "Select " + element.capitalize()
-	if _ELEMENTS.all(func(element: String) -> bool: return state[element] == _settled[element]):
+	for part: Dictionary in _parts(state):
+		for element: String in _ELEMENTS:
+			if not part[element].is_empty():
+				title = "Select " + element.capitalize()
+	if state["partners"] == _settled["partners"] and _ELEMENTS.all(
+			func(element: String) -> bool: return state[element] == _settled[element]):
 		title = "Move Pivot"
 	var arguments: Array = [title, UndoRedo.MERGE_DISABLE, _node, false, false]
 	# Since Godot 4.5 the last one keeps the scene from counting as changed.
@@ -145,8 +156,8 @@ func _on_undo_or_redo() -> void:
 		var states: Dictionary = history["states"].get(version, {})
 		var is_edited: bool = is_instance_valid(_node) and is_same(history, _history())
 		if is_edited and states.has(_node.get_instance_id()):
-			_node.selection.restore(states[_node.get_instance_id()])
-			_settled = _node.selection.get_state()
+			_node.partners.restore(states[_node.get_instance_id()])
+			_settled = _node.partners.get_state()
 			_settled_version = version
 		var owner: int = history["owners"].get(maxi(version, history["previous"]), 0)
 		if owner != 0 and states.has(owner) and is_instance_id_valid(owner) \

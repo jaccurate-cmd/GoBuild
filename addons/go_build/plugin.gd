@@ -101,6 +101,9 @@ var _vc_painter: GoBuildVertexPainter            = null
 var _paint_brush: GoBuildVertexPaintBrush        = null
 var _project_settings: GoBuildProjectSettings    = null
 var _edited_node: GoBuildMeshInstance            = null
+## See [method _edit_selected].
+var _joining: Array[Node]                        = []
+var _joining_mode: SelectionManager.Mode         = SelectionManager.Mode.OBJECT
 var _gizmo_plugin: GoBuildGizmoPlugin            = null
 var _export_inspector: GoBuildExportInspectorPlugin = null
 var _input_controller: SelectionInputController  = null
@@ -612,9 +615,10 @@ func _process(_delta: float) -> void:
 			_is_gizmo_stale = true
 			update_overlays()
 		# Those of a large mesh wait until the view rests, or it would not move smoothly.
-		if _is_gizmo_stale and (not is_moving or _gizmo_plugin.redraw_usec < _QUICK_REDRAW_USEC):
+		if _is_gizmo_stale and (not is_moving or _gizmo_plugin.redraw_usec
+				* _edited_node.partners.all().size() < _QUICK_REDRAW_USEC):
 			_is_gizmo_stale = false
-			_edited_node.update_gizmos()
+			_edited_node.partners.update_gizmos()
 
 
 ## Queue a single deferred UV re-apply + bake for the active node in Object mode.
@@ -906,11 +910,12 @@ func _edit(object: Object) -> void:
 		# mode_changed / selection_changed callbacks do not fire into plugin.gd
 		# while the node is mid-teardown.
 		_disconnect_node_signals()
+		_edited_node.partners.clear()
 		# Reset mode to OBJECT so _redraw() draws nothing for the old node.
 		# Without this the gizmo keeps drawing its mode overlay (edge lines,
 		# face dots, etc.) even after focus switches to a different mesh.
 		_edited_node.selection.set_mode(SelectionManager.Mode.OBJECT)
-		_edited_node.update_gizmos()
+		_edited_node.partners.update_gizmos()
 		_edited_node.set_edit_cull_override(false)
 	else:
 		_disconnect_node_signals()
@@ -933,7 +938,7 @@ func _edit(object: Object) -> void:
 		if _gizmo_plugin:
 			remove_node_3d_gizmo_plugin(_gizmo_plugin)
 			add_node_3d_gizmo_plugin(_gizmo_plugin)
-		_edited_node.update_gizmos()
+		_edited_node.partners.update_gizmos()
 		# Carry the previous edit mode to the new node (if not OBJECT already).
 		if carry_mode != SelectionManager.Mode.OBJECT:
 			_edited_node.selection.set_mode(carry_mode as SelectionManager.Mode)
@@ -948,6 +953,8 @@ func _edit(object: Object) -> void:
 		_uv_panel.set_target(_edited_node)
 	if _vc_painter:
 		_vc_painter.set_target(_edited_node)
+	if _edited_node != null:
+		_join_selected()
 	refresh_panel_context()
 
 
@@ -983,6 +990,8 @@ func _make_visible(visible: bool) -> void:
 			_edited_node.set_edit_cull_override(false)
 		_selection_history.watch(null)
 		_disconnect_node_signals()
+		if is_instance_valid(_edited_node):
+			_edited_node.partners.clear()
 		_cleanup_drag_state()
 		_edited_node = null
 		if _panel:
@@ -1278,7 +1287,7 @@ func set_transform_mode(mode: GoBuildGizmoPlugin.TransformMode) -> int:
 		_input_controller.clear_hover(_edited_node)
 	_gizmo_plugin.transform_mode = mode
 	if _edited_node:
-		_edited_node.update_gizmos()
+		_edited_node.partners.update_gizmos()
 	update_overlays()
 	refresh_panel_context()
 	# W/E/R shortcuts fire via _shortcut_input on the Window root, which runs
@@ -1306,12 +1315,12 @@ func set_xray_mode(enabled: bool) -> void:
 	if _gizmo_plugin != null:
 		_gizmo_plugin.xray_mode = enabled
 	if _edited_node != null:
-		_edited_node.update_gizmos()
+		_edited_node.partners.update_gizmos()
 
 
 func _on_selection_options_changed() -> void:
 	if _edited_node != null:
-		_edited_node.update_gizmos()
+		_edited_node.partners.update_gizmos()
 	update_overlays()   # Another edge may be under the mouse now.
 
 
@@ -1319,14 +1328,14 @@ func set_show_face_normals(enabled: bool) -> void:
 	if _gizmo_plugin != null:
 		_gizmo_plugin.show_face_normals = enabled
 	if _edited_node != null:
-		_edited_node.update_gizmos()
+		_edited_node.partners.update_gizmos()
 
 
 func set_show_vertex_normals(enabled: bool) -> void:
 	if _gizmo_plugin != null:
 		_gizmo_plugin.show_vertex_normals = enabled
 	if _edited_node != null:
-		_edited_node.update_gizmos()
+		_edited_node.partners.update_gizmos()
 
 
 ## Switch to [param mode].  [param reach] tells what is selected there.
@@ -1334,10 +1343,45 @@ func switch_mode(
 		mode: SelectionManager.Mode,
 		reach: SelectionHelpers.Reach = SelectionHelpers.Reach.WHOLE) -> void:
 	if _edited_node == null:
+		_edit_selected(mode)
 		return
 	GoBuildDebug.log("[GoBuild] PLUGIN.switch_mode  mode=%d  node=%s" % [mode, _edited_node.name])
-	_edited_node.switch_mode(mode, reach)
-	_edited_node.update_gizmos()
+	_edited_node.partners.switch_mode(mode, reach)
+	_edited_node.partners.update_gizmos()
+
+
+## The selected nodes, if they are several meshes and nothing else.  Godot edits none then.
+func _selected_meshes() -> Array[Node]:
+	var nodes: Array[Node] = EditorInterface.get_selection().get_selected_nodes()
+	if nodes.size() > 1 and nodes.all(func(node: Node) -> bool:
+			return node is GoBuildMeshInstance and node.go_build_mesh != null):
+		return nodes
+	return []
+
+
+func can_edit_selected() -> bool:
+	return _edited_node == null and not is_tool_active() and not _selected_meshes().is_empty()
+
+
+## Edit all selected meshes together in [param mode].  The first of them leads.
+func _edit_selected(mode: SelectionManager.Mode) -> void:
+	if mode == SelectionManager.Mode.OBJECT or not can_edit_selected():
+		return
+	_joining = _selected_meshes()
+	_joining_mode = mode
+	_select_node(_joining[0])
+
+
+## What [method _edit_selected] began, once Godot edits the first mesh.
+func _join_selected() -> void:
+	var nodes: Array[Node] = _joining
+	_joining = []
+	if nodes.is_empty() or nodes[0] != _edited_node:
+		return
+	for node: Node in nodes.slice(1):
+		if is_instance_valid(node):
+			_edited_node.partners.add(node)
+	switch_mode(_joining_mode)
 
 
 # ---------------------------------------------------------------------------
@@ -1519,7 +1563,7 @@ func _draw_selection_dims(overlay: Control) -> void:
 func _build_selection_dims() -> String:
 	if _edited_node == null or not is_instance_valid(_edited_node):
 		return ""
-	if _edited_node.go_build_mesh == null:
+	if _edited_node.go_build_mesh == null or _edited_node.partners.has_any():
 		return ""
 	return SelectionDimsHelper.build(
 			_edited_node.go_build_mesh,
@@ -1532,6 +1576,9 @@ func _build_selection_dims() -> String:
 func _build_panel_context() -> String:
 	if _edited_node == null or _gizmo_plugin == null:
 		return ""
+	var others: int = _edited_node.partners.list().size()
+	if others > 0 and _edited_node.selection.get_mode() != SelectionManager.Mode.OBJECT:
+		return OverlayHintHelper.build_partners(others + 1, _edited_node.name)
 	return OverlayHintHelper.build_panel_context(
 			_edited_node.selection.get_mode(),
 			_gizmo_plugin.transform_mode,
@@ -1679,8 +1726,9 @@ func _select_node(node: Node) -> void:
 
 func _on_selection_changed() -> void:
 	if _edited_node:
-		_edited_node.update_gizmos()
+		_edited_node.partners.update_gizmos()
 	update_overlays()
+	refresh_panel_context()
 	if _uv_panel:
 		_uv_panel.refresh()
 	if _vc_painter:
@@ -1757,7 +1805,7 @@ func _on_transform_space_selected(index: int) -> void:
 		return
 	_gizmo_plugin.transform_space = index
 	if _edited_node:
-		_edited_node.update_gizmos()
+		_edited_node.partners.update_gizmos()
 
 
 func _on_mode_changed(mode: SelectionManager.Mode) -> void:
@@ -1782,6 +1830,9 @@ func _on_mode_changed(mode: SelectionManager.Mode) -> void:
 func _on_edited_node_removed() -> void:
 	cancel_line_tool()
 	_selection_history.forget()
+	# Or this would run again when a node that undo brought back is removed.
+	_disconnect_node_signals()
+	_edited_node.partners.clear()
 	if _input_controller != null:
 		_input_controller.cancel_drag(null)
 		_input_controller.cancel_box_select(null)

@@ -20,6 +20,7 @@ signal moved(move: Vector3)
 
 # Self-preloads (dependency order).
 const _DRAG_OP_SCRIPT     := preload("res://addons/go_build/core/go_build_drag_operation.gd")
+const _PARTNER_SCRIPT     := preload("res://addons/go_build/core/go_build_drag_partner.gd")
 const _DELTA_STRAT_SCRIPT := preload("res://addons/go_build/core/go_build_delta_strategy.gd")
 const _MOUSE_TRACKER_SCRIPT := preload("res://addons/go_build/core/go_build_mouse_tracker.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
@@ -112,6 +113,8 @@ func begin(op: GoBuildDragOperation, overlay_only: bool = false) -> void:
 				var moving: Array[int] = []
 				moving.assign(op.initial_vertex_positions.keys())
 				_texture_lock = TextureLock.new(op.node.go_build_mesh, moving)
+			for partner: GoBuildDragPartner in op.partners:
+				partner.begin(op.locks_textures)
 
 	var radial: bool = op.delta_mode == GoBuildDragOperation.DeltaMode.PARAM_RADIAL \
 			or op.delta_mode == GoBuildDragOperation.DeltaMode.INSET
@@ -224,6 +227,8 @@ func commit() -> void:
 			op.node._apply_auto_uv()
 		op.node.go_build_mesh.rebuild_coincident_groups()
 		op.node.bake()
+		for partner: GoBuildDragPartner in op.partners:
+			partner.finish()
 
 		GoBuildDebug.log("[DC] commit: mesh after bake: verts=%d faces=%d edges=%d" \
 				% [op.node.go_build_mesh.vertices.size(),
@@ -238,6 +243,8 @@ func commit() -> void:
 			ur.create_action(op.action_name)
 			ur.add_do_method(op.node, "restore_and_bake", after_snapshot)
 			ur.add_undo_method(op.node, "restore_and_bake", op.snapshot)
+			for partner: GoBuildDragPartner in op.partners:
+				partner.add_undo(ur)
 			ur.commit_action(false)
 		if not op._gizmo_cumulative_translate.is_zero_approx():
 			moved.emit(op.node.global_basis * op._gizmo_cumulative_translate)
@@ -268,6 +275,8 @@ func cancel() -> void:
 				op.node.update_gizmos()
 			else:
 				op.node.restore_and_bake(op.snapshot)
+		for partner: GoBuildDragPartner in op.partners:
+			partner.cancel()
 
 	_clear_deferred_state()
 	_end()
@@ -715,6 +724,8 @@ func _apply_vertex_translate(
 	var gbm: GoBuildMesh = node.go_build_mesh
 	for idx: int in op.initial_vertex_positions:
 		gbm.vertices[idx] = op.initial_vertex_positions[idx] + delta_local
+	for partner: GoBuildDragPartner in op.partners:
+		partner.apply(Transform3D(Basis(), node.global_basis * delta_local))
 
 
 ## Turn or scale what is dragged by [param change] around the centroid.  In world space, so that
@@ -728,6 +739,9 @@ func _apply_in_world(op: GoBuildDragOperation, change: Basis) -> void:
 	for idx: int in op.initial_vertex_positions:
 		gbm.vertices[idx] = op.drag_centroid \
 				+ in_mesh * (op.initial_vertex_positions[idx] - op.drag_centroid)
+	var center: Vector3 = op.node.global_transform * op.drag_centroid
+	for partner: GoBuildDragPartner in op.partners:
+		partner.apply(Transform3D(change, center - change * center))
 
 
 ## Scales by [param ratio] along [param axis] only.
@@ -771,6 +785,8 @@ func _flush_gizmo_apply_deferred() -> void:
 	else:
 		node.bake()
 	node.update_gizmos()
+	for partner: GoBuildDragPartner in _op.partners:
+		partner.show()
 	if _editor_plugin != null:
 		_editor_plugin.update_overlays()
 
@@ -896,9 +912,14 @@ func _compute_scale_reach(op: GoBuildDragOperation) -> void:
 	if not is_instance_valid(op.node):
 		return
 	var basis: Basis = op.node.global_transform.basis
-	var reach: float = 0.0
+	var offsets: Array[Vector3] = []
 	for position: Vector3 in op.initial_vertex_positions.values():
-		var from_centroid: Vector3 = basis * (position - op.drag_centroid)
+		offsets.append(basis * (position - op.drag_centroid))
+	for partner: GoBuildDragPartner in op.partners:
+		for start: Vector3 in partner.starts():
+			offsets.append(start - op.node.global_transform * op.drag_centroid)
+	var reach: float = 0.0
+	for from_centroid: Vector3 in offsets:
 		reach = maxf(reach, absf(from_centroid.dot(op.world_axis))
 				if op.delta_mode == GoBuildDragOperation.DeltaMode.SCALE_AXIS
 				else from_centroid.length())

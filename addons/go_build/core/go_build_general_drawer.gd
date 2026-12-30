@@ -144,12 +144,12 @@ func _ready() -> void:
 	# ── X-Ray mode toggle ────────────────────────────────────────────────
 	_xray_check = CheckBox.new()
 	_xray_check.text = "X-Ray (show through mesh)"
-	_xray_check.button_pressed = true
+	_xray_check.button_pressed = false
 	_xray_check.add_theme_font_size_override("font_size", 11)
 	_xray_check.tooltip_text = (
-		"When on, vertex and edge handles are always visible through the mesh.\n"
-		+ "When off, unselected handles are hidden behind the mesh surface.\n"
-		+ "Selected elements remain visible regardless of this setting."
+		"When on, all vertices and edges are visible through the mesh, and can be clicked there.\n"
+		+ "When off, only selected ones are.\n"
+		+ "The tint of selected faces never shows through."
 	)
 	_xray_check.toggled.connect(_on_xray_check_toggled)
 	_content.add_child(_xray_check)

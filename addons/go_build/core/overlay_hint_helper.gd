@@ -124,6 +124,13 @@ static func build_hint(
 # Panel context label
 # ---------------------------------------------------------------------------
 
+## What the panel says while parts of [param count] meshes are edited, of which the one called
+## [param leader] is the one that the panel works on.
+static func build_partners(count: int, leader: String) -> String:
+	return "Editing %d meshes. Handles and arrow keys move all of them, tools only change %s." \
+			% [count, leader]
+
+
 ## Build the panel context label string.
 ##
 ## Returns an empty string when [param mode] is OBJECT, or when no meaningful

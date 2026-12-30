@@ -29,6 +29,7 @@ enum SnapMode { WORLD_GRID, DELTA_GRID }
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _TRANSFORM_HELPERS_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
+const _PARTNER_SCRIPT := preload("res://addons/go_build/core/go_build_drag_partner.gd")
 
 # Handle-ID range constants — must stay in sync with GoBuildGizmoPlugin.
 const AXIS_HANDLE_OFFSET: int = 1_000_000
@@ -39,6 +40,9 @@ const VIEW_PLANE_HANDLE_ID: int = 5_000_000
 const UNIFORM_SCALE_HANDLE_ID: int = 6_000_000
 
 var node: GoBuildMeshInstance = null
+
+## What moves along on other meshes.  Only for handles that move, rotate or scale.
+var partners: Array[GoBuildDragPartner] = []
 var snapshot: Dictionary = {}
 var apply_fn: Callable = Callable()
 
@@ -150,6 +154,7 @@ static func action_name_for_handle(handle_id: int) -> String:
 ## [param preview_mode] enables bake_preview instead of full bake during drag.
 ## [param transform_space] selects LOCAL (object-aligned) or WORLD (global axes)
 ## orientation for the drag.  When WORLD, axes use identity basis.
+## [param moved_partners] is for [member partners].
 static func create_for_gizmo_handle(
 		node: GoBuildMeshInstance,
 		handle_id: int,
@@ -163,11 +168,13 @@ static func create_for_gizmo_handle(
 		vertex_update_mode: bool,
 		preview_mode: bool,
 		transform_space: int = 0,
+		moved_partners: Array[GoBuildDragPartner] = [],
 ) -> GoBuildDragOperation:
-	if initial_verts.is_empty() or node == null:
+	if node == null or (initial_verts.is_empty() and moved_partners.is_empty()):
 		return null
 	var op := GoBuildDragOperation.new()
 	op.node = node
+	op.partners = moved_partners
 	op.snapshot = snapshot
 	op.handle_id = handle_id
 	op.initial_vertex_positions = initial_verts.duplicate()
@@ -221,10 +228,14 @@ static func create_for_gizmo_handle(
 
 	op.pivot_before = node.selection.pivot
 	op.drag_centroid = op.pivot_before if node.selection.has_pivot() \
+			else GoBuildTransformHelpers.selection_center(node) if not moved_partners.is_empty() \
 			else _compute_centroid_from_verts(initial_verts)
 	op.snap_start = Vector3.INF
 	for vertex: Vector3 in initial_verts.values():
 		op.snap_start = op.snap_start.min(node.global_transform * vertex)
+	for partner: GoBuildDragPartner in moved_partners:
+		for start: Vector3 in partner.starts():
+			op.snap_start = op.snap_start.min(start)
 	return op
 
 

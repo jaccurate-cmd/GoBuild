@@ -42,6 +42,10 @@ const _HELPERS_SCRIPT := preload("res://addons/go_build/core/go_build_transform_
 const _RESIZE_SCRIPT := preload("res://addons/go_build/core/go_build_resize_drag.gd")
 const _HANDLES_SCRIPT := preload("res://addons/go_build/core/go_build_handles.gd")
 
+## How far the tint of selected faces is drawn in front of them, as a part of the distance to
+## the camera.
+const _LIFT: float = 0.001
+
 ## Half-size coefficient for the solid filled cube drawn at each vertex handle.
 ## This value is multiplied by the gizmo scale factor (camera-distance-dependent)
 ## in [method _draw_vertices] so the cubes appear at a roughly constant screen
@@ -159,7 +163,7 @@ func _redraw() -> void:
 					if not plugin.xray_mode else plugin.mat_edge_context
 			_draw_edges(gbm, sel, edge_mat, plugin.mat_edge_selected_ribbon,
 					cam_forward, open_mat, unjoined_mat)
-			_draw_face_centres(gbm, sel, plugin.mat_face_normal,
+			_draw_face_centres(gbm, sel, cam, plugin.mat_face_normal,
 					plugin.mat_face_fill if plugin.selection_options.tint_faces \
 					and not plugin.show_vertex_colors else null)
 
@@ -174,8 +178,9 @@ func _redraw() -> void:
 
 	# Draw the 3-axis translate handle whenever any sub-element is selected.
 	# Not while painting, when it cannot be dragged and would cover the colours.
-	if sel.get_mode() != SelectionManager.Mode.OBJECT and not sel.is_empty() \
-			and not plugin.show_vertex_colors:
+	# Those of partners are the handles of the node that leads them.
+	if sel.get_mode() != SelectionManager.Mode.OBJECT and node.partners.has_selection() \
+			and not node.partners.is_led and not plugin.show_vertex_colors:
 		var centroid: Vector3 = GoBuildTransformHelpers.selection_center(node)
 		if centroid.is_finite():
 			_draw_transform_handles(node.global_transform * centroid, cam, plugin)
@@ -441,10 +446,8 @@ static func _edge_prism_tris(
 ## Draw all vertices as solid filled cube handles.
 ##
 ## Unselected vertices use a near-black solid cube; selected vertices use an
-## orange solid cube matching the face-selection colour.  Both materials use
-## [code]no_depth_test[/code] so cubes are always visible on top of the mesh
-## geometry (vertex positions are exactly on the surface and would otherwise
-## z-fight with or be occluded by the opaque mesh faces).
+## orange solid cube matching the face-selection colour.  Selected ones are
+## visible through the mesh, the others only with X-ray on.
 ##
 ## All vertex cubes for a given state are batched into one [ArrayMesh] so
 ## [method EditorNode3DGizmo.add_mesh] is called exactly twice per redraw.
@@ -529,15 +532,17 @@ func _draw_vertices(
 ##   faces even when none are selected.
 ## - Selected faces: a semi-transparent filled mesh so the
 ##   entire face surface is highlighted, plus no centre dot (the fill is
-##   visually sufficient).
+##   visually sufficient).  Never seen through other faces, as several layers of it
+##   look like one that is not there.
 ##
 ## [param mat_normal] — billboard dot material for unselected face centres.
 ## [param mat_fill]   — alpha-transparent surface material for selected faces, or null for none.
 func _draw_face_centres(
 		gbm: GoBuildMesh,
 		sel: SelectionManager,
+		camera: Camera3D,
 		mat_normal: Material,
-		mat_fill: Variant,
+		mat_fill: Material,
 ) -> void:
 	var pts_normal := PackedVector3Array()
 	var ids_normal := PackedInt32Array()
@@ -553,7 +558,7 @@ func _draw_face_centres(
 		if sel.is_face_selected(idx):
 			for tri: Array in gbm.face_triangles(idx):
 				for li: int in tri:
-					fill_verts.append(gbm.vertices[face.vertex_indices[li]])
+					fill_verts.append(_positions[face.vertex_indices[li]])
 		else:
 			# Centre dot for unselected faces.
 			var centre := Vector3.ZERO
@@ -566,13 +571,19 @@ func _draw_face_centres(
 	if not pts_normal.is_empty():
 		add_handles(pts_normal, mat_normal, ids_normal, true)
 
-	if mat_fill != null and not fill_verts.is_empty():
-		var arrays: Array = []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = fill_verts
-		var fill_mesh := ArrayMesh.new()
-		fill_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		add_mesh(fill_mesh, mat_fill)
+	_add_ribbon_mesh(_lifted(fill_verts, camera), mat_fill)
+
+
+## [param points], in world space, a little nearer to [param camera].  They look the same from
+## there, but are not lost in the surface that they lie on.
+static func _lifted(points: PackedVector3Array, camera: Camera3D) -> PackedVector3Array:
+	if camera == null:
+		return points
+	if camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		return Transform3D(Basis(), camera.global_basis.z.normalized() * camera.size * _LIFT) \
+				* points
+	return Transform3D(Basis().scaled(Vector3.ONE * (1.0 - _LIFT)),
+			camera.global_position * _LIFT) * points
 
 
 # ---------------------------------------------------------------------------

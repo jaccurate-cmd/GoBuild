@@ -41,9 +41,10 @@ static func view_axes(axes: Basis, view: Basis) -> Array[Vector3]:
 	return result
 
 
-## Move the selection of [param node], or in Object mode the node, by [param move] in world
-## space.  With [param extrudes], selected faces or edges are extruded that way instead, and in
-## Object mode the caller has to copy the node, see [method GoBuildObjectTools.copy_nodes].
+## Move the selection of [param node] and its partners, or in Object mode the node, by
+## [param move] in world space.  With [param extrudes], its own selected faces or edges are
+## extruded that way instead, and in Object mode the caller has to copy the node, see
+## [method GoBuildObjectTools.copy_nodes].
 ## With [param locks_textures], faces take their textures along; see [TextureLock].
 ## Undo calls a move [param title].
 static func move(
@@ -54,21 +55,24 @@ static func move(
 		if not extrudes:
 			_transform_node(node, node.global_transform.translated(move), title, ur)
 		return
-	if node.selection.is_empty():
-		return
 	var by: Vector3 = node.global_basis.inverse() * move
 	if extrudes and mode != SelectionManager.Mode.VERTEX:
+		if node.selection.is_empty():
+			return
 		_extrude(node, by, ur, locks_textures)
 	else:
-		GoBuildTransformHelpers.place_selection(node, title, ur,
-				func(vertex: Vector3) -> Vector3: return vertex + by, locks_textures)
+		GoBuildTransformHelpers.place_selections(node, title, ur,
+				func(each: GoBuildMeshInstance) -> Callable:
+					var step: Vector3 = each.global_basis.inverse() * move
+					return func(vertex: Vector3) -> Vector3: return vertex + step,
+				locks_textures)
 	if node.selection.has_pivot():
 		node.selection.pivot += by
 		node.update_gizmos()
 
 
-## Rotate the selection of [param node] around its pivot, or in Object mode the node around
-## its origin, by [param angle] around [param axis] in world space.  With
+## Rotate the selection of [param node] and its partners around its pivot, or in Object mode the
+## node around its origin, by [param angle] around [param axis] in world space.  With
 ## [param locks_textures], faces take their textures along; see [TextureLock].
 static func rotate(
 		node: GoBuildMeshInstance, axis: Vector3, angle: float, ur: Object,
@@ -81,10 +85,14 @@ static func rotate(
 	var center: Vector3 = GoBuildTransformHelpers.selection_center(node)
 	if not center.is_finite():
 		return
+	var world_center: Vector3 = from * center
 	# In world space, so that a stretched node does not bend what is rotated.
-	var turn: Basis = from.basis.inverse() * Basis(axis, angle) * from.basis
-	GoBuildTransformHelpers.place_selection(node, "Nudge Rotation", ur,
-			func(vertex: Vector3) -> Vector3: return center + turn * (vertex - center),
+	GoBuildTransformHelpers.place_selections(node, "Nudge Rotation", ur,
+			func(each: GoBuildMeshInstance) -> Callable:
+				var basis: Basis = each.global_basis
+				var turn: Basis = basis.inverse() * Basis(axis, angle) * basis
+				var around: Vector3 = each.global_transform.affine_inverse() * world_center
+				return func(vertex: Vector3) -> Vector3: return around + turn * (vertex - around),
 			locks_textures)
 
 
