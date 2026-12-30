@@ -103,9 +103,7 @@ func apply_param(_param: float) -> void:
 func show(redraws_selection: bool = true) -> void:
 	if not is_instance_valid(node):
 		return
-	if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
-		node._apply_auto_uv()
-	node.bake_preview()
+	node.show_changes()
 	if redraws_selection:
 		node.update_gizmos()
 

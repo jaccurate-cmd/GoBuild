@@ -18,6 +18,8 @@ const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _WELD_SCRIPT := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
 const _TRIANGULATE_SCRIPT := preload("res://addons/go_build/mesh/triangulate.gd")
+const _SMOOTH_SCRIPT := preload("res://addons/go_build/mesh/go_build_smooth_normals.gd")
+const _DRAWN_SCRIPT := preload("res://addons/go_build/mesh/go_build_drawn_faces.gd")
 const _HE_GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge_graph.gd")
 
 ## What [method rebuild_edges] makes, for [method rewind].
@@ -60,7 +62,11 @@ const _DERIVED: Array[StringName] = [
 @export var hard_edge_pairs: Array[Vector2i] = []
 
 ## Derived edge list. Rebuilt via [method rebuild_edges] after face changes.
-var edges: Array[GoBuildEdge] = []
+var edges: Array[GoBuildEdge] = []:
+	get:
+		if _is_due:
+			_derive()
+		return edges
 
 ## Half-edge connectivity graph — the authoritative topology layer.
 ##
@@ -94,7 +100,11 @@ var topology: GoBuildHalfEdgeGraph:
 ## This map is how the drag system knows to move all copies of a corner together.
 ##
 ## Rebuilt automatically by [method rebuild_edges].  Empty until that call.
-var coincident_groups: Array[int] = []
+var coincident_groups: Array[int] = []:
+	get:
+		if _is_due:
+			_derive()
+		return coincident_groups
 
 ## Instance ids of the nodes that use this mesh, as keys.  Duplicated nodes share one
 ## mesh until it is edited.  Kept up to date by [GoBuildMeshInstance].
@@ -107,19 +117,38 @@ var users: Dictionary = {}
 ## rebuilt via [method rebuild_edges] before use.
 
 ## Maps vertex index → array of face indices containing that vertex.
-var _vertex_to_faces: Dictionary = {}
+var _vertex_to_faces: Dictionary = {}:
+	get:
+		if _is_due:
+			_derive()
+		return _vertex_to_faces
 
 ## Maps vertex index → array of edge indices incident to that vertex.
-var _vertex_to_edges: Dictionary = {}
+var _vertex_to_edges: Dictionary = {}:
+	get:
+		if _is_due:
+			_derive()
+		return _vertex_to_edges
 
 ## Maps face index → array of edge indices bordering that face.
 ## Parallel to [member faces]; [code]_face_to_edges[fi][/code] has the same
 ## count as [code]faces[fi].vertex_indices[/code] (one edge per side).
-var _face_to_edges: Array = []
+var _face_to_edges: Array = []:
+	get:
+		if _is_due:
+			_derive()
+		return _face_to_edges
 
 ## Maps [method GoBuildHalfEdgeGraph.edge_key] → edge index.
 ## Provides O(1) lookup for [method find_edge] instead of O(E) scan.
-var _edge_lookup: Dictionary = {}
+var _edge_lookup: Dictionary = {}:
+	get:
+		if _is_due:
+			_derive()
+		return _edge_lookup
+
+## Whether [method rebuild_edges] is still to be done, see there.
+var _is_due: bool = false
 
 ## [member topology], or null if that is still to be built.
 var _topology: GoBuildHalfEdgeGraph = null
@@ -164,47 +193,33 @@ func bake() -> ArrayMesh:
 ## reference, so no property-setter notification fires on the owning node.
 ## Used by [method GoBuildMeshInstance.bake_preview] to avoid the Godot
 ## inspector update that re-assigning [member MeshInstance3D.mesh] causes.
-func bake_into(target: ArrayMesh) -> void:
+## With [param drawn], which has to be up to date, faces that look the same as in its last bake
+## are taken from there.
+func bake_into(target: ArrayMesh, drawn: GoBuildDrawnFaces = null) -> void:
 	target.clear_surfaces()
-	_bake_into(target)
+	_bake_into(target, drawn)
 
 
-func _bake_into(array_mesh: ArrayMesh) -> void:
+func _bake_into(array_mesh: ArrayMesh, drawn: GoBuildDrawnFaces = null) -> void:
 	if faces.is_empty():
 		return
 
 	# Pre-compute face normals for all faces once.
 	var face_normals: Array[Vector3] = []
-	face_normals.resize(faces.size())
-	for i in faces.size():
-		face_normals[i] = compute_face_normal(faces[i])
+	if drawn != null:
+		face_normals = drawn.normals
+		_baked_triangles = drawn.triangles.duplicate()
+	else:
+		face_normals.resize(faces.size())
+		_baked_triangles.resize(faces.size())
+		for i in faces.size():
+			face_normals[i] = compute_face_normal(faces[i])
+			_baked_triangles[i] = _triangulate_face(faces[i], face_normals[i])
 
-	_baked_triangles.resize(faces.size())
-	for i in faces.size():
-		_baked_triangles[i] = _triangulate_face(faces[i], face_normals[i])
-
-	# Assign smooth-region IDs.  Each region is a connected set of faces with
-	# the same non-zero smooth_group joined through non-hard interior edges.
-	# Faces in the same region share averaged per-vertex normals; hard edges and
-	# smooth-group boundaries act as normal seams.
-	var face_region: Array[int] = _compute_face_regions()
-
-	# Accumulate smooth normals: vertex_index → { region_id: Vector3 (accumulated) }.
-	var smooth_normals: Dictionary = {}
-	for fi in faces.size():
-		var region_id: int = face_region[fi]
-		if region_id == -1:
-			continue  # flat face — uses its own face normal
-		var face: GoBuildFace = faces[fi]
-		for vi in face.vertex_indices:
-			if not smooth_normals.has(vi):
-				smooth_normals[vi] = {}
-			var gmap: Dictionary = smooth_normals[vi]
-			gmap[region_id] = gmap.get(region_id, Vector3.ZERO) + face_normals[fi]
-
-	for vi in smooth_normals:
-		for rid in smooth_normals[vi]:
-			smooth_normals[vi][rid] = (smooth_normals[vi][rid] as Vector3).normalized()
+	# Hard edges and the borders of smooth groups act as seams, see there.
+	var smooth: GoBuildSmoothNormals = \
+			drawn.smooth_normals if drawn != null else GoBuildSmoothNormals.new()
+	smooth.update(self, face_normals)
 
 	# One surface per material index.
 	var has_cc0: bool = custom_channel_0.size() == vertices.size()
@@ -213,7 +228,7 @@ func _bake_into(array_mesh: ArrayMesh) -> void:
 	var has_cc3: bool = custom_channel_3.size() == vertices.size()
 
 	for mat_idx in _collect_material_indices():
-		var surface_arrays := _build_surface(mat_idx, face_normals, face_region, smooth_normals)
+		var surface_arrays := _build_surface(mat_idx, face_normals, smooth.by_face, drawn)
 		if surface_arrays.is_empty():
 			continue
 		# Build format flags from what the surface actually contains.
@@ -237,50 +252,6 @@ func _bake_into(array_mesh: ArrayMesh) -> void:
 		if mat_idx < material_slots.size() and material_slots[mat_idx] != null:
 			array_mesh.surface_set_material(surf_idx, material_slots[mat_idx])
 
-## Assign smooth-region IDs to faces via BFS over non-hard interior edges.
-##
-## Returns an [Array][int] parallel to [member faces]:
-## [code]>= 0[/code] = smooth face (region index); [code]-1[/code] = flat face.
-## Faces with the same region ID and a shared smooth vertex will average normals.
-##
-## Hard edges ([member GoBuildEdge.is_hard]) and smooth-group boundaries are
-## treated as seams: no normal averaging crosses them.
-func _compute_face_regions() -> Array[int]:
-	var result: Array[int] = []
-	result.resize(faces.size())
-	result.fill(-1)
-
-	if edges.is_empty():
-		return result
-
-	var next_region: int = 0
-	for start_fi in faces.size():
-		if faces[start_fi].smooth_group == 0:
-			continue
-		if result[start_fi] != -1:
-			continue
-		var sg: int = faces[start_fi].smooth_group
-		var queue: Array[int] = [start_fi]
-		result[start_fi] = next_region
-		var qi: int = 0
-		while qi < queue.size():
-			var fi: int = queue[qi]
-			qi += 1
-			for ei: int in edges_of_face(fi):
-				if edges[ei].is_hard:
-					continue
-				for fi2: int in edges[ei].face_indices:
-					if fi2 == fi:
-						continue
-					if result[fi2] != -1:
-						continue
-					if faces[fi2].smooth_group != sg:
-						continue
-					result[fi2] = next_region
-					queue.append(fi2)
-		next_region += 1
-
-	return result
 
 ## Build packed vertex-position byte arrays for all material surfaces, in the
 ## same triangle order as [method _build_surface].
@@ -331,12 +302,12 @@ func _collect_material_indices() -> Array[int]:
 
 ## Build the packed vertex/normal/UV arrays for a single material surface.
 ## Returns an empty Array if no faces use this material index.
-## [param face_region] is the region-ID array from [method _compute_face_regions].
+## [param smooth_normals] is [member GoBuildSmoothNormals.by_face].
 func _build_surface(
 		mat_idx: int,
 		face_normals: Array[Vector3],
-		face_region: Array[int],
-		smooth_normals: Dictionary,
+		smooth_normals: Array[PackedVector3Array],
+		drawn: GoBuildDrawnFaces = null,
 ) -> Array:
 	var verts  := PackedVector3Array()
 	var norms  := PackedVector3Array()
@@ -356,18 +327,34 @@ func _build_surface(
 	cc_active[2] = custom_channel_2.size() == vertices.size()
 	cc_active[3] = custom_channel_3.size() == vertices.size()
 	var any_cc: bool = cc_active.has(true)
+	# One colour everywhere, as most meshes have, can be filled in at the end.
+	var one_color: bool = has_colors and not vertex_colors.is_empty() \
+			and vertex_colors.count(vertex_colors[0]) == vertex_colors.size()
+	# ponytail: painted meshes are always drawn anew.  Compare the colours too if that gets slow.
+	var reuses: bool = drawn != null and not any_cc and (one_color or not has_colors)
 
 	for fi in faces.size():
 		var face: GoBuildFace = faces[fi]
 		if face.material_index != mat_idx or face.hidden:
 			continue
 
+		var ring: Array[int] = face.vertex_indices
+		var averaged: PackedVector3Array = smooth_normals[fi]
+		if reuses:
+			var buffers: Array = drawn.buffers_of(fi, face, averaged)
+			if not buffers.is_empty():
+				verts.append_array(buffers[0])
+				norms.append_array(buffers[1])
+				tangents.append_array(buffers[2])
+				uvs_p.append_array(buffers[3])
+				uv2s_p.append_array(buffers[4])
+				continue
+
+		var first: int = verts.size()
 		var fn: Vector3 = face_normals[fi]
 		var frame: Array[Vector3] = _uv_frame(face, fn)
 		# Faces without averaged normals share one tangent across all corners.
 		var tangent: PackedFloat32Array = _tangent(fn, frame)
-		var region_id: int = face_region[fi]
-		var ring: Array[int] = face.vertex_indices
 		var uvs: Array[Vector2] = face.uvs
 		var uv2s: Array[Vector2] = face.uv2s
 
@@ -379,11 +366,11 @@ func _build_surface(
 				var vi: int = ring[li]
 				verts.append(vertices[vi])
 
-				# Normal: region-based smooth average, or flat face normal.
-				if region_id == -1:
+				# Normal: smooth average, or flat face normal.
+				if averaged.is_empty():
 					norms.append(fn)
 				else:
-					var normal: Vector3 = smooth_normals[vi][region_id]
+					var normal: Vector3 = averaged[li]
 					norms.append(normal)
 					tangent = _tangent(normal, frame)
 				tangents.append_array(tangent)
@@ -393,7 +380,7 @@ func _build_surface(
 				uv2s_p.append(uv2s[li] if li < uv2s.size() else Vector2.ZERO)
 
 				# Vertex colour — white if not set.
-				if has_colors:
+				if has_colors and not one_color:
 					colors_p.append(vertex_colors[vi])
 
 				# Custom channels — per-vertex float4, encoded as RGBA8 bytes.
@@ -407,8 +394,15 @@ func _build_surface(
 					if cc_active[3]:
 						_color_to_rgba8(custom_channel_3[vi], cc_arrays[3])
 
+		if reuses:
+			drawn.keep_buffers(fi, face, averaged, [verts.slice(first), norms.slice(first),
+					tangents.slice(first * 4), uvs_p.slice(first), uv2s_p.slice(first)])
+
 	if verts.is_empty():
 		return []
+	if one_color:
+		colors_p.resize(verts.size())
+		colors_p.fill(vertex_colors[0])
 
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -543,15 +537,27 @@ func compute_face_area(face: GoBuildFace) -> float:
 ## Rebuild [member edges] from the current [member faces] data, then rebuild
 ## [member coincident_groups] so the two derived structures stay in sync.
 ## Call this after any operation that adds, removes, or modifies faces.
+##
+## Between [method rewind] and [method end_rewinding] it waits until something needs the result,
+## because a preview only draws the faces most of the time.
 func rebuild_edges() -> void:
-	# New ones each time, because [method rewind] keeps those of its snapshot.
-	edges = []
-	_vertex_to_faces = {}
-	_vertex_to_edges = {}
-	_face_to_edges = []
-	_edge_lookup = {}
 	_topology = null
 	_forget_bake()
+	_sync_vertex_colors()
+	_is_due = true
+	if _rewind_derived.is_empty():
+		_derive()
+
+
+func _derive() -> void:
+	_is_due = false
+	# New ones each time, because [method rewind] keeps those of its snapshot.
+	# In local variables, as reading the properties is slower.
+	var all: Array[GoBuildEdge] = []
+	var by_ends: Dictionary = {}
+	var faces_at: Dictionary = {}
+	var edges_at: Dictionary = {}
+	var edges_around: Array = []
 
 	# Build a fast lookup for persisted hard edges.
 	var hard_set: Dictionary = {}
@@ -559,10 +565,10 @@ func rebuild_edges() -> void:
 		hard_set[pair] = true
 
 	for vi: int in vertices.size():
-		_vertex_to_faces[vi] = []
-		_vertex_to_edges[vi] = []
+		faces_at[vi] = []
+		edges_at[vi] = []
 
-	_face_to_edges.resize(faces.size())
+	edges_around.resize(faces.size())
 	for fi: int in faces.size():
 		var ring: Array[int] = faces[fi].vertex_indices
 		var vc: int = ring.size()
@@ -570,30 +576,34 @@ func rebuild_edges() -> void:
 		for i: int in vc:
 			var va: int = ring[i]
 			var vb: int = ring[(i + 1) % vc]
-			_vertex_to_faces[va].append(fi)
+			faces_at[va].append(fi)
 			var key: int = GoBuildHalfEdgeGraph.edge_key(va, vb)
-			var ei: int = _edge_lookup.get(key, -1)
+			var ei: int = by_ends.get(key, -1)
 			if ei == -1:
-				ei = edges.size()
+				ei = all.size()
 				var edge := GoBuildEdge.new()
 				edge.vertex_a = va
 				edge.vertex_b = vb
 				edge.is_hard = hard_set.has(Vector2i(mini(va, vb), maxi(va, vb)))
 				edge.face_indices.append(fi)
-				edges.append(edge)
-				_edge_lookup[key] = ei
-				_vertex_to_edges[va].append(ei)
+				all.append(edge)
+				by_ends[key] = ei
+				edges_at[va].append(ei)
 				if vb != va:
-					_vertex_to_edges[vb].append(ei)
+					edges_at[vb].append(ei)
 			else:
-				var sides: Array[int] = edges[ei].face_indices
+				var sides: Array[int] = all[ei].face_indices
 				if not sides.has(fi):
 					sides.append(fi)
 			face_edges.append(ei)
-		_face_to_edges[fi] = face_edges
+		edges_around[fi] = face_edges
 
+	edges = all
+	_edge_lookup = by_ends
+	_vertex_to_faces = faces_at
+	_vertex_to_edges = edges_at
+	_face_to_edges = edges_around
 	rebuild_coincident_groups()
-	_sync_vertex_colors()
 
 
 ## Forget what was kept of the last bake, because the faces are others now.
@@ -1293,6 +1303,7 @@ func restore_snapshot(snapshot: Dictionary) -> void:
 ## [method end_rewinding] afterwards.
 func rewind(snapshot: Dictionary) -> void:
 	if not is_same(_rewind_snapshot, snapshot):
+		end_rewinding()
 		restore_snapshot(snapshot)
 		_rewind_snapshot = snapshot
 		for property: StringName in _DERIVED:
@@ -1300,6 +1311,7 @@ func rewind(snapshot: Dictionary) -> void:
 		_rewind_derived[&"_topology"] = topology   # Built now, so that it is kept as well.
 		return
 	_restore_data(snapshot)
+	_is_due = false
 	for property: StringName in _DERIVED:
 		set(property, _rewind_derived[property])
 	_forget_bake()
@@ -1310,6 +1322,8 @@ func rewind(snapshot: Dictionary) -> void:
 func end_rewinding() -> void:
 	_rewind_snapshot = {}
 	_rewind_derived = {}
+	if _is_due:
+		_derive()
 
 
 func _restore_data(snapshot: Dictionary) -> void:

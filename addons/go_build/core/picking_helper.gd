@@ -163,8 +163,9 @@ static func find_nearest_edge(
 
 	# The nearest come first, because the rest is slow.
 	var candidates: Array[Array] = []
-	for idx: int in gbm.edges.size():
-		var edge: GoBuildEdge = gbm.edges[idx]
+	var edges: Array[GoBuildEdge] = gbm.edges   # Faster than through the mesh each time.
+	for idx: int in edges.size():
+		var edge: GoBuildEdge = edges[idx]
 		if sides[edge.vertex_a] & sides[edge.vertex_b]:
 			continue  # Both ends are on the same side of the square.
 		var distance: float = point_to_segment_dist(
@@ -455,8 +456,9 @@ static func find_edges_in_area(
 	var gt: Transform3D = node.global_transform
 	var view: Callable = GoBuildVisibleFaces.view_from(camera, node)
 
-	for idx: int in gbm.edges.size():
-		var edge: GoBuildEdge = gbm.edges[idx]
+	var edges: Array[GoBuildEdge] = gbm.edges   # Faster than through the mesh each time.
+	for idx: int in edges.size():
+		var edge: GoBuildEdge = edges[idx]
 		var wa: Vector3 = gt * gbm.vertices[edge.vertex_a]
 		var wb: Vector3 = gt * gbm.vertices[edge.vertex_b]
 		var in_a: bool = _is_in_area(camera, wa, area)

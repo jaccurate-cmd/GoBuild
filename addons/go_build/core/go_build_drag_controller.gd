@@ -795,9 +795,7 @@ func _flush_gizmo_apply_deferred() -> void:
 	if _op.moves_only_pivot:
 		pass
 	elif _op.preview_mode:
-		if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
-			node._apply_auto_uv()
-		node.bake_preview()
+		node.show_changes()
 	elif _op.vertex_update_mode:
 		node.bake_vertex_positions()
 	else:
@@ -816,9 +814,7 @@ func _flush_gizmo_apply_sync(node: GoBuildMeshInstance) -> void:
 		return
 	_apply_inset()
 	if _op.preview_mode:
-		if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
-			node._apply_auto_uv()
-		node.bake_preview()
+		node.show_changes()
 	elif _op.vertex_update_mode:
 		node.bake_vertex_positions()
 	else:
@@ -880,9 +876,7 @@ func _do_param_apply(node: GoBuildMeshInstance, target: float) -> void:
 	_shown_param = target
 	node.go_build_mesh.rewind(_op.snapshot)
 	_op.apply_fn.call(target)
-	if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
-		node._apply_auto_uv()
-	node.bake_preview()
+	node.show_changes()
 	for partner: GoBuildDragPartner in _op.partners:
 		partner.apply_param(target)
 		partner.show(false)

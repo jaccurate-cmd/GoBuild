@@ -321,10 +321,11 @@ func _draw_edges(
 	var to_world: Basis = _from_world.basis.inverse()
 	var unjoined_edges: Dictionary = gbm.find_unjoined_edges() if mat_open != null else {}
 
-	for idx: int in gbm.edges.size():
+	var edges: Array[GoBuildEdge] = gbm.edges   # Faster than through the mesh each time.
+	for idx: int in edges.size():
 		if gbm.is_edge_hidden(idx):
 			continue
-		var edge: GoBuildEdge = gbm.edges[idx]
+		var edge: GoBuildEdge = edges[idx]
 		var va: Vector3 = _positions[edge.vertex_a]
 		var vb: Vector3 = _positions[edge.vertex_b]
 		var size_a: float = _scales[edge.vertex_a]

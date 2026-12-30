@@ -289,7 +289,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   or imported. Auto UV leaves these faces alone; projecting a face again clears it
 
 ### Changed
-- **Previews on large meshes are 2 to 4 times faster**, also with several meshes. While snapping,
+- **Previews and drags on large meshes are several times faster**, also with several meshes. Only
+  the faces that changed are drawn again, except on painted meshes. While snapping,
   the mesh is only made again when the value changes. `GoBuildMesh.topology` is now built when it is
   first used, which makes all other changes to a mesh faster too. `GoBuildEdge.half_edge` is now
   `GoBuildHalfEdgeGraph.half_edge_of()`, and `GoBuildMesh.keeps_topology` is gone

@@ -46,3 +46,21 @@ func _all_of(mesh: GoBuildMesh) -> Array:
 	for fi: int in mesh.faces.size():
 		all.append(mesh.edges_of_face(fi))
 	return all
+
+
+func test_edges_wait_until_they_are_read_during_a_preview() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	var snapshot: Dictionary = mesh.take_snapshot()
+	mesh.rewind(snapshot)
+	ExtrudeOperation.apply(mesh, [0] as Array[int], 1.0)
+	assert_bool(mesh._is_due).is_true()
+	var other: GoBuildMesh = mesh.copy()
+	assert_int(mesh.edges.size()).is_equal(other.edges.size())
+	assert_bool(mesh._is_due).is_false()
+	mesh.rewind(snapshot)
+	ExtrudeOperation.apply(mesh, [0] as Array[int], 1.0)
+	mesh.end_rewinding()
+	assert_bool(mesh._is_due).is_false()
+	assert_array(_all_of(mesh)).is_equal(_all_of(other))
+	ExtrudeOperation.apply(mesh, [1] as Array[int], 1.0)
+	assert_bool(mesh._is_due).is_false()

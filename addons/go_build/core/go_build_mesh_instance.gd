@@ -32,6 +32,8 @@ const _SPHERICAL_UV_SCRIPT     := preload("res://addons/go_build/uv/spherical_pr
 const _TEXTURE_AXES_SCRIPT     := preload("res://addons/go_build/uv/texture_axes.gd")
 const _VC_OP_SCRIPT            := \
 		preload("res://addons/go_build/mesh/operations/vertex_color_operation.gd")
+const _DRAWN_FACES_SCRIPT      := \
+		preload("res://addons/go_build/mesh/go_build_drawn_faces.gd")
 const _MESH_SCRIPT             := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 ## Marks the materials of [method set_view_material].
 const _VIEW_META := &"go_build_view"
@@ -154,6 +156,8 @@ var _hidden_channel: VertexColorOperation.TargetChannel = VertexColorOperation.T
 ## reassigned (which would trigger Godot's inspector property notification).
 ## Null when no preview is active.
 var _preview_mesh: ArrayMesh = null
+## What [method show_changes] drew last, or null.
+var _drawn_faces: GoBuildDrawnFaces = null
 
 ## What was selected before object mode: its [code]mode[/code] and [code]indices[/code], and the
 ## [code]faces[/code] of the mesh, without which the indices mean nothing.
@@ -252,10 +256,12 @@ func shown_colors(source: GoBuildMesh = go_build_mesh) -> Array[Color]:
 	return blank
 
 
-func _bake_shown_into(target: ArrayMesh, source: GoBuildMesh = go_build_mesh) -> void:
+func _bake_shown_into(
+		target: ArrayMesh, source: GoBuildMesh = go_build_mesh,
+		drawn: GoBuildDrawnFaces = null) -> void:
 	var own_colors: Array[Color] = source.vertex_colors
 	source.vertex_colors = shown_colors(source)
-	source.bake_into(target)
+	source.bake_into(target, drawn)
 	source.vertex_colors = own_colors
 
 
@@ -318,6 +324,7 @@ func is_previewing() -> bool:
 ## reassign [member mesh] properly (with cull overrides and [signal mesh_changed]).
 func end_preview() -> void:
 	_preview_mesh = null
+	_drawn_faces = null
 	if go_build_mesh != null:
 		go_build_mesh.end_rewinding()
 
@@ -337,6 +344,24 @@ func bake_preview() -> void:
 		bake()
 		return
 	_bake_shown_into(_preview_mesh)
+	look_changed.emit()
+
+
+## Project the UVs and show the mesh as it is now, working out only the faces that changed since
+## the last call.  Otherwise like [method bake_preview] after [method _apply_auto_uv].
+func show_changes() -> void:
+	if go_build_mesh == null or _preview_mesh == null:
+		if auto_uv_mode != GoBuildFace.UvMode.NONE:
+			_apply_auto_uv()
+		bake_preview()
+		return
+	if _drawn_faces == null:
+		_drawn_faces = GoBuildDrawnFaces.new()
+	_drawn_faces.update(go_build_mesh, [auto_uv_mode, auto_uv_scale, auto_uv_offset,
+			auto_uv_seam_rotation, auto_uv_frame, _get_uv_projection_transform()])
+	if auto_uv_mode != GoBuildFace.UvMode.NONE:
+		apply_auto_uv_to(go_build_mesh, _drawn_faces)
+	_bake_shown_into(_preview_mesh, go_build_mesh, _drawn_faces)
 	look_changed.emit()
 
 
@@ -511,8 +536,9 @@ func _apply_auto_uv() -> void:
 		apply_auto_uv_to(go_build_mesh)
 
 
-## Project the UVs of [param target_mesh] as if it were this node's mesh.
-func apply_auto_uv_to(target_mesh: GoBuildMesh) -> void:
+## Project the UVs of [param target_mesh] as if it were this node's mesh.  Those that are known
+## from [param drawn], if there is one, are taken from there.
+func apply_auto_uv_to(target_mesh: GoBuildMesh, drawn: GoBuildDrawnFaces = null) -> void:
 	var projection_xform: Transform3D = _get_uv_projection_transform()
 	var mode: GoBuildFace.UvMode = auto_uv_mode
 	var scale: float = auto_uv_scale
@@ -522,7 +548,8 @@ func apply_auto_uv_to(target_mesh: GoBuildMesh) -> void:
 	for i: int in target_mesh.faces.size():
 		var face: GoBuildFace = target_mesh.faces[i]
 		if face.uv_projection_mode == GoBuildFace.UvMode.NONE:
-			auto_faces.append(i)
+			if drawn == null or not drawn.reuse_uvs(i, face):
+				auto_faces.append(i)
 		else:
 			_apply_face_projection(target_mesh, i, face, projection_xform)
 	if auto_faces.is_empty() or mode == GoBuildFace.UvMode.NONE:
@@ -536,6 +563,9 @@ func apply_auto_uv_to(target_mesh: GoBuildMesh) -> void:
 			CylindricalProjection.apply(target_mesh, auto_faces, scale, projection_xform, offset, seam_rot)
 		GoBuildFace.UvMode.SPHERICAL:
 			SphericalProjection.apply(target_mesh, auto_faces, scale, projection_xform, offset, seam_rot)
+	if drawn != null:
+		for i: int in auto_faces:
+			drawn.keep_uvs(i, target_mesh.faces[i])
 
 
 ## Re-project a single face using its stored per-face projection params.

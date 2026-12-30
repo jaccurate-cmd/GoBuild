@@ -137,8 +137,6 @@ func _show(box: AABB) -> void:
 	# Always from the original, so nothing builds up over a long drag.
 	_node.go_build_mesh.vertices.assign(_snapshot["vertices"])
 	ResizeOperation.apply(_node.go_build_mesh, _from, box)
-	if _node.auto_uv_mode != GoBuildFace.UvMode.NONE:
-		_node._apply_auto_uv()
 	_node.begin_preview()
-	_node.bake_preview()
+	_node.show_changes()
 	_node.update_gizmos()
