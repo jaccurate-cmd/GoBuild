@@ -194,6 +194,38 @@ func test_drags_change_all_meshes_alike() -> void:
 			assert_bool(_partner.is_previewing()).is_false()
 
 
+func test_an_extruding_drag_extrudes_each_mesh() -> void:
+	var undo := _FAKE_UNDO.new()
+	var history: UndoRedo = auto_free(undo.history)
+	for mode: SelectionManager.Mode in [SelectionManager.Mode.FACE, SelectionManager.Mode.EDGE]:
+		_leader.partners.clear()
+		_leader.selection.set_mode(mode)
+		_leader.selection.clear()
+		_leader.partners.add(_partner)
+		var chosen: Array[int] = [_top(_partner)]
+		if mode == SelectionManager.Mode.EDGE:
+			chosen = [_partner.go_build_mesh.edges_of_face(chosen[0])[0]]
+		_partner.selection.set_selected_elements(chosen)
+		var before: Dictionary = _partner.go_build_mesh.take_snapshot()
+		var parts: Array[GoBuildDragPartner] = GoBuildDragPartner.of(_leader, true)
+		assert_int(parts.size()).is_equal(1)
+		parts[0].begin(false)
+		parts[0].apply(Transform3D(Basis(), Vector3(0, 0.5, 0)))
+		parts[0].finish()
+		var is_face: bool = mode == SelectionManager.Mode.FACE
+		assert_int(_partner.go_build_mesh.faces.size()).is_equal(10 if is_face else 7)
+		assert_float(_partner.go_build_mesh.compute_aabb().end.y).is_equal_approx(1.5, 1e-4)
+		for index: int in GoBuildTransformHelpers.vertices_of(
+				_partner.go_build_mesh, mode, _partner.selection.get_selected_elements()):
+			assert_float(_partner.go_build_mesh.vertices[index].y).is_equal_approx(1.5, 1e-4)
+		undo.create_action("Extrude")
+		parts[0].add_undo(undo)
+		undo.commit_action()
+		history.undo()
+		assert_int(_partner.go_build_mesh.faces.size()).is_equal(6)
+		assert_array(_partner.go_build_mesh.vertices).contains_exactly(before["vertices"])
+
+
 # ---------------------------------------------------------------------------
 # Finding what is clicked
 # ---------------------------------------------------------------------------

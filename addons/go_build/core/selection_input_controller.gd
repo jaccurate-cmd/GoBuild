@@ -22,16 +22,12 @@ const _SHAPE_CATALOG_SCRIPT  := preload(
 		"res://addons/go_build/mesh/generators/shape_creation_catalog.gd")
 
 const _PANEL_SCRIPT          := preload("res://addons/go_build/core/go_build_panel.gd")
-const _EXTRUDE_SCRIPT       := preload(
-		"res://addons/go_build/mesh/operations/extrude_operation.gd")
 const _OBJECT_TOOLS_SCRIPT  := preload(
 		"res://addons/go_build/core/go_build_object_tools.gd")
 const _PAINTER_SCRIPT       := preload(
 		"res://addons/go_build/core/go_build_material_painter.gd")
 const _THICKEN_SCRIPT       := preload(
 		"res://addons/go_build/mesh/operations/thicken_operation.gd")
-const _EDGE_EXTRUDE_SCRIPT  := preload(
-		"res://addons/go_build/mesh/operations/edge_extrude_operation.gd")
 const _EDGE_SCRIPT          := preload(
 		"res://addons/go_build/mesh/go_build_edge.gd")
 const _PARAM_PREVIEW_SCRIPT := preload(
@@ -717,10 +713,8 @@ func _handle_mouse_motion(
 				started = _start_pivot_drag(edited_node, _pressed_handle_id)
 			elif _should_inset_drag(edited_node):
 				started = _begin_inset_drag(edited_node, _pressed_handle_id)
-			elif _should_extrude_drag(edited_node):
+			elif _should_extrude_drag(edited_node) or _should_edge_extrude_drag(edited_node):
 				started = _begin_extrude_drag(edited_node, _pressed_handle_id)
-			elif _should_edge_extrude_drag(edited_node):
-				started = _begin_edge_extrude_drag(edited_node, _pressed_handle_id)
 			else:
 				started = _start_normal_gizmo_drag(edited_node, _pressed_handle_id)
 			if started:
@@ -801,43 +795,25 @@ func _should_extrude_drag(edited_node: GoBuildMeshInstance) -> bool:
 	return not in_rot_range and not in_scale_range
 
 
-## Perform an extrude(0) on the selected faces, then start a translate drag.
-## Builds the DragOperation directly via GoBuildDragController.
-## Overrides the snapshot with the pre-extrude state so undo restores the
-## full pre-extrude mesh.  Returns false if anything fails.
-func _begin_extrude_drag(
-		edited_node: GoBuildMeshInstance,
-		handle_id: int,
-) -> bool:
-	var gbm = edited_node.go_build_mesh
-	if gbm == null:
+## Extrude the selected faces or edges by nothing, also those of partners, then start to drag
+## the new parts.  Undo goes back to before the extrusion.  Returns false if there is nothing
+## to extrude.
+func _begin_extrude_drag(edited_node: GoBuildMeshInstance, handle_id: int) -> bool:
+	if edited_node.go_build_mesh == null:
 		return false
-	var faces: Array[int] = edited_node.selection.get_selected_faces()
-	if faces.is_empty():
+	var before: Dictionary = edited_node.begin_edit()
+	_pending_edge_selection.clear()
+	var moving: Array[int] = GoBuildDragPartner.extrude_in_place(
+			edited_node, _pending_edge_selection)
+	var partners: Array[GoBuildDragPartner] = GoBuildDragPartner.of(edited_node, true)
+	if moving.is_empty() and partners.is_empty():
 		return false
-
-	# Snapshot BEFORE extrude — this is the undo target.
-	var pre_snap: Dictionary = edited_node.begin_edit()
-	gbm = edited_node.go_build_mesh
-
-	# Extrude with distance 0: creates top-ring verts at the same positions.
-	ExtrudeOperation.apply(gbm, faces, 0.0)
-	edited_node.bake()
-
-	# Collect top-ring vertex indices from the selected faces AFTER the extrude.
-	var top_ring: Array[int] = GoBuildTransformHelpers.vertices_of(
-			gbm, SelectionManager.Mode.FACE, faces)
-
-	# Build initial_verts dict from only the top-ring (moving) vertices.
 	var initial_verts: Dictionary = {}
-	for vidx: int in top_ring:
-		initial_verts[vidx] = gbm.vertices[vidx]
-
-	var started: bool = _start_gizmo_drag_with_verts(
-			edited_node, handle_id, initial_verts, pre_snap, "Extrude Face")
-	if not started:
-		edited_node.restore_and_bake(pre_snap)
-	return started
+	for index: int in moving:
+		initial_verts[index] = edited_node.go_build_mesh.vertices[index]
+	var is_face: bool = edited_node.selection.get_mode() == SelectionManager.Mode.FACE
+	return _start_gizmo_drag_with_verts(edited_node, handle_id, initial_verts, before,
+			"Extrude Face" if is_face else "Extrude Edge", false, partners)
 
 
 ## Returns true when a scale drag should inset instead of scale.
@@ -902,55 +878,6 @@ func _should_edge_extrude_drag(edited_node: GoBuildMeshInstance) -> bool:
 	var in_scale: bool = _pressed_handle_id >= GoBuildGizmoPlugin.SCALE_HANDLE_OFFSET \
 			and _pressed_handle_id < GoBuildGizmoPlugin.PLANE_HANDLE_OFFSET
 	return not in_rot and not in_scale
-
-
-## Perform EdgeExtrudeOperation on the selected edges, then start a translate
-## drag restricted to the newly created boundary-edge vertices.
-## Builds the DragOperation directly via GoBuildDragController.
-## Returns false if anything fails.
-func _begin_edge_extrude_drag(
-		edited_node: GoBuildMeshInstance,
-		handle_id: int,
-) -> bool:
-	var gbm: GoBuildMesh = edited_node.go_build_mesh
-	if gbm == null:
-		return false
-
-	# Collect valid edges from the current selection (original indices).
-	var source_edges: Array[int] = []
-	for ei: int in edited_node.selection.get_selected_edges():
-		if ei >= 0 and ei < gbm.edges.size():
-			source_edges.append(ei)
-	if source_edges.is_empty():
-		return false
-
-	# Snapshot BEFORE the operation — this is the undo target.
-	var pre_snap: Dictionary = edited_node.begin_edit()
-	gbm = edited_node.go_build_mesh
-
-	# Apply at distance 0: new na/nb verts are coincident with va/vb.
-	var new_edge_indices: Array[int] = EdgeExtrudeOperation.apply(gbm, source_edges)
-	if new_edge_indices.is_empty():
-		return false
-
-	edited_node.bake()
-
-	# Collect the vertex indices for the new boundary edge endpoints.
-	_pending_edge_selection.clear()
-	_pending_edge_selection.assign(new_edge_indices)
-	var new_verts: Array[int] = GoBuildTransformHelpers.vertices_of(
-			gbm, SelectionManager.Mode.EDGE, new_edge_indices)
-
-	# Build initial_verts dict from only the new edge vertices.
-	var initial_verts: Dictionary = {}
-	for vidx: int in new_verts:
-		initial_verts[vidx] = gbm.vertices[vidx]
-
-	var started: bool = _start_gizmo_drag_with_verts(
-			edited_node, handle_id, initial_verts, pre_snap, "Extrude Edge")
-	if not started:
-		edited_node.restore_and_bake(pre_snap)
-	return started
 
 
 # ---------------------------------------------------------------------------

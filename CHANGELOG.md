@@ -22,7 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Added
 - **Edit parts of several meshes at once**: `Shift`+click a part of another mesh to add that mesh,
   or select several meshes and press `2`, `3` or `4`. One set of handles and the arrow keys then
-  move, rotate and scale all that is selected, in one undo step. Box and lasso select work on the
+  move, rotate and scale all that is selected, in one undo step, and `Shift`+drag extrudes it. Box and lasso select work on the
   added meshes only. A plain click ends it. Tools still change only the first mesh, as the panel says
 - **Edge bevel options**: the wheel sets the steps in the preview and `Alt`+wheel the roundness.
   **Soft bevel** shades the new faces smoothly, and **Width across** measures from side to side
