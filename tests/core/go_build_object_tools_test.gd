@@ -46,8 +46,8 @@ class FakeUndo:
 	func add_undo_reference(on: Object) -> void:
 		history.add_undo_reference(on)
 
-	func commit_action() -> void:
-		history.commit_action()
+	func commit_action(execute: bool = true) -> void:
+		history.commit_action(execute)
 
 	func _call(on: Object, name: String, a: Variant, b: Variant) -> Callable:
 		var args: Array = [a, b].filter(func(arg: Variant) -> bool:

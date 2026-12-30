@@ -12,6 +12,7 @@ const _MESH_SCRIPT          := preload("res://addons/go_build/mesh/go_build_mesh
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _SEL_MGR_SCRIPT       := preload("res://addons/go_build/core/selection_manager.gd")
 const _HELPERS_SCRIPT       := preload("res://addons/go_build/core/go_build_transform_helpers.gd")
+const _JOINT_EDIT_SCRIPT    := preload("res://addons/go_build/core/go_build_joint_edit.gd")
 const _EXTRUDE_SCRIPT       := preload(
 		"res://addons/go_build/mesh/operations/extrude_operation.gd")
 const _EDGE_EXTRUDE_SCRIPT  := preload(
@@ -42,7 +43,7 @@ static func view_axes(axes: Basis, view: Basis) -> Array[Vector3]:
 
 
 ## Move the selection of [param node] and its partners, or in Object mode the node, by
-## [param move] in world space.  With [param extrudes], its own selected faces or edges are
+## [param move] in world space.  With [param extrudes], the selected faces or edges are
 ## extruded that way instead, and in Object mode the caller has to copy the node, see
 ## [method GoBuildObjectTools.copy_nodes].
 ## With [param locks_textures], faces take their textures along; see [TextureLock].
@@ -57,9 +58,10 @@ static func move(
 		return
 	var by: Vector3 = node.global_basis.inverse() * move
 	if extrudes and mode != SelectionManager.Mode.VERTEX:
-		if node.selection.is_empty():
-			return
-		_extrude(node, by, ur, locks_textures)
+		var joint := GoBuildJointEdit.new()
+		for each: GoBuildMeshInstance in node.partners.all():
+			_extrude(each, each.global_basis.inverse() * move, joint, locks_textures)
+		joint.commit(ur)
 	else:
 		GoBuildTransformHelpers.place_selections(node, title, ur,
 				func(each: GoBuildMeshInstance) -> Callable:
@@ -108,14 +110,17 @@ static func _transform_node(
 
 ## Extrude the selected faces or edges by [param by], in mesh space.
 static func _extrude(
-		node: GoBuildMeshInstance, by: Vector3, ur: Object, locks_textures: bool) -> void:
+		node: GoBuildMeshInstance, by: Vector3, joint: GoBuildJointEdit,
+		locks_textures: bool) -> void:
+	if node.selection.is_empty():
+		return
 	var mode: SelectionManager.Mode = node.selection.get_mode()
 	var is_face: bool = mode == SelectionManager.Mode.FACE
 	var elements: Array[int] = node.selection.get_selected_faces() if is_face \
 			else node.selection.get_selected_edges()
 	# The new edges, to select them afterwards.  A selected face stays the same.
 	var ends: Array[int] = []
-	node.apply_operation("Extrude Face" if is_face else "Extrude Edge", func() -> void:
+	joint.run(node, "Extrude Face" if is_face else "Extrude Edge", func() -> void:
 			var mesh: GoBuildMesh = node.go_build_mesh
 			var moved: Array[int] = elements
 			if is_face:
@@ -129,6 +134,6 @@ static func _extrude(
 				mesh.vertices[index] += by
 			if lock != null:
 				lock.release()
-			mesh.rebuild_coincident_groups(), ur)
+			mesh.rebuild_coincident_groups())
 	if not ends.is_empty():
 		node.selection.set_selected_edges(ends)

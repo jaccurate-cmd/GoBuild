@@ -196,7 +196,8 @@ func _handle_face(key: InputEventKey) -> bool:
 ## Handle the keys for the textures of selected faces.  Without any, the keys keep what they do
 ## in the editor.
 func _handle_texture(key: InputEventKey) -> bool:
-	if not _mode_takes_keys(SelectionManager.Mode.FACE) or _edited_node.selection.is_empty():
+	if not _mode_takes_keys(SelectionManager.Mode.FACE) \
+			or not _edited_node.partners.has_selection():
 		return false
 	var textures: GoBuildTextureDrawer = _panel.get_texture_drawer()
 	match key.get_keycode_with_modifiers():

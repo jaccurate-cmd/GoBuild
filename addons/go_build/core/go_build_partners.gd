@@ -80,6 +80,16 @@ func has_selection() -> bool:
 	return all().any(func(node: Node) -> bool: return not node.selection.is_empty())
 
 
+## The meshes that a tool works on: those with something selected, or all if there are none or
+## the tool is for [param whole] meshes.  In Object mode it is the leader alone.
+func to_change(whole: bool = false) -> Array:
+	if _leader.selection.get_mode() == SelectionManager.Mode.OBJECT:
+		return [_leader]
+	if whole or not has_selection():
+		return all()
+	return all().filter(func(node: Node) -> bool: return not node.selection.is_empty())
+
+
 func clear_selection() -> void:
 	for node: Node in all():
 		node.selection.clear()

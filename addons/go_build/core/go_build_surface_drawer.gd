@@ -61,7 +61,7 @@ func _ready() -> void:
 		+ "Face mode: selected faces. Object mode: all faces.")
 	_assign_smooth_btn.pressed.connect(_on_assign_smooth_group_pressed)
 	surface_grid.add_child(_assign_smooth_btn)
-	_register_op(_assign_smooth_btn, _cond_face_any_or_object)
+	_register_op(_assign_smooth_btn, _cond_face_any_or_object, true)
 
 	# Spacer to complete the two-column row.
 	surface_grid.add_child(Control.new())
@@ -77,7 +77,7 @@ func _ready() -> void:
 		+ "Face mode: selected faces. Object mode: all faces.")
 	_flat_btn.pressed.connect(_on_flat_shading_pressed)
 	sg_quick_grid.add_child(_flat_btn)
-	_register_op(_flat_btn, _cond_face_any_or_object)
+	_register_op(_flat_btn, _cond_face_any_or_object, true)
 
 	_smooth_btn = _op_button("Smooth",
 		"Set selected face(s) to smooth group 1, enabling normal averaging with\n"
@@ -85,7 +85,7 @@ func _ready() -> void:
 		+ "Face mode: selected faces. Object mode: all faces.")
 	_smooth_btn.pressed.connect(_on_smooth_shading_pressed)
 	sg_quick_grid.add_child(_smooth_btn)
-	_register_op(_smooth_btn, _cond_face_any_or_object)
+	_register_op(_smooth_btn, _cond_face_any_or_object, true)
 
 	# ── Auto Smooth row ──────────────────────────────────────────────────
 	var as_row := HBoxContainer.new()
@@ -111,7 +111,7 @@ func _ready() -> void:
 		+ "Requires a mesh to be selected.")
 	_auto_smooth_btn.pressed.connect(_on_auto_smooth_pressed)
 	as_row.add_child(_auto_smooth_btn)
-	_register_op(_auto_smooth_btn, _cond_has_mesh)
+	_register_op(_auto_smooth_btn, _cond_has_mesh, true)
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +146,8 @@ func _cond_has_mesh() -> bool:
 # ---------------------------------------------------------------------------
 
 func _on_assign_smooth_group_pressed() -> void:
+	if _spread(_on_assign_smooth_group_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	var faces: Array[int] = []
@@ -169,6 +171,8 @@ func _on_assign_smooth_group_pressed() -> void:
 
 
 func _on_flat_shading_pressed() -> void:
+	if _spread(_on_flat_shading_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	var faces: Array[int] = []
@@ -191,6 +195,8 @@ func _on_flat_shading_pressed() -> void:
 
 
 func _on_smooth_shading_pressed() -> void:
+	if _spread(_on_smooth_shading_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	var faces: Array[int] = []
@@ -213,6 +219,8 @@ func _on_smooth_shading_pressed() -> void:
 
 
 func _on_auto_smooth_pressed() -> void:
+	if _spread(_on_auto_smooth_pressed, true):
+		return
 	if _target == null or _plugin == null or _target.go_build_mesh == null:
 		return
 	var angle_deg: float = _auto_smooth_angle_spin.value

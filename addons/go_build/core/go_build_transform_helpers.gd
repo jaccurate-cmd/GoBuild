@@ -230,19 +230,11 @@ static func vertices_of(
 	return result
 
 
-## Put each vertex of the selection of [param node] where [param place] tells, both in mesh
-## space.  Does nothing if that is where they all are.  With [param locks_textures], faces
-## take their textures along; see [TextureLock].
-static func place_selection(
-		node: GoBuildMeshInstance, title: String, ur: Object, place: Callable,
-		locks_textures: bool = false) -> void:
-	var edit: Callable = _placing(node, place, locks_textures)
-	if edit.is_valid():
-		node.apply_operation(title, edit, ur)
-
-
-## Like [method place_selection], for the selection of [param node] and of its partners, in one
-## action.  [param place_for] returns the [code]place[/code] for the node that it is given.
+## Put each vertex of the selection of [param node] and of its partners where a callable tells,
+## in one action.  [param place_for] returns that callable for the node it is given, which goes
+## from mesh space to mesh space, or an empty one to leave that node as it is.  Does nothing if
+## that is where they all are.  With [param locks_textures], faces take their textures along;
+## see [TextureLock].
 static func place_selections(
 		node: GoBuildMeshInstance, title: String, ur: Object, place_for: Callable,
 		locks_textures: bool = false) -> void:
@@ -260,11 +252,14 @@ static func place_selections(
 	ur.commit_action()
 
 
-## The operation of [method place_selection], or an empty callable if nothing would move.
+## The operation of [method place_selections] for one node, or an empty callable if nothing
+## would move.
 static func _placing(
 		node: GoBuildMeshInstance, place: Callable, locks_textures: bool) -> Callable:
 	var places: Dictionary = {}
-	var moving: Array[int] = get_affected_vertex_indices(node)
+	var moving: Array[int] = []
+	if place.is_valid():
+		moving = get_affected_vertex_indices(node)
 	for index: int in moving:
 		var from: Vector3 = node.go_build_mesh.vertices[index]
 		var to: Vector3 = place.call(from)
@@ -282,11 +277,13 @@ static func _placing(
 			mesh.rebuild_coincident_groups()
 
 
-## Like [method place_selection], and puts a pivot that the user placed where it belongs too.
-static func place_selection_and_pivot(
-		node: GoBuildMeshInstance, title: String, ur: Object, place: Callable) -> void:
-	place_selection(node, title, ur, place)
-	if node.selection.has_pivot():
+## Like [method place_selections], and puts a pivot that the user placed where it belongs.
+static func place_selections_and_pivot(
+		node: GoBuildMeshInstance, title: String, ur: Object, place_for: Callable) -> void:
+	# Before anything moves, as it can depend on that.
+	var place: Callable = place_for.call(node) if node.selection.has_pivot() else Callable()
+	place_selections(node, title, ur, place_for)
+	if place.is_valid():
 		node.selection.pivot = place.call(node.selection.pivot)
 		node.update_gizmos()
 

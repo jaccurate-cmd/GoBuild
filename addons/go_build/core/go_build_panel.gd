@@ -56,6 +56,8 @@ var _stats_label: Label
 var _context_label: Label      = null
 var _mode_buttons: Array[Button] = []
 var _target: GoBuildMeshInstance = null
+## Whether [method _spread] is running something.
+var _is_spreading: bool = false
 var _plugin: EditorPlugin = null
 var _auto_uv_option: OptionButton = null
 
@@ -521,9 +523,25 @@ func trigger_add_tex() -> void:
 	if _uv_panel != null: _uv_panel.trigger_add_tex()
 
 
+## Like [method GoBuildDrawer._spread], for what only changes the selection.
+func _spread(tool: Callable, whole: bool = false) -> bool:
+	if _is_spreading or _target == null or not _target.partners.has_any():
+		return false
+	var leader: GoBuildMeshInstance = _target
+	_is_spreading = true
+	for node: GoBuildMeshInstance in leader.partners.to_change(whole):
+		_target = node
+		tool.call()
+	_target = leader
+	_is_spreading = false
+	return true
+
+
 ## Expand the current selection by one topological ring (grow).
 ## Operates on the edited node's current selection in whichever mode is active.
 func trigger_grow() -> void:
+	if _spread(trigger_grow):
+		return
 	if _target == null or _target.go_build_mesh == null:
 		return
 	var mesh: GoBuildMesh = _target.go_build_mesh
@@ -545,6 +563,8 @@ func trigger_grow() -> void:
 
 ## Select everything that is not hidden.
 func trigger_select_all() -> void:
+	if _spread(trigger_select_all, true):
+		return
 	if _target != null and _target.go_build_mesh != null:
 		_target.selection.set_selected_elements(SelectionHelpers.all_elements(
 				_target.go_build_mesh, _target.selection.get_mode()))
@@ -553,6 +573,8 @@ func trigger_select_all() -> void:
 
 ## Select what is not selected instead.  Nothing if nothing is selected.
 func trigger_invert() -> void:
+	if _spread(trigger_invert):
+		return
 	if _target != null and _target.go_build_mesh != null and not _target.selection.is_empty():
 		_target.selection.set_selected_elements(SelectionHelpers.unselected_elements(
 				_target.go_build_mesh, _target.selection))
@@ -562,6 +584,8 @@ func trigger_invert() -> void:
 ## Shrink the current selection by removing border elements.
 ## Operates on the edited node's current selection in whichever mode is active.
 func trigger_shrink() -> void:
+	if _spread(trigger_shrink):
+		return
 	if _target == null or _target.go_build_mesh == null:
 		return
 	var mesh: GoBuildMesh = _target.go_build_mesh
@@ -586,6 +610,8 @@ func trigger_shrink() -> void:
 ## In Face mode, selects faces in a single strip along the loop direction.
 ## The side of the strip is determined by the first selected face.
 func trigger_select_loop() -> void:
+	if _spread(trigger_select_loop):
+		return
 	if _target == null or _target.go_build_mesh == null:
 		return
 	var mesh: GoBuildMesh = _target.go_build_mesh
@@ -637,6 +663,8 @@ func trigger_select_loop() -> void:
 ## Select the edge ring containing the first selected edge.
 ## In Face mode, selects faces in the ring strip.
 func trigger_select_ring() -> void:
+	if _spread(trigger_select_ring):
+		return
 	if _target == null or _target.go_build_mesh == null:
 		return
 	var mesh: GoBuildMesh = _target.go_build_mesh
@@ -665,6 +693,8 @@ func trigger_select_ring() -> void:
 ## Select the edges that lead away from the selected ones, see
 ## [method SelectionHelpers.edge_ribs].
 func trigger_select_ribs() -> void:
+	if _spread(trigger_select_ribs):
+		return
 	if _target == null or _target.go_build_mesh == null:
 		return
 	var ribs: Array[int] = SelectionHelpers.edge_ribs(
@@ -692,6 +722,8 @@ func _first_edge_of_selected_face(
 ## Select all elements similar to the current selection, using the given
 ## [param criterion] (one of the SelectionHelpers SimilarCriterion enums).
 func trigger_select_similar(criterion: int) -> void:
+	if _spread(trigger_select_similar.bind(criterion)):
+		return
 	if _target == null or _target.go_build_mesh == null:
 		return
 	var mesh: GoBuildMesh = _target.go_build_mesh

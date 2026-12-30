@@ -25,6 +25,7 @@ extends VBoxContainer
 # compile time in type annotations and must be pre-registered.
 const _SEL_MGR_SCRIPT       := preload("res://addons/go_build/core/selection_manager.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
+const _JOINT_EDIT_SCRIPT    := preload("res://addons/go_build/core/go_build_joint_edit.gd")
 
 # ---------------------------------------------------------------------------
 # State
@@ -36,6 +37,9 @@ var _target: GoBuildMeshInstance   = null
 ## All [Button] → [Callable] condition pairs registered via [method _register_op].
 ## Iterated by [method refresh_buttons] to update [member Button.disabled].
 var _op_entries: Array = []
+
+## The changes of the tool that [method _spread] is running, or [code]null[/code].
+var _joint: GoBuildJointEdit = null
 
 ## Interior content container. All subclass UI children go here.
 var _content: VBoxContainer = null
@@ -78,7 +82,8 @@ func refresh() -> void:
 ## Call this on selection-changed events.
 func refresh_buttons() -> void:
 	for entry in _op_entries:
-		entry.button.disabled = not entry.condition.call()
+		entry.button.disabled = _first_mesh_where(entry.condition) == null if entry.spreads \
+				else not entry.condition.call()
 
 
 ## Expand the drawer (show its content container).
@@ -200,8 +205,50 @@ func _add_check_box(parent: Control, text: String, tooltip: String) -> CheckBox:
 ## [param condition].call() returns [code]true[/code] and disable it otherwise.
 ## Call once per button inside [method Node._ready], after each button is added
 ## to its parent container.
-func _register_op(btn: Button, condition: Callable) -> void:
-	_op_entries.append({"button": btn, "condition": condition})
+## With [param spreads], it is enough if the condition holds for one of the meshes that are
+## edited together.  For tools that use [method _spread].
+func _register_op(btn: Button, condition: Callable, spreads: bool = false) -> void:
+	_op_entries.append({"button": btn, "condition": condition, "spreads": spreads})
+
+
+## The first of the meshes edited together for which [param condition] holds, which looks at
+## [member _target].  [code]null[/code] if there is none.
+func _first_mesh_where(condition: Callable) -> GoBuildMeshInstance:
+	var before: GoBuildMeshInstance = _target
+	if before == null:
+		return null
+	var found: GoBuildMeshInstance = null
+	for node: GoBuildMeshInstance in before.partners.all():
+		_target = node
+		if condition.call():
+			found = node
+			break
+	_target = before
+	return found
+
+
+## Lets a tool work on all meshes that are edited together: if there are several, calls
+## [param tool] with each of them as [member _target], makes one undo step of what it does with
+## [method _run_op], and returns [code]true[/code].  So a tool starts with
+## [codeblock]
+## func _on_flip_pressed() -> void:
+##     if _spread(_on_flip_pressed):
+##         return
+## [/codeblock]
+## See [method GoBuildPartners.to_change] for [param whole].
+func _spread(tool: Callable, whole: bool = false) -> bool:
+	if _joint != null or _plugin == null or _target == null or not _target.partners.has_any():
+		return false
+	var leader: GoBuildMeshInstance = _target
+	_joint = GoBuildJointEdit.new()
+	for node: GoBuildMeshInstance in leader.partners.to_change(whole):
+		_target = node
+		tool.call()
+	_target = leader
+	_joint.commit(_plugin.get_undo_redo())
+	_joint = null
+	refresh()
+	return true
 
 
 ## [code]true[/code] with at least one vertex, edge or face selected.
@@ -250,12 +297,16 @@ func _run_op(
 		action_name: String,
 		op_callable: Callable,
 		clear_selection: bool = true,
+		merge_mode: UndoRedo.MergeMode = UndoRedo.MERGE_DISABLE,
 ) -> void:
 	if _target == null or _plugin == null:
 		return
 	var node: GoBuildMeshInstance = _target
-	node.apply_operation(action_name,
-			func() -> void: op_callable.call(node.go_build_mesh), _plugin.get_undo_redo())
+	var operation: Callable = func() -> void: op_callable.call(node.go_build_mesh)
+	if _joint != null:
+		_joint.run(node, action_name, operation, merge_mode)
+	else:
+		node.apply_operation(action_name, operation, _plugin.get_undo_redo(), merge_mode)
 	if clear_selection:
 		_target.selection.clear()
 	_target.update_gizmos()

@@ -55,7 +55,8 @@ func _ready() -> void:
 		"Assign the picked material to the selected faces, or in Object mode to all (Shift+T).")
 	_apply_btn.pressed.connect(trigger_apply)
 	_content.add_child(_apply_btn)
-	_register_op(_apply_btn, func() -> bool: return picked != null and _cond_face_any_or_object())
+	_register_op(_apply_btn,
+			func() -> bool: return picked != null and _cond_face_any_or_object(), true)
 
 	_content.add_child(HSeparator.new())
 	_find_picker = _add_picker("Material", "Find",
@@ -158,6 +159,8 @@ func _nodes_to_search() -> Array[GoBuildMeshInstance]:
 
 ## Give the selected faces, or in Object mode the mesh, the picked material.
 func trigger_apply() -> void:
+	if _spread(trigger_apply):
+		return
 	if picked == null or not _cond_face_any_or_object():
 		return
 	var faces: Array[int] = _target.selection.get_selected_faces()

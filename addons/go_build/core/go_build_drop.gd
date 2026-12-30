@@ -190,9 +190,15 @@ static func drop_nodes(nodes: Array[GoBuildMeshInstance], root: Node, ur: Object
 ## Drop each selected vertex of [param node] by itself onto what is below it in the scene of
 ## [param root], so that the selection takes on the shape of the ground.
 static func drop_selection(node: GoBuildMeshInstance, root: Node, ur: Object) -> void:
+	GoBuildTransformHelpers.place_selections_and_pivot(node, "Drop to Surface", ur,
+			func(each: GoBuildMeshInstance) -> Callable: return _dropping(each, root))
+
+
+## Where [method drop_selection] puts the vertices of [param node].
+static func _dropping(node: GoBuildMeshInstance, root: Node) -> Callable:
 	var to_world: Transform3D = node.global_transform
-	if to_world.basis.determinant() == 0.0:
-		return
+	if to_world.basis.determinant() == 0.0 or node.selection.is_empty():
+		return Callable()
 	var points := PackedVector3Array()
 	for index: int in GoBuildTransformHelpers.get_affected_vertex_indices(node):
 		points.append(to_world * node.go_build_mesh.vertices[index])
@@ -200,13 +206,12 @@ static func drop_selection(node: GoBuildMeshInstance, root: Node, ur: Object) ->
 			func(other: Node) -> bool: return other == node))
 	var box: AABB = to_world * node.go_build_mesh.compute_aabb()
 	var to_mesh: Transform3D = to_world.affine_inverse()
-	GoBuildTransformHelpers.place_selection_and_pivot(node, "Drop to Surface", ur,
-			func(vertex: Vector3) -> Vector3:
-				var point: Vector3 = to_world * vertex
-				var beside: Vector3 = (box.get_center() - point) * Vector3(1, 0, 1)
-				var fall: float = _fall_at(
-						ground, point, beside.normalized() * _TOUCHING, box.end.y, false)
-				return to_mesh * (point + Vector3.DOWN * fall) if is_finite(fall) else vertex)
+	return func(vertex: Vector3) -> Vector3:
+			var point: Vector3 = to_world * vertex
+			var beside: Vector3 = (box.get_center() - point) * Vector3(1, 0, 1)
+			var fall: float = _fall_at(
+					ground, point, beside.normalized() * _TOUCHING, box.end.y, false)
+			return to_mesh * (point + Vector3.DOWN * fall) if is_finite(fall) else vertex
 
 
 ## How far [param shape] falls until it lies on [param ground].  Negative if it has to rise,

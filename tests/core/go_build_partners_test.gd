@@ -14,6 +14,11 @@ const _OP := preload("res://addons/go_build/core/go_build_drag_operation.gd")
 const _CONTROLLER_SCRIPT := preload("res://addons/go_build/core/go_build_drag_controller.gd")
 ## An undo history that works in tests.
 const _FAKE_UNDO := preload("res://tests/core/go_build_object_tools_test.gd").FakeUndo
+const _JOINT_SCRIPT := preload("res://addons/go_build/core/go_build_joint_edit.gd")
+const _ALIGN_SCRIPT := preload("res://addons/go_build/core/go_build_align.gd")
+const _DELETE_SCRIPT := preload("res://addons/go_build/mesh/operations/delete_operation.gd")
+const _FACE_DRAWER_SCRIPT := preload("res://addons/go_build/core/go_build_face_drawer.gd")
+const _PANEL_SCRIPT := preload("res://addons/go_build/core/go_build_panel.gd")
 const _NEAR := Vector3.ONE * 1e-3
 
 var _viewport: SubViewport
@@ -224,6 +229,88 @@ func test_an_extruding_drag_extrudes_each_mesh() -> void:
 		history.undo()
 		assert_int(_partner.go_build_mesh.faces.size()).is_equal(6)
 		assert_array(_partner.go_build_mesh.vertices).contains_exactly(before["vertices"])
+
+
+# ---------------------------------------------------------------------------
+# Tools
+# ---------------------------------------------------------------------------
+
+func test_a_tool_works_on_the_meshes_with_a_selection() -> void:
+	_leader.partners.add(_partner)
+	assert_array(_leader.partners.to_change()).contains_exactly([_leader, _partner])
+	_partner.selection.select_face(0)
+	assert_array(_leader.partners.to_change()).contains_exactly([_partner])
+	assert_array(_leader.partners.to_change(true)).contains_exactly([_leader, _partner])
+	_leader.partners.switch_mode(SelectionManager.Mode.OBJECT, SelectionHelpers.Reach.WHOLE)
+	assert_array(_leader.partners.to_change(true)).contains_exactly([_leader])
+
+
+func test_a_joint_edit_is_one_undo_step() -> void:
+	var undo := _FAKE_UNDO.new()
+	var history: UndoRedo = auto_free(undo.history)
+	var joint := GoBuildJointEdit.new()
+	joint.commit(undo)
+	assert_int(history.get_history_count()).is_equal(0)
+	for node: GoBuildMeshInstance in [_leader, _partner]:
+		joint.run(node, "Delete Face", func() -> void:
+				DeleteOperation.apply_faces(node.go_build_mesh, [0] as Array[int]))
+		assert_int(node.go_build_mesh.faces.size()).is_equal(5)
+	joint.commit(undo)
+	assert_int(history.get_history_count()).is_equal(1)
+	assert_array(_face_counts()).contains_exactly([5, 5])
+	history.undo()
+	assert_array(_face_counts()).contains_exactly([6, 6])
+	history.redo()
+	assert_array(_face_counts()).contains_exactly([5, 5])
+
+
+func _face_counts() -> Array:
+	return [_leader, _partner].map(func(node: GoBuildMeshInstance) -> int:
+			return node.go_build_mesh.faces.size())
+
+
+func test_buttons_and_selection_tools_count_all_meshes() -> void:
+	var drawer: GoBuildFaceDrawer = auto_free(GoBuildFaceDrawer.new())
+	add_child(drawer)
+	var panel: GoBuildPanel = auto_free(GoBuildPanel.new())
+	add_child(panel)
+	drawer.set_target(_leader)
+	panel.set_target(_leader)
+	_select_tops(false)
+	drawer.refresh_buttons()
+	assert_bool(drawer._flip_btn.disabled).is_false()
+	assert_bool(drawer._inset_btn.disabled).is_true()
+	assert_object(drawer._target).is_same(_leader)
+	panel.trigger_grow()
+	assert_int(_partner.selection.get_selected_faces().size()).is_equal(5)
+	assert_array(_leader.selection.get_selected_faces()).is_empty()
+	panel.trigger_select_all()
+	assert_int(_partner.selection.get_selected_faces().size()).is_equal(6)
+	assert_int(_leader.selection.get_selected_faces().size()).is_equal(6)
+	assert_object(panel._target).is_same(_leader)
+
+
+func test_arrows_extrude_on_all_meshes() -> void:
+	var undo := _FAKE_UNDO.new()
+	var history: UndoRedo = auto_free(undo.history)
+	_select_tops()
+	GoBuildNudge.move(_leader, Vector3.UP, true, undo)
+	assert_array(_face_counts()).contains_exactly([10, 10])
+	for node: GoBuildMeshInstance in [_leader, _partner]:
+		assert_float((node.global_transform * node.go_build_mesh.compute_aabb()).end.y) \
+				.is_equal_approx(2.0, 1e-4)
+	history.undo()
+	assert_array(_face_counts()).contains_exactly([6, 6])
+
+
+func test_lining_up_goes_by_the_furthest_of_all_meshes() -> void:
+	var undo := _FAKE_UNDO.new()
+	auto_free(undo.history)
+	_partner.position.y = 2.0
+	_select_tops()
+	GoBuildAlign.line_up(_leader, Vector3.UP, undo)
+	assert_float(_leader.go_build_mesh.compute_aabb().end.y).is_equal_approx(3.0, 1e-4)
+	assert_float(_partner.go_build_mesh.compute_aabb().end.y).is_equal_approx(1.0, 1e-4)
 
 
 # ---------------------------------------------------------------------------

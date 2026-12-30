@@ -87,6 +87,10 @@ const _DEFERRED_TRIGGERS: Dictionary = {
 	86: "snap",
 }
 
+## The items of the context menu that only work on the mesh that leads the others.
+const _LEADER_ITEMS: Array[int] = [
+	13, 20, 21, 23, 26, 30, 31, 37, 62, 67, 68, 73, 74, 76, 77, 79, 80, 84, 86]
+
 # ---------------------------------------------------------------------------
 # External references (set by setup())
 # ---------------------------------------------------------------------------
@@ -1649,7 +1653,11 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 		var vp_parent := sv.get_parent() as Control
 		if vp_parent != null:
 			screen_at = Vector2i(vp_parent.get_screen_position() + at)
+	# With several meshes, what is offered depends on the one with the most selected.
 	var sel: SelectionManager = edited_node.selection
+	for node: GoBuildMeshInstance in edited_node.partners.list():
+		if node.selection.get_selected_elements().size() > sel.get_selected_elements().size():
+			sel = node.selection
 	var popup := PopupMenu.new()
 	EditorInterface.get_base_control().add_child(popup)
 	_context_menu_open = true
@@ -1752,7 +1760,8 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Copy  (Ctrl+C)", 76)
 				popup.add_item("Cut  (Ctrl+X)", 77)
 				if not ThickenOperation.sheet_faces(
-						edited_node.go_build_mesh, sel.get_selected_faces()).is_empty():
+						edited_node.go_build_mesh,
+						edited_node.selection.get_selected_faces()).is_empty():
 					popup.add_item("Thicken  (G)", 62)
 				popup.add_item("Flip Normals  (Shift+N)", 32)
 				popup.add_separator()
@@ -1770,8 +1779,14 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 
 			if _panel != null and _panel.can_paste():
 				popup.add_item("Paste  (Ctrl+V)", 78)
-			if edited_node.go_build_mesh != null and edited_node.go_build_mesh.has_hidden_faces():
+			if edited_node.partners.all().any(func(node: GoBuildMeshInstance) -> bool:
+					return node.go_build_mesh != null and node.go_build_mesh.has_hidden_faces()):
 				popup.add_item("Unhide All  (Alt+H)", 65)
+
+	if edited_node.selection.is_empty():
+		for id: int in _LEADER_ITEMS:
+			if popup.get_item_index(id) != -1:
+				popup.set_item_disabled(popup.get_item_index(id), true)
 
 	var mode_int: int = mode as int
 	popup.id_pressed.connect(

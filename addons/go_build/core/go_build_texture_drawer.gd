@@ -190,7 +190,7 @@ func _add_button(parent: Control, text: String, handler: Callable, tooltip: Stri
 	var button: Button = _op_button(text, tooltip)
 	button.pressed.connect(handler)
 	parent.add_child(button)
-	_register_op(button, _cond_face_any)
+	_register_op(button, _cond_face_any, true)
 	return button
 
 
@@ -233,14 +233,15 @@ func _add_value_spin(
 ## Also shows the values of the first selected face.
 func refresh_buttons() -> void:
 	super.refresh_buttons()
-	var active: bool = _cond_face_any()
+	var shown: GoBuildMeshInstance = _first_mesh_where(_cond_face_any)
+	var active: bool = shown != null
 	for spin: SpinBox in [_scale_u_spin, _scale_v_spin, _offset_u_spin, _offset_v_spin]:
 		spin.editable = active
 	_show_layout()
 	if not active:
 		return
-	var mesh: GoBuildMesh = _target.go_build_mesh
-	var first: int = _target.selection.get_selected_faces()[0]
+	var mesh: GoBuildMesh = shown.go_build_mesh
+	var first: int = shown.selection.get_selected_faces()[0]
 	if mesh == null or first >= mesh.faces.size():
 		return
 	var scale_uv: Vector2 = TextureAxes.get_scale(mesh, mesh.faces[first])
@@ -265,12 +266,13 @@ func _cond_can_have_layout() -> bool:
 
 ## The material of the first selected face, or [code]null[/code].
 func _first_material() -> Material:
-	if not _cond_face_any() or _target.go_build_mesh == null:
+	var node: GoBuildMeshInstance = _first_mesh_where(_cond_face_any)
+	if node == null or node.go_build_mesh == null:
 		return null
-	var first: int = _target.selection.get_selected_faces()[0]
-	if first >= _target.go_build_mesh.faces.size():
+	var first: int = node.selection.get_selected_faces()[0]
+	if first >= node.go_build_mesh.faces.size():
 		return null
-	return MaterialAssignOperation.material_of(_target.go_build_mesh, first)
+	return MaterialAssignOperation.material_of(node.go_build_mesh, first)
 
 
 ## The main texture of [param material], or [code]null[/code].
@@ -335,6 +337,8 @@ func _on_edit_parts_pressed() -> void:
 
 ## Place the selected faces on the parts of their textures that suit them.
 func trigger_hotspot() -> void:
+	if _spread(trigger_hotspot):
+		return
 	if not _cond_face_any() or _target.go_build_mesh == null:
 		return
 	var faces: Array[int] = _target.selection.get_selected_faces()
@@ -359,13 +363,11 @@ func trigger_hotspot() -> void:
 func _run_texture_op(
 		action_name: String, edit: Callable,
 		merge_mode: UndoRedo.MergeMode = UndoRedo.MERGE_DISABLE) -> void:
-	if _plugin == null or not _cond_face_any():
+	if _spread(_run_texture_op.bind(action_name, edit, merge_mode)) or not _cond_face_any():
 		return
-	var node: GoBuildMeshInstance = _target
-	var faces: Array[int] = node.selection.get_selected_faces()
-	node.apply_operation(action_name,
-			func() -> void: edit.call(node.go_build_mesh, faces),
-			_plugin.get_undo_redo(), merge_mode)
+	var faces: Array[int] = _target.selection.get_selected_faces()
+	_run_op(action_name, func(mesh: GoBuildMesh) -> void: edit.call(mesh, faces),
+			false, merge_mode)
 
 
 ## Shift the texture to a side of the selected faces, see [method TextureAxes.justify].
@@ -375,16 +377,22 @@ func trigger_justify(at: Vector2) -> void:
 
 
 func trigger_align_grid() -> void:
+	if _spread(trigger_align_grid):
+		return
 	_run_texture_op("Align Texture to Grid", TextureAxes.align_to_grid.bind(
 			_target.global_transform, _target.auto_uv_scale))
 
 
 func trigger_align_face() -> void:
+	if _spread(trigger_align_face):
+		return
 	_run_texture_op("Align Texture to Face", TextureAxes.align_to_face.bind(
 			_target.global_transform, _target.auto_uv_scale))
 
 
 func trigger_align_view() -> void:
+	if _spread(trigger_align_view):
+		return
 	var viewport: SubViewport = EditorInterface.get_editor_viewport_3d(0)
 	var camera: Camera3D = viewport.get_camera_3d() if viewport != null else null
 	if camera == null:

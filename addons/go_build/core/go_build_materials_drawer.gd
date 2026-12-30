@@ -125,7 +125,7 @@ func _ready() -> void:
 			+ "Works in any mode with a mesh selected.")
 	_consolidate_btn.pressed.connect(_on_consolidate_pressed)
 	_content.add_child(_consolidate_btn)
-	_register_op(_consolidate_btn, _cond_has_mesh)
+	_register_op(_consolidate_btn, _cond_has_mesh, true)
 
 	if Engine.is_editor_hint():
 		var fs := EditorInterface.get_resource_filesystem()
@@ -246,6 +246,8 @@ func _on_slot_inspect_pressed(slot_index: int) -> void:
 
 
 func _on_slot_use_pressed(slot_index: int) -> void:
+	if _spread(_on_slot_use_pressed.bind(slot_index)):
+		return
 	if _target == null or _plugin == null:
 		return
 	if not _cond_palette_selected():
@@ -292,6 +294,8 @@ func _on_slot_remove_pressed(slot_index: int) -> void:
 
 
 func _on_consolidate_pressed() -> void:
+	if _spread(_on_consolidate_pressed, true):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.go_build_mesh == null:

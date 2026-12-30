@@ -106,7 +106,7 @@ func _ready() -> void:
 		+ "Requires Edge mode with \u22652 boundary edges selected.")
 	_bridge_btn.pressed.connect(_on_bridge_pressed)
 	grid.add_child(_bridge_btn)
-	_register_op(_bridge_btn, _cond_edge_bridge)
+	_register_op(_bridge_btn, _cond_edge_bridge, true)
 
 	_bridge_steps_btn = _op_button("Bridge Steps",
 		"Bridge two lines or loops of open edges in several steps along a curve,\n"
@@ -149,7 +149,7 @@ func _ready() -> void:
 		+ "Requires Edge mode with \u22651 edge selected.")
 	_hard_edge_btn.pressed.connect(_on_hard_edge_pressed)
 	grid.add_child(_hard_edge_btn)
-	_register_op(_hard_edge_btn, _cond_edge_any)
+	_register_op(_hard_edge_btn, _cond_edge_any, true)
 
 	_soft_edge_btn = _op_button("Soft",
 		"Clear the hard-edge flag on selected edge(s): adjacent faces with the\n"
@@ -157,7 +157,7 @@ func _ready() -> void:
 		+ "Requires Edge mode with \u22651 edge selected.")
 	_soft_edge_btn.pressed.connect(_on_soft_edge_pressed)
 	grid.add_child(_soft_edge_btn)
-	_register_op(_soft_edge_btn, _cond_edge_any)
+	_register_op(_soft_edge_btn, _cond_edge_any, true)
 
 	_rip_btn = _op_button("Rip",
 		"Rip selected edges out of unselected faces, creating an open seam (V).\n"
@@ -171,7 +171,7 @@ func _ready() -> void:
 		+ "Requires Edge mode with \u22651 interior edge selected.")
 	_dissolve_btn.pressed.connect(_on_dissolve_pressed)
 	grid.add_child(_dissolve_btn)
-	_register_op(_dissolve_btn, _cond_edge_any)
+	_register_op(_dissolve_btn, _cond_edge_any, true)
 
 	_merge_btn = _op_button("Merge",
 		"Merge two selected edges into one (M): their endpoints are paired, pulled\n"
@@ -181,7 +181,7 @@ func _ready() -> void:
 		+ "two edges of the same face cannot be merged.")
 	_merge_btn.pressed.connect(_on_merge_pressed)
 	grid.add_child(_merge_btn)
-	_register_op(_merge_btn, _cond_edge_several)
+	_register_op(_merge_btn, _cond_edge_several, true)
 
 	_snap_btn = _op_button("Snap",
 		"Move the edge you selected first exactly onto the one you selected second (I).\n"
@@ -205,14 +205,14 @@ func _ready() -> void:
 		+ "Requires Edge mode with \u22652 edges selected.")
 	connect_btn.pressed.connect(trigger_connect)
 	grid.add_child(connect_btn)
-	_register_op(connect_btn, _cond_edge_several)
+	_register_op(connect_btn, _cond_edge_several, true)
 
 	var collapse_btn: Button = _op_button("Collapse",
 		"Shrink selected edges to a point. Connected ones share it (Shift+O).\n"
 		+ "Requires Edge mode with \u22651 edge selected.")
 	collapse_btn.pressed.connect(trigger_collapse)
 	grid.add_child(collapse_btn)
-	_register_op(collapse_btn, _cond_edge_any)
+	_register_op(collapse_btn, _cond_edge_any, true)
 
 	_merge_line_btn = _op_button("Merge Line",
 		"Join collinear edges by removing the vertex between them.\n"
@@ -221,7 +221,7 @@ func _ready() -> void:
 		+ "Requires Edge mode with \u22651 edge selected.")
 	_merge_line_btn.pressed.connect(_on_merge_line_pressed)
 	grid.add_child(_merge_line_btn)
-	_register_op(_merge_line_btn, _cond_edge_any)
+	_register_op(_merge_line_btn, _cond_edge_any, true)
 
 	_arch_btn = _op_button("Arch",
 		"Bend selected edge(s) into an arch (Y).  Drag sets the height, the wheel\n"
@@ -354,6 +354,8 @@ func trigger_snap_corner() -> void:
 
 ## Join the middles of the selected edges, and select the new edges.
 func trigger_connect() -> void:
+	if _spread(trigger_connect):
+		return
 	if not _cond_edge_several() or _plugin == null:
 		return
 	var edges: Array[int] = _target.selection.get_selected_edges()
@@ -367,6 +369,8 @@ func trigger_connect() -> void:
 
 ## Shrink each connected group of selected edges to a point.
 func trigger_collapse() -> void:
+	if _spread(trigger_collapse):
+		return
 	if not _cond_edge_any() or _plugin == null:
 		return
 	var ends: Array = _target.selection.get_selected_edges().map(func(ei: int) -> Array[int]:
@@ -530,6 +534,8 @@ func _on_arch_pressed() -> void:
 
 
 func _on_bridge_pressed() -> void:
+	if _spread(_on_bridge_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
@@ -718,6 +724,8 @@ func _on_cut_pressed() -> void:
 
 
 func _on_hard_edge_pressed() -> void:
+	if _spread(_on_hard_edge_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
@@ -735,6 +743,8 @@ func _on_hard_edge_pressed() -> void:
 
 
 func _on_soft_edge_pressed() -> void:
+	if _spread(_on_soft_edge_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
@@ -821,6 +831,8 @@ func _on_rip_pressed() -> void:
 
 
 func _on_dissolve_pressed() -> void:
+	if _spread(_on_dissolve_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
@@ -836,6 +848,8 @@ func _on_dissolve_pressed() -> void:
 
 
 func _on_merge_pressed() -> void:
+	if _spread(_on_merge_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
@@ -854,6 +868,8 @@ func _on_merge_pressed() -> void:
 
 
 func _on_merge_line_pressed() -> void:
+	if _spread(_on_merge_line_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:

@@ -122,7 +122,7 @@ func _ready() -> void:
 		+ "Requires Face mode with \u22651 face selected.")
 	_subdivide_btn.pressed.connect(_on_subdivide_pressed)
 	grid.add_child(_subdivide_btn)
-	_register_op(_subdivide_btn, _cond_face_any)
+	_register_op(_subdivide_btn, _cond_face_any, true)
 
 	var slice_btn: Button = _op_button("Slice",
 		"Divide selected four-sided faces into a grid (Alt+D), with as many pieces\n"
@@ -130,42 +130,42 @@ func _ready() -> void:
 		+ "Requires Face mode with \u22651 face selected.")
 	slice_btn.pressed.connect(trigger_slice)
 	grid.add_child(slice_btn)
-	_register_op(slice_btn, _cond_face_any)
+	_register_op(slice_btn, _cond_face_any, true)
 
 	var collapse_btn: Button = _op_button("Collapse",
 		"Shrink selected face(s) to a point.  Connected ones share it (Shift+O).\n"
 		+ "Requires Face mode with \u22651 face selected.")
 	collapse_btn.pressed.connect(trigger_collapse)
 	grid.add_child(collapse_btn)
-	_register_op(collapse_btn, _cond_face_any)
+	_register_op(collapse_btn, _cond_face_any, true)
 
 	_flip_btn = _op_button("Flip Normals",
 		"Turn selected face(s) to face the other way (Shift+N).\n"
 		+ "Requires Face mode with \u22651 face selected.")
 	_flip_btn.pressed.connect(_on_flip_normals_pressed)
 	grid.add_child(_flip_btn)
-	_register_op(_flip_btn, _cond_face_any)
+	_register_op(_flip_btn, _cond_face_any, true)
 
 	_dissolve_btn = _op_button("Dissolve",
 		"Dissolve selected adjacent faces into a single N-gon face.\n"
 		+ "Interior edges are removed (Backspace). Requires \u22652 adjacent selected faces.")
 	_dissolve_btn.pressed.connect(_on_dissolve_pressed)
 	grid.add_child(_dissolve_btn)
-	_register_op(_dissolve_btn, _cond_face_multiple)
+	_register_op(_dissolve_btn, _cond_face_multiple, true)
 
 	_triangulate_btn = _op_button("Triangulate",
 		"Convert selected N-gon face(s) into triangles.\n"
 		+ "Requires Face mode with \u22651 face selected.")
 	_triangulate_btn.pressed.connect(_on_triangulate_pressed)
 	grid.add_child(_triangulate_btn)
-	_register_op(_triangulate_btn, _cond_face_any)
+	_register_op(_triangulate_btn, _cond_face_any, true)
 
 	_detach_btn = _op_button("Detach",
 		"Cut selected face(s) loose from the rest of the mesh, so they move on their\n"
 		+ "own (D).")
 	_detach_btn.pressed.connect(_on_detach_pressed)
 	grid.add_child(_detach_btn)
-	_register_op(_detach_btn, _cond_face_any)
+	_register_op(_detach_btn, _cond_face_any, true)
 
 	var separate_btn: Button = _op_button("To New Node",
 		"Split selected face(s) off into a mesh node of their own (Alt+N).")
@@ -178,7 +178,7 @@ func _ready() -> void:
 		+ "The copy starts in the same place and is selected, ready to be moved.")
 	_duplicate_btn.pressed.connect(_on_duplicate_pressed)
 	grid.add_child(_duplicate_btn)
-	_register_op(_duplicate_btn, _cond_face_any)
+	_register_op(_duplicate_btn, _cond_face_any, true)
 
 	_copy_btn = _op_button("Copy",
 		"Copy selected face(s), to paste them into this mesh or another one (Ctrl+C).")
@@ -211,19 +211,19 @@ func _ready() -> void:
 		+ "Only while editing: they are back when the scene is reopened or played.")
 	_hide_btn.pressed.connect(_on_hide_pressed)
 	grid.add_child(_hide_btn)
-	_register_op(_hide_btn, _cond_face_any)
+	_register_op(_hide_btn, _cond_face_any, true)
 
 	_hide_others_btn = _op_button("Hide Others",
 		"Hide every face of the mesh that is not selected (Shift+H).")
 	_hide_others_btn.pressed.connect(_on_hide_others_pressed)
 	grid.add_child(_hide_others_btn)
-	_register_op(_hide_others_btn, _cond_face_any)
+	_register_op(_hide_others_btn, _cond_face_any, true)
 
 	_unhide_btn = _op_button("Unhide All",
 		"Show all hidden faces of the mesh again (Alt+H).")
 	_unhide_btn.pressed.connect(_on_unhide_pressed)
 	grid.add_child(_unhide_btn)
-	_register_op(_unhide_btn, _cond_hidden)
+	_register_op(_unhide_btn, _cond_hidden, true)
 
 	_inset_rings_spin = _add_spin_box(grid, "Inset rings:", 0, 32, 1,
 			"Extra rings in the border of an inset.  0 = one plain border.")
@@ -276,6 +276,8 @@ func trigger_subdivide() -> void:
 
 ## Divide the selected quads into a grid, and select the new faces.
 func trigger_slice() -> void:
+	if _spread(trigger_slice):
+		return
 	if not _cond_face_any() or _plugin == null:
 		return
 	var faces: Array[int] = _target.selection.get_selected_faces()
@@ -291,6 +293,8 @@ func trigger_slice() -> void:
 
 ## Shrink each connected group of selected faces to a point.
 func trigger_collapse() -> void:
+	if _spread(trigger_collapse):
+		return
 	if not _cond_face_any() or _plugin == null:
 		return
 	var rings: Array = _target.selection.get_selected_faces().map(func(fi: int) -> Array[int]:
@@ -606,6 +610,8 @@ func _on_inset_pressed() -> void:
 
 
 func _on_subdivide_pressed() -> void:
+	if _spread(_on_subdivide_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.FACE:
@@ -620,6 +626,8 @@ func _on_subdivide_pressed() -> void:
 
 
 func _on_flip_normals_pressed() -> void:
+	if _spread(_on_flip_normals_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.FACE:
@@ -635,6 +643,8 @@ func _on_flip_normals_pressed() -> void:
 
 
 func _on_dissolve_pressed() -> void:
+	if _spread(_on_dissolve_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.FACE:
@@ -649,6 +659,8 @@ func _on_dissolve_pressed() -> void:
 
 
 func _on_triangulate_pressed() -> void:
+	if _spread(_on_triangulate_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.FACE:
@@ -663,6 +675,8 @@ func _on_triangulate_pressed() -> void:
 
 
 func _on_detach_pressed() -> void:
+	if _spread(_on_detach_pressed):
+		return
 	if not _cond_face_any():
 		return
 	var faces: Array[int] = _target.selection.get_selected_faces()
@@ -671,6 +685,8 @@ func _on_detach_pressed() -> void:
 
 
 func _on_duplicate_pressed() -> void:
+	if _spread(_on_duplicate_pressed):
+		return
 	if not _cond_face_any() or _plugin == null:
 		return
 	var faces: Array[int] = _target.selection.get_selected_faces()
@@ -699,11 +715,15 @@ func _on_thicken_pressed() -> void:
 
 
 func _on_hide_pressed() -> void:
+	if _spread(_on_hide_pressed):
+		return
 	if _cond_face_any():
 		_set_hidden("Hide Faces", _target.selection.get_selected_faces(), true)
 
 
 func _on_hide_others_pressed() -> void:
+	if _spread(_on_hide_others_pressed):
+		return
 	if not _cond_face_any():
 		return
 	var others: Array[int] = []
@@ -714,6 +734,8 @@ func _on_hide_others_pressed() -> void:
 
 
 func _on_unhide_pressed() -> void:
+	if _spread(_on_unhide_pressed, true):
+		return
 	if not _cond_hidden():
 		return
 	var all: Array[int] = []

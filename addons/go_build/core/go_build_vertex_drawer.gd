@@ -54,7 +54,7 @@ func _ready() -> void:
 		+ "Requires Vertex mode with \u22652 vertices selected.")
 	_merge_btn.pressed.connect(_on_merge_pressed)
 	grid.add_child(_merge_btn)
-	_register_op(_merge_btn, _cond_vertex_merge)
+	_register_op(_merge_btn, _cond_vertex_merge, true)
 
 	_weld_btn = _op_button("Weld",
 		"Merge vertices that are within the Weld distance of each other.\n"
@@ -62,7 +62,7 @@ func _ready() -> void:
 		+ "Requires Vertex mode.")
 	_weld_btn.pressed.connect(_on_weld_pressed)
 	grid.add_child(_weld_btn)
-	_register_op(_weld_btn, _cond_vertex_any)
+	_register_op(_weld_btn, _cond_vertex_any, true)
 
 	_bevel_btn = _op_button("Bevel",
 		"Cut off the selected corners (B). Move the mouse to set how far, then click.\n"
@@ -76,7 +76,7 @@ func _ready() -> void:
 		+ "Requires Vertex mode with \u22652 vertices selected.")
 	_connect_btn.pressed.connect(trigger_connect)
 	grid.add_child(_connect_btn)
-	_register_op(_connect_btn, _cond_vertex_merge)
+	_register_op(_connect_btn, _cond_vertex_merge, true)
 
 	_snap_btn = _op_button("Snap to Last",
 		"Move the selected vertices onto the one you selected last (I).\n"
@@ -98,7 +98,7 @@ func _ready() -> void:
 		+ "Requires Vertex mode with \u22651 vertex selected.")
 	_dissolve_btn.pressed.connect(_on_dissolve_pressed)
 	grid.add_child(_dissolve_btn)
-	_register_op(_dissolve_btn, _cond_vertex_any)
+	_register_op(_dissolve_btn, _cond_vertex_any, true)
 
 	_weld_distance_spin = _add_spin_box(grid, "Weld distance:", 0.0, 100.0, 0.001,
 			"How far apart vertices can be for Weld to merge them, in the scene.\n"
@@ -128,6 +128,8 @@ func trigger_bevel() -> void:
 
 ## Join the selected vertices across the faces they share.
 func trigger_connect() -> void:
+	if _spread(trigger_connect):
+		return
 	if _plugin == null or not _cond_vertex_merge():
 		return
 	var vertices: Array[int] = _target.selection.get_selected_vertices()
@@ -205,6 +207,8 @@ func _cond_vertex_rip() -> bool:
 # ---------------------------------------------------------------------------
 
 func _on_merge_pressed() -> void:
+	if _spread(_on_merge_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.VERTEX:
@@ -219,6 +223,8 @@ func _on_merge_pressed() -> void:
 
 
 func _on_weld_pressed() -> void:
+	if _spread(_on_weld_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.VERTEX:
@@ -320,6 +326,8 @@ func _on_rip_pressed() -> void:
 
 
 func _on_dissolve_pressed() -> void:
+	if _spread(_on_dissolve_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.VERTEX:

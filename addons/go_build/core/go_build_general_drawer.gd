@@ -74,7 +74,7 @@ func _ready() -> void:
 		+ "Orphaned vertices are removed automatically.")
 	_delete_btn.pressed.connect(_on_delete_pressed)
 	general_grid.add_child(_delete_btn)
-	_register_op(_delete_btn, _cond_any_selection)
+	_register_op(_delete_btn, _cond_any_selection, true)
 
 	_weld_btn = _op_button("Weld Mesh",
 		"Weld the whole mesh into one connected surface: vertices sharing a\n"
@@ -83,7 +83,7 @@ func _ready() -> void:
 		+ "Use it on imported geometry, which arrives as loose triangles.")
 	_weld_btn.pressed.connect(_on_weld_pressed)
 	general_grid.add_child(_weld_btn)
-	_register_op(_weld_btn, _cond_has_mesh)
+	_register_op(_weld_btn, _cond_has_mesh, true)
 
 	_clip_btn = _op_button("Clip",
 		"Slice the mesh along a line drawn over it (Shift+X).\n"
@@ -109,13 +109,13 @@ func _ready() -> void:
 		+ "vertices get the average of their UVs there (Shift+U).")
 	weld_uvs_btn.pressed.connect(trigger_weld_uvs)
 	general_grid.add_child(weld_uvs_btn)
-	_register_op(weld_uvs_btn, _cond_any_selection)
+	_register_op(weld_uvs_btn, _cond_any_selection, true)
 
 	var frame_btn: Button = _op_button("Frame Selection",
 		"Point the camera of the 3D view at the selection (Shift+A).")
 	frame_btn.pressed.connect(func() -> void: _plugin.call("frame_selection"))
 	general_grid.add_child(frame_btn)
-	_register_op(frame_btn, _cond_any_selection)
+	_register_op(frame_btn, _cond_any_selection, true)
 
 	_add_pivot_controls()
 	_add_align_controls()
@@ -310,7 +310,7 @@ func _add_pivot_controls() -> void:
 
 
 func _on_origin_pressed() -> void:
-	if _plugin == null or not _cond_any_selection():
+	if _plugin == null or _first_mesh_where(_cond_any_selection) == null:
 		return
 	GoBuildObjectTools.move_origin(_target, GoBuildTransformHelpers.selection_center(_target),
 			_plugin.get_undo_redo())
@@ -318,6 +318,8 @@ func _on_origin_pressed() -> void:
 
 ## Give all faces the same UV at each vertex of the selection.
 func trigger_weld_uvs() -> void:
+	if _spread(trigger_weld_uvs):
+		return
 	if _plugin == null or not _cond_any_selection():
 		return
 	var vertices: Array[int] = GoBuildTransformHelpers.get_affected_vertex_indices(_target)
@@ -331,7 +333,7 @@ func _add_selection_buttons(row: Container, buttons: Array[Array]) -> void:
 		var button: Button = _op_button(entry[0], entry[1])
 		button.pressed.connect(entry[2])
 		row.add_child(button)
-		_register_op(button, _cond_any_selection)
+		_register_op(button, _cond_any_selection, true)
 
 
 ## A row of buttons that line up what is selected.
@@ -420,6 +422,8 @@ func _cond_has_mesh() -> bool:
 # ---------------------------------------------------------------------------
 
 func _on_delete_pressed() -> void:
+	if _spread(_on_delete_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	var mode: SelectionManager.Mode = _target.selection.get_mode()
@@ -659,6 +663,8 @@ func cancel_auto_uv_params() -> void:
 ## Weld the active mesh and log what changed, so a no-op is distinguishable
 ## from a repair that actually merged something.
 func _on_weld_pressed() -> void:
+	if _spread(_on_weld_pressed, true):
+		return
 	if _target == null or _plugin == null or _target.go_build_mesh == null:
 		return
 	var op := func(mesh: GoBuildMesh) -> void:

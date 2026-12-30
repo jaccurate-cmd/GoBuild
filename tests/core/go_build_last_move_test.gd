@@ -14,8 +14,8 @@ class Manager:
 	signal history_changed
 	signal version_changed
 
-	func commit_action() -> void:
-		super()
+	func commit_action(execute: bool = true) -> void:
+		super(execute)
 		history_changed.emit()
 
 	func undo() -> void:
