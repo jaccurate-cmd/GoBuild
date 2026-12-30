@@ -33,7 +33,7 @@ static func apply(
 	var pieces_of: Dictionary = _pieces_by_place(mesh, quads, pieces)
 	var chains: Dictionary = {}   # Vector2i(from, to) → the vertices on that edge
 	for ei: int in mesh.edges.size():
-		_divide_edge(mesh, mesh.edges[ei], pieces_of.get(mesh.edge_place(ei), 1), chains)
+		divide_edge(mesh, mesh.edges[ei], pieces_of.get(mesh.edge_place(ei), 1), chains)
 	for i: int in quads.size():
 		var cells: Array[GoBuildFace] = _cells(mesh, originals[i], chains)
 		mesh.faces[quads[i]] = cells.pop_front()
@@ -92,7 +92,7 @@ static func _pieces_by_place(
 
 
 ## Put vertices on [param edge], in all of its faces, and store it in [param chains] both ways.
-static func _divide_edge(
+static func divide_edge(
 		mesh: GoBuildMesh, edge: GoBuildEdge, count: int, chains: Dictionary) -> void:
 	var ends := Vector2i(edge.vertex_a, edge.vertex_b)
 	var chain: Array[int] = [ends.x]

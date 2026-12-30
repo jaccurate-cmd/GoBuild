@@ -31,6 +31,7 @@ func _init(
 	_mesh = mesh
 	var view: Callable = view_from(camera, node)
 	var corners := PackedVector3Array()
+	var displaced: GoBuildDisplacedFaces = mesh.get_displaced()
 	for idx: int in mesh.faces.size():
 		var face: GoBuildFace = mesh.faces[idx]
 		if face.hidden or face.vertex_indices.size() < 3:
@@ -38,9 +39,9 @@ func _init(
 		if not two_sided and is_turned_away(mesh, idx, view):
 			continue
 		_facing[idx] = true
-		for triangle: Array in mesh.face_triangles(idx):
-			for corner: int in triangle:
-				corners.append(mesh.vertices[face.vertex_indices[corner]])
+		var drawn: PackedVector3Array = mesh.face_corners(idx, displaced)
+		corners.append_array(drawn)
+		for _i: int in drawn.size() / 3:
 			_faces.append(idx)
 	if not can_cast():
 		return

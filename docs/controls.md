@@ -119,6 +119,8 @@ needing to click a panel button.
 | `Delete` or `X` | Any sub-element mode | Delete selected elements | ✅ |
 | `F` | Edge mode | Bridge two lines or loops of open edges, or fill a single loop. Lines on two meshes make them one node; it asks first | ✅ |
 | `Alt+B` | Edge mode | Bridge in steps along a curve. Drag curve, wheel steps, `Alt`+wheel twist | ✅ |
+| `Alt+B` | Face mode | Bridge two groups of selected faces, with the same preview. Faces of two meshes make them one node; it asks first | ✅ |
+| `Alt+M` | Edge mode | Merge two edges where the one selected last is | ✅ |
 | `M` | Vertex mode | Merge the selected vertices into one. Those of several meshes make them one node; it asks first | ✅ |
 | `M` | Edge mode | Merge the two selected edges, or every touching pair of more. Edges of two meshes make them one node; it asks first | ✅ |
 | `I` | Edge mode | Snap the edge selected first onto the one selected second, without joining them; also between two meshes | ✅ |
@@ -144,6 +146,7 @@ needing to click a panel button.
 | `Alt+T` | Face mode | Place the selected faces on the hotspots of their textures; again for the next equally good ones | ✅ |
 | `[` / `]`, `F`, `Delete`, `Ctrl+A`, `Esc` | Hotspot window | Snap grid, show the whole texture, delete the selected parts, select all, cancel or select none; `Ctrl` while dragging ignores the grid | ✅ |
 | `Shift` + right-click | Any | Pick the material of the face under the cursor, on any mesh | ✅ |
+| Drag, `Shift`+drag, `Ctrl`+drag | While **Sculpt** is on in the Displacement section | Sculpt displaced faces / smooth them / do the opposite of the brush. Hold `Alt+S` or `Alt+D` and move the mouse for the size or strength | ✅ |
 | `Ctrl` + right-drag | Any | Paint the picked material onto faces, on any mesh | ✅ |
 | Arrows | Any | Move by one grid step along the axis nearest to that direction in the view | ✅ |
 | `Ctrl+R` | Any | Move the selection, or in Object mode the node, as far as the last move | ✅ |
@@ -153,6 +156,7 @@ needing to click a panel button.
 | `Ctrl` + `B` | Vertex, Edge or Face mode | Snap the selected vertices to the grid | ✅ |
 | `Ctrl` + `I` | Vertex, Edge or Face mode | Invert the selection | ✅ |
 | `Page Down` | Any | Drop the selected vertices, or in Object mode the node, onto what is below | ✅ |
+| `Shift+Page Down` | Object mode | Turn the selected nodes so that their underside lies flat on what it faces | ✅ |
 | `Space` + click, `Shift`+wheel | Pivot tool (`T`) | Put the pivot on a vertex or surface; go through the corners of the selection | ✅ |
 | `Home` / `Ctrl+Home` / `Ctrl+End` | Any sub-element mode | Reset the pivot / center it / put it at the world origin | ✅ |
 | `N` | Any | Show face normals | ✅ |
@@ -226,8 +230,8 @@ Right-clicking on a selection opens a `PopupMenu` at the cursor with context-sen
 |---|---|
 | **Object** | Select All, Deselect All, Reset Transform, Enter Edit Mode |
 | **Vertex** | Merge, Connect, Snap to Last, Weld UVs, Bevel, Delete, Duplicate, Select Loop, Select All |
-| **Edge** | Bevel, Loop Cut, Bridge, Bridge Steps, Slide, Arch, Extrude Edge, Rip, Dissolve, Merge Edges, Snap First to Second, Snap to Corner, Merge Line, Hard/Soft Edge, Connect, Collapse, Weld UVs, Delete, Select Loop, Select Ring, Select Ribs, Select All |
-| **Face** | Extrude, Inset, Flip Normals, Delete, Subdivide, Slice, Collapse, To New Node, Auto UV (Planar), Assign Material, Select All |
+| **Edge** | Bevel, Loop Cut, Bridge, Bridge Steps, Slide, Arch, Extrude Edge, Rip, Dissolve, Merge Edges, Merge to Last, Snap First to Second, Snap to Corner, Merge Line, Hard/Soft Edge, Connect, Collapse, Weld UVs, Delete, Select Loop, Select Ring, Select Ribs, Select All |
+| **Face** | Extrude, Inset, Bridge, Flip Normals, Delete, Subdivide, Slice, Collapse, To New Node, Auto UV (Planar), Assign Material, Select All |
 
 ### Implementation
 

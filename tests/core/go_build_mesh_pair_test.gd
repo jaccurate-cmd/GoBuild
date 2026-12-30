@@ -243,3 +243,39 @@ func test_question_names_what_goes_and_what_stays() -> void:
 			.starts_with("Merge \"Floor\" into \"Wall\"?")
 	assert_str(GoBuildDrawer.merge_question([_first, _second, _second], _first)) \
 			.starts_with("Merge 2 meshes into \"Wall\"?")
+
+
+func test_merge_can_stay_where_the_edge_of_either_mesh_is() -> void:
+	for weight: float in [0.0, 1.0]:
+		_add_sheets(Transform3D(Basis.IDENTITY, Vector3(3, 0.5, 0)))
+		var pair := GoBuildMeshPair.new([_first, _second])
+		var kept: GoBuildMeshInstance = pair.base if weight == 0.0 else pair.other
+		var places: Array[Vector3] = _ends(kept, kept.selection.get_selected_edges()[0])
+		var joined: Array[int] = pair.merge(pair.base.go_build_mesh, weight)
+		assert_int(joined.size()).is_equal(1)
+		for place: Vector3 in _ends(pair.base, joined[0]):
+			assert_bool(places.any(func(other: Vector3) -> bool:
+					return other.is_equal_approx(place))).is_true()
+
+
+func test_bridge_joins_faces_of_two_meshes() -> void:
+	_first = _add(CubeGenerator.generate(2.0, 2.0, 2.0), Transform3D.IDENTITY)
+	_second = _add(CubeGenerator.generate(2.0, 2.0, 2.0),
+			Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(4, 0, 0)))
+	_first.partners.add(_second)
+	_first.selection.set_mode(SelectionManager.Mode.FACE)
+	for node: GoBuildMeshInstance in [_first, _second]:
+		var to: Vector3 = Vector3.RIGHT if node == _first else Vector3.LEFT
+		for fi: int in node.go_build_mesh.faces.size():
+			var normal: Vector3 = node.go_build_mesh.compute_face_normal(node.go_build_mesh.faces[fi])
+			if (node.global_basis * normal).dot(to) > 0.9:
+				node.selection.select_face(fi)
+	var found: Array[GoBuildMeshInstance] = GoBuildMeshPair.find(
+			_first, GoBuildMeshPair.count_face_groups)
+	assert_int(found.size()).is_equal(2)
+	var pair := GoBuildMeshPair.new(found)
+	assert_str(pair.find_problem()).is_empty()
+	assert_int(pair.bridge(pair.base.go_build_mesh).size()).is_equal(4)
+	assert_int(pair.base.go_build_mesh.faces.size()).is_equal(14)
+	assert_float(absf(_volume(pair.base.go_build_mesh))).is_equal_approx(
+			6.0 * 24.0, 1e-2)

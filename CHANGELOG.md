@@ -20,6 +20,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Displacement**: a new section in Face and Object mode gives faces a fine grid that can be
+  sculpted while the mesh itself stays as it is, as in s&box. **Detail** sets how fine and can be
+  changed later, **Flatten** and **Remove** take the sculpting back, and **Make Real** turns it
+  into ordinary faces. **Sculpt** has the brushes Raise, Lower, Smooth, Flatten, Fill, Scrape,
+  Pinch, Spread and Move; `Shift` smooths and `Ctrl` does the opposite. Joined faces stay closed,
+  also with different detail, and cutting, joining, moving and mirroring faces keeps their shape
+- **Bridge faces**: `Alt+B` in Face mode connects two groups of selected faces, such as with a
+  tunnel through a wall or a beam between two blocks. The faces make way for it; loose sheets
+  stay. With the same preview as Bridge Steps, and also between two meshes, which makes them one
+  node after asking
+- **Merge to Last**: `Alt+M` in Edge mode merges two edges where the one selected last is, instead
+  of halfway. Also with edges of two meshes
+- **Clean Up** in the General section removes faces without any area or whose outline crosses
+  itself, and vertices without a face, and tells how many there were
+- **Lay Flat**: `Shift+Page Down` in Object mode turns the selected nodes so that their underside
+  lies flat on the surface it faces, such as a slope or a wall
 - **Edit parts of several meshes at once**: `Shift`+click a part of another mesh to add that mesh,
   or select several meshes and press `2`, `3` or `4`. One set of handles and the arrow keys then
   move, rotate and scale all that is selected, in one undo step, and `Shift`+drag extrudes it. Box and lasso select work on the

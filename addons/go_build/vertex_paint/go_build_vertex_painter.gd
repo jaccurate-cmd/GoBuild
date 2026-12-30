@@ -502,6 +502,13 @@ func set_paint_mode(enabled: bool) -> void:
 		_update_paint_toggle_style()
 
 
+## Leave paint mode, if it is on, as with its button.
+func stop_painting() -> void:
+	if is_paint_mode():
+		_paint_toggle.button_pressed = false
+		_on_paint_toggled()
+
+
 func _on_paint_toggled() -> void:
 	_update_paint_toggle_style()
 	var gizmo_plugin = _plugin.get("_gizmo_plugin") if _plugin != null else null

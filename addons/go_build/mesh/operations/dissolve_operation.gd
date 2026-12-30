@@ -246,6 +246,7 @@ static func _merge_face_pair(
 	merged_face.vertex_indices = merged_ring
 	merged_face.uvs = merged_uvs
 	merged_face.copy_settings_from(face_a)
+	merged_face.add_displacement_from(mesh.faces[fi_b])
 
 	mesh.faces[fi_a] = merged_face
 	mesh.faces.remove_at(fi_b)
@@ -377,6 +378,8 @@ static func _dissolve_single_vertex(
 	merged_face.uvs.resize(ring.size())
 	merged_face.uvs.fill(Vector2.ZERO)
 	merged_face.copy_settings_from(mesh.faces[face_indices[0]])
+	for i: int in range(1, face_indices.size()):
+		merged_face.add_displacement_from(mesh.faces[face_indices[i]])
 
 	# Replace the first face with the merged face and remove the rest.
 	mesh.faces[face_indices[0]] = merged_face

@@ -25,6 +25,8 @@ const _EDGE_DRAWER_SCRIPT      := \
 		preload("res://addons/go_build/core/go_build_edge_drawer.gd")
 const _FACE_DRAWER_SCRIPT      := \
 		preload("res://addons/go_build/core/go_build_face_drawer.gd")
+const _DISPLACE_DRAWER_SCRIPT  := \
+		preload("res://addons/go_build/core/go_build_displace_drawer.gd")
 const _UV_DRAWER_SCRIPT        := \
 		preload("res://addons/go_build/core/go_build_uv_drawer.gd")
 const _TEXTURE_DRAWER_SCRIPT   := \
@@ -50,6 +52,9 @@ const _UV_PANEL_SCRIPT         := preload("res://addons/go_build/uv/go_build_uv_
 const _CHEATSHEET_SCRIPT       := preload("res://addons/go_build/core/go_build_cheatsheet_popup.gd")
 
 const _PLUGIN_CFG_PATH := "res://addons/go_build/plugin.cfg"
+
+## The drawer that has the settings of the sculpt brush.
+var displace_drawer: GoBuildDisplaceDrawer = null
 
 var _status_label: Label
 var _stats_label: Label
@@ -83,7 +88,8 @@ var _uv_panel:        GoBuildUvPanel        = null
 func _drawers() -> Array[GoBuildDrawer]:
 	return [_create_drawer, _vertex_drawer, _edge_drawer, _face_drawer,
 			_uv_drawer, _texture_drawer, _surface_drawer, _materials_drawer, _general_drawer,
-			_selection_drawer, _object_drawer, _projection_drawer, _material_tools_drawer]
+			_selection_drawer, _object_drawer, _projection_drawer, _material_tools_drawer,
+			displace_drawer]
 
 
 ## Called by the owning [EditorPlugin] immediately after the panel is docked.
@@ -193,6 +199,9 @@ func _ready() -> void:
 
 	_face_drawer = GoBuildFaceDrawer.new()
 	add_child(_face_drawer)
+
+	displace_drawer = GoBuildDisplaceDrawer.new()
+	add_child(displace_drawer)
 
 	_uv_drawer = GoBuildUvDrawer.new()
 	add_child(_uv_drawer)
@@ -847,6 +856,7 @@ func _show_drawers_for(mode: SelectionManager.Mode) -> void:
 		_vertex_drawer: [M.VERTEX],
 		_edge_drawer: [M.EDGE],
 		_face_drawer: [M.FACE],
+		displace_drawer: [M.OBJECT, M.FACE],
 		_uv_drawer: [M.OBJECT, M.FACE],
 		_texture_drawer: [M.FACE],
 		_surface_drawer: [M.OBJECT, M.FACE],
@@ -856,6 +866,8 @@ func _show_drawers_for(mode: SelectionManager.Mode) -> void:
 	}
 	for drawer: GoBuildDrawer in modes:
 		drawer.visible = mode in modes[drawer]
+	if not displace_drawer.visible:
+		displace_drawer.set_sculpting(false)   # There would be no button to end it.
 	# While a path is shaped, the path is selected and not the mesh.
 	if _face_drawer.is_previewing():
 		_face_drawer.visible = true

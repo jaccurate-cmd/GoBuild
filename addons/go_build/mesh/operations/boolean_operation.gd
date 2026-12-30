@@ -20,6 +20,7 @@ enum Place { OUTSIDE, INSIDE, SAME, OPPOSITE }
 
 # Self-preloads — dependency order.
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _DISPLACEMENT_SCRIPT := preload("res://addons/go_build/mesh/go_build_displacement.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _TREE_SCRIPT := preload("res://addons/go_build/mesh/face_tree.gd")
@@ -330,6 +331,7 @@ static func _join_pair(a: GoBuildFace, b: GoBuildFace) -> GoBuildFace:
 
 	var result := GoBuildFace.new()
 	result.copy_settings_from(a)
+	result.add_displacement_from(b)
 	for step: int in count_a - length + 1:
 		_copy_corner(a, (start + length + step) % count_a, result)
 	for step: int in count_b - length - 1:
@@ -362,6 +364,7 @@ static func _straighten(mesh: GoBuildMesh, face: GoBuildFace, first_new: int) ->
 
 static func _remove_corner(face: GoBuildFace, corner: int) -> void:
 	var count: int = face.vertex_indices.size()
+	GoBuildDisplacement.hold(face)
 	face.vertex_indices.remove_at(corner)
 	if face.uvs.size() == count:
 		face.uvs.remove_at(corner)

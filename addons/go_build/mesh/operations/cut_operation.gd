@@ -32,6 +32,7 @@ extends RefCounted
 
 # Self-preloads — dependency order.
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _DISPLACEMENT_SCRIPT := preload("res://addons/go_build/mesh/go_build_displacement.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 
@@ -246,6 +247,7 @@ static func _insert_into_face(
 			local_t = 1.0 - t
 		else:
 			continue
+		GoBuildDisplacement.hold(face)
 		face.vertex_indices.insert(k + 1, mid)
 		_insert_uv(face.uvs, n, k, next_k, local_t)
 		_insert_uv(face.uv2s, n, k, next_k, local_t)

@@ -20,6 +20,7 @@ extends RefCounted
 # operations/ alphabetically, but explicit preloads are required per
 # the self-preload rule whenever a class name is used as a compile-time type.
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _DISPLACEMENT_SCRIPT := preload("res://addons/go_build/mesh/go_build_displacement.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 
 
@@ -53,6 +54,7 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 ## [member GoBuildFace.uv2s] (if present and the same length) so that each
 ## vertex keeps its original UV assignment after the winding is reversed.
 static func flip_face(face: GoBuildFace) -> void:
+	GoBuildDisplacement.hold(face)
 	face.vertex_indices.reverse()
 	face.uvs.reverse()
 	# uv2s is optional; only reverse if it is fully populated for this face.

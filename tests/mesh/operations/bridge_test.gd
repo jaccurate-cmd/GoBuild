@@ -565,3 +565,74 @@ func test_single_loop_is_filled_looking_outwards() -> void:
 		assert_int(mesh.faces.size()).is_equal(6)
 		assert_bool(_is_watertight(mesh)).is_true()
 		assert_float(_volume(mesh)).is_greater(0.0)
+
+
+## Two boxes of 2 m, 4 m from middle to middle, in one mesh, and the faces that look at each other.
+func _two_boxes() -> Array:
+	var mesh: GoBuildMesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	MergeMeshesOperation.append(mesh, CubeGenerator.generate(2.0, 2.0, 2.0),
+			Transform3D(Basis.IDENTITY, Vector3(4, 0, 0)))
+	mesh.rebuild_edges()
+	var facing: Array[int] = []
+	for fi: int in mesh.faces.size():
+		var middle: Vector3 = mesh.vertices[mesh.faces[fi].vertex_indices[0]] \
+				.lerp(mesh.vertices[mesh.faces[fi].vertex_indices[2]], 0.5)
+		if is_equal_approx(middle.x, 1.0) or is_equal_approx(middle.x, 3.0):
+			facing.append(fi)
+	return [mesh, facing]
+
+
+func test_faces_make_way_for_a_beam_between_them() -> void:
+	var boxes: Array = _two_boxes()
+	var mesh: GoBuildMesh = boxes[0]
+	assert_int(boxes[1].size()).is_equal(2)
+	var added: Array[int] = BridgeOperation.apply_to_faces(mesh, boxes[1], 3)
+	assert_int(added.size()).is_equal(12)
+	assert_int(mesh.faces.size()).is_equal(10 + 12)
+	assert_bool(_is_watertight(mesh)).is_true()
+	assert_float(_volume(mesh)).is_equal_approx(24.0, 1e-3)
+
+
+func test_faces_on_both_sides_of_a_box_become_a_tunnel() -> void:
+	var mesh: GoBuildMesh = CubeGenerator.generate(3.0, 3.0, 1.0, 2)
+	var middles: Array[int] = []
+	for fi: int in mesh.faces.size():
+		var middle := Vector3.ZERO
+		for vi: int in mesh.faces[fi].vertex_indices:
+			middle += mesh.vertices[vi] / 4.0
+		if absf(middle.x) < 0.01 and absf(middle.y) < 0.01:
+			middles.append(fi)
+	assert_int(middles.size()).is_equal(2)
+	var added: Array[int] = BridgeOperation.apply_to_faces(mesh, middles)
+	assert_int(added.size()).is_equal(4)
+	assert_bool(_is_watertight(mesh)).is_true()
+	assert_float(_volume(mesh)).is_equal_approx(8.0, 1e-3)
+
+
+func test_loose_sheets_stay_when_their_faces_are_bridged() -> void:
+	var mesh: GoBuildMesh = _make_two_planes()
+	var count: int = mesh.faces.size()
+	var faces: Array[int] = [0, 1]
+	var added: Array[int] = BridgeOperation.apply_to_faces(mesh, faces)
+	assert_int(added.size()).is_equal(4)
+	assert_int(mesh.faces.size()).is_equal(count + 4)
+
+
+func test_faces_need_two_separate_groups() -> void:
+	var boxes: Array = _two_boxes()
+	var mesh: GoBuildMesh = boxes[0]
+	var one: Array[int] = [boxes[1][0]]
+	assert_str(BridgeOperation.find_face_problem(mesh, one)).is_not_empty()
+	assert_int(BridgeOperation.apply_to_faces(mesh, one).size()).is_equal(0)
+	assert_int(mesh.faces.size()).is_equal(12)
+	assert_int(BridgeOperation.count_face_lines(mesh, one)).is_equal(1)
+	var touching: Array[int] = [boxes[1][0]]
+	for ei: int in mesh.edges.size():
+		if touching.size() == 1 and mesh.edges[ei].face_indices.has(touching[0]):
+			for other: int in mesh.find_edges_touching(ei) + ([ei] as Array[int]):
+				for fi: int in mesh.edges[other].face_indices:
+					if not touching.has(fi):
+						touching.append(fi)
+	assert_int(touching.size()).is_equal(2)
+	assert_int(BridgeOperation.apply_to_faces(mesh, touching).size()).is_equal(0)
+	assert_int(mesh.faces.size()).is_equal(12)

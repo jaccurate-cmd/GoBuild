@@ -224,3 +224,52 @@ func test_selected_vertices_take_on_the_shape_of_the_ground() -> void:
 				1.0 if vertex.y > 0.9 else top + vertex.x * slope - 5.0, 1e-3)
 	_history.undo()
 	assert_float(wall.go_build_mesh.compute_aabb().size.y).is_equal_approx(2.0, 1e-4)
+
+
+func test_lies_flat_on_a_slope_and_undoes() -> void:
+	if not GoBuildDrop.can_drop():
+		return
+	var slope: GoBuildMeshInstance = _box(Vector3(20, 1, 20), Vector3.ZERO)
+	slope.rotation = Vector3(0.4, 0.0, 0.2)
+	var box: GoBuildMeshInstance = _box(Vector3.ONE, Vector3(0.5, 3, 0.2))
+	box.rotation = Vector3(0.0, 0.6, -0.1)
+	var before: Transform3D = box.global_transform
+	GoBuildDrop.lay_flat([box], _root, _undo)
+	var up: Vector3 = slope.global_basis.y
+	assert_float(box.global_basis.y.dot(up)).is_equal_approx(1.0, 1e-4)
+	assert_float(box.global_position.dot(up)).is_equal_approx(1.0, 1e-3)
+	assert_int(_history.get_history_count()).is_equal(1)
+	# It lies flat already.
+	GoBuildDrop.lay_flat([box], _root, _undo)
+	assert_int(_history.get_history_count()).is_equal(1)
+	_history.undo()
+	assert_bool(box.global_transform.is_equal_approx(before)).is_true()
+
+
+func test_lies_flat_on_a_wall_or_upside_down_on_the_floor() -> void:
+	if not GoBuildDrop.can_drop():
+		return
+	_box(Vector3(20, 1, 20), Vector3(0, -0.5, 0))
+	_box(Vector3(1, 20, 20), Vector3(5.5, 0, 0))
+	var box: GoBuildMeshInstance = _box(Vector3(2, 1, 2), Vector3(0, 3, 0))
+	box.rotation.z = deg_to_rad(80.0)
+	GoBuildDrop.lay_flat([box], _root, _undo)
+	assert_vector(box.global_basis.y).is_equal_approx(Vector3.LEFT, Vector3.ONE * 1e-4)
+	assert_float(box.global_position.x).is_equal_approx(4.5, 1e-3)
+	# Nothing above it, so what is below counts.
+	box.transform = Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0, 3, 0))
+	GoBuildDrop.lay_flat([box], _root, _undo)
+	assert_vector(box.global_basis.y).is_equal_approx(Vector3.UP, Vector3.ONE * 1e-4)
+	assert_float(box.global_position.y).is_equal_approx(0.5, 1e-3)
+
+
+func test_does_not_turn_with_nothing_around_or_when_locked() -> void:
+	if not GoBuildDrop.can_drop():
+		return
+	var box: GoBuildMeshInstance = _box(Vector3.ONE, Vector3(0, 3, 0))
+	box.rotation.x = 0.3
+	GoBuildDrop.lay_flat([box], _root, _undo)
+	_box(Vector3(10, 1, 10), Vector3.ZERO)
+	box.set_meta("_edit_lock_", true)
+	GoBuildDrop.lay_flat([box], _root, _undo)
+	assert_int(_history.get_history_count()).is_equal(0)

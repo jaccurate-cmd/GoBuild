@@ -122,13 +122,15 @@ static func _remove_duplicate_faces(mesh: GoBuildMesh) -> int:
 ## overall, so the edges may be selected in either direction.  A corner that both
 ## edges have already stays, and only the other ends are joined.  Each pair, plus
 ## every vertex coincident with it so that split-vertex meshes stay consistent, is
-## moved to its midpoint and welded.
+## moved to its midpoint and welded, or with another [param weight] nearer to the first
+## edge, 0, or the second one, 1.
 ##
 ## Returns [code]false[/code] without touching the mesh when there are fewer than
 ## two distinct edges, when none of more than two touch, when the edges belong to
 ## the same face, or when their coincident groups overlap; in the last two cases a
 ## merge would collapse geometry rather than close a seam.
-static func merge_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
+static func merge_edges(
+		mesh: GoBuildMesh, edge_indices: Array[int], weight: float = 0.5) -> bool:
 	if mesh == null:
 		return false
 	var valid: Array[int] = _unique_valid_edges(mesh, edge_indices)
@@ -136,6 +138,8 @@ static func merge_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
 		return _merge_touching(mesh, valid)
 	if valid.size() < 2:
 		return false
+	if edge_indices.find(valid[0]) > edge_indices.find(valid[1]):
+		valid.reverse()
 
 	var ea: GoBuildEdge = mesh.edges[valid[0]]
 	var eb: GoBuildEdge = mesh.edges[valid[1]]
@@ -155,9 +159,9 @@ static func merge_edges(mesh: GoBuildMesh, edge_indices: Array[int]) -> bool:
 
 	var remap: Dictionary = {}
 	_collapse_group(mesh, group_first,
-			(mesh.vertices[a0] + mesh.vertices[b0]) * 0.5, remap)
+			mesh.vertices[a0].lerp(mesh.vertices[b0], weight), remap)
 	_collapse_group(mesh, group_second,
-			(mesh.vertices[a1] + mesh.vertices[b1]) * 0.5, remap)
+			mesh.vertices[a1].lerp(mesh.vertices[b1], weight), remap)
 	if remap.is_empty():
 		return false
 

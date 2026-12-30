@@ -1,5 +1,5 @@
 ## Two meshes that are edited together, seen as one, for tools that go from the selected edges
-## of one to those of the other.
+## or faces of one to those of the other.
 @tool
 class_name GoBuildMeshPair
 extends RefCounted
@@ -26,6 +26,8 @@ var other: GoBuildMeshInstance
 var mesh: GoBuildMesh
 ## The selected edges in [member mesh], first those of [member base].
 var edges: Array[int] = []
+## The selected faces, likewise.
+var faces: Array[int] = []
 
 var _added: GoBuildMesh
 var _placement: Transform3D
@@ -100,6 +102,12 @@ static func count_lines(node: GoBuildMeshInstance) -> int:
 	return BridgeOperation.count_lines(node.go_build_mesh, node.selection.get_selected_edges())
 
 
+## For [method find]: how many lines or loops go around the selected faces.
+static func count_face_groups(node: GoBuildMeshInstance) -> int:
+	return BridgeOperation.count_face_lines(
+			node.go_build_mesh, node.selection.get_selected_faces())
+
+
 func _init(nodes: Array[GoBuildMeshInstance]) -> void:
 	base = GoBuildObjectTools.node_to_keep(nodes)
 	other = nodes[1] if base == nodes[0] else nodes[0]
@@ -110,15 +118,26 @@ func _init(nodes: Array[GoBuildMeshInstance]) -> void:
 		for ei: int in node.selection.get_selected_edges():
 			var edge: GoBuildEdge = node.go_build_mesh.edges[ei]
 			_ends.append(Vector2i(edge.vertex_a + first, edge.vertex_b + first))
+		for fi: int in node.selection.get_selected_faces():
+			faces.append(fi if node == base else base.go_build_mesh.faces.size() + fi)
 	mesh = base.go_build_mesh.copy()
 	edges = _add_to(mesh)
 
 
-## Bridge the selected edges in [param joined], which is the mesh of [member base] as it was,
-## after adding the other mesh to it.  See [method BridgeOperation.apply].
+## Why [method bridge] would fail, or an empty string.
+func find_problem() -> String:
+	return BridgeOperation.find_problem(mesh, edges) if faces.is_empty() \
+			else BridgeOperation.find_face_problem(mesh, faces)
+
+
+## Bridge the selected edges or faces in [param joined], which is the mesh of [member base] as
+## it was, after adding the other mesh to it.  See [method BridgeOperation.apply] and
+## [method BridgeOperation.apply_to_faces].
 func bridge(
 		joined: GoBuildMesh, steps: int = 1, curve: float = 0.0, twist: int = 0) -> Array[int]:
 	var ends: Array[int] = _add_to(joined)
+	if not faces.is_empty():
+		return BridgeOperation.apply_to_faces(joined, faces, steps, curve, twist)
 	return BridgeOperation.apply(joined, ends, steps, curve, twist)
 
 
@@ -127,9 +146,10 @@ func can_merge() -> bool:
 	return edges.all(func(ei: int) -> bool: return mesh.edges[ei].is_boundary())
 
 
-## Join the selected edges in [param joined], which is as for [method bridge].  Two meet halfway;
+## Join the selected edges in [param joined], which is as for [method bridge].  Two meet halfway,
+## or by [param weight] nearer to that of [member base], 0, or the other one, 1;
 ## of more, those that lie on each other are joined.  Returns the selected edges as they are then.
-func merge(joined: GoBuildMesh) -> Array[int]:
+func merge(joined: GoBuildMesh, weight: float = 0.5) -> Array[int]:
 	var picked: Array[int] = _add_to(joined)
 	var places: Array[PackedVector3Array] = []
 	for ei: int in picked:
@@ -139,9 +159,9 @@ func merge(joined: GoBuildMesh) -> Array[int]:
 		var ends: Vector2i = EdgeMergeOperation.paired_ends(
 				joined, joined.edges[picked[0]], joined.edges[picked[1]])
 		places = [PackedVector3Array([
-				(places[0][0] + joined.vertices[ends.x]) * 0.5,
-				(places[0][1] + joined.vertices[ends.y]) * 0.5])]
-	EdgeMergeOperation.merge_edges(joined, picked)
+				places[0][0].lerp(joined.vertices[ends.x], weight),
+				places[0][1].lerp(joined.vertices[ends.y], weight)])]
+	EdgeMergeOperation.merge_edges(joined, picked, weight)
 	return _edges_at(joined, places)
 
 

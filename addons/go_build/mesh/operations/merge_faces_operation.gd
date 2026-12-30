@@ -174,6 +174,8 @@ static func apply(mesh: GoBuildMesh, face_indices: Array[int]) -> void:
 			merged_face.vertex_indices.append(vi)
 		var first_face: GoBuildFace = mesh.faces[group[0]]
 		merged_face.copy_settings_from(first_face)
+		for i: int in range(1, group.size()):
+			merged_face.add_displacement_from(mesh.faces[group[i]])
 		var uv_map: Dictionary = {}
 		for fi: int in group:
 			var face: GoBuildFace = mesh.faces[fi]

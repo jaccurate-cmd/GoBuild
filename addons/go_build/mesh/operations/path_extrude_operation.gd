@@ -72,6 +72,7 @@ static func apply(
 	if not closed:
 		_restore_depths(mesh, faces, depths, along[last - 1], transform)
 
+	mesh.settle_displacements()   # They were moved, and flipping goes by where they were last.
 	for fi: int in backs:
 		FlipNormalsOperation.flip_face(mesh.faces[fi])
 	var added: Array[int] = []

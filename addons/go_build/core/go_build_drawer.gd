@@ -230,6 +230,12 @@ func _first_mesh_where(condition: Callable) -> GoBuildMeshInstance:
 	return found
 
 
+## Show [param text] for a moment in the corner of the editor.
+static func _tell(text: String) -> void:
+	if Engine.is_editor_hint():
+		EditorInterface.get_editor_toaster().push_toast(text)
+
+
 ## Ask before going on with [param on_confirmed].
 static func _confirm(
 		title: String, message: String, ok_text: String, on_confirmed: Callable) -> void:

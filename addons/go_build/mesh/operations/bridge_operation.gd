@@ -115,6 +115,94 @@ static func apply(
 	return result
 
 
+## Connect two groups of the faces [param face_indices], as [method apply] does with edges.
+## Groups with other faces all around them are taken out first, so that the bridge begins in
+## the hole.  Of others, such as loose sheets, it begins at the open edges.  Returns the new
+## faces, or nothing, leaving the mesh alone, if [method find_face_problem] has something to say.
+static func apply_to_faces(
+		mesh: GoBuildMesh, face_indices: Array[int],
+		steps: int = 1, curve: float = 0.0, twist: int = 0) -> Array[int]:
+	var result: Array[int] = []
+	if find_face_problem(mesh, face_indices) != "":
+		return result
+	var ends: Array[int] = _open_groups(mesh, face_indices)
+	var first: int = mesh.faces.size()
+	apply(mesh, ends, steps, curve, twist)
+	mesh.compact_vertices()
+	mesh.rebuild_edges()
+	result.assign(range(first, mesh.faces.size()))
+	return result
+
+
+## Like [method find_problem], for [method apply_to_faces].
+static func find_face_problem(mesh: GoBuildMesh, face_indices: Array[int]) -> String:
+	var opened: GoBuildMesh = mesh.copy()
+	var lines: Array[Line] = _find_lines(opened, _open_groups(opened, face_indices))
+	if lines.size() != 2:
+		return "Select two groups of faces that do not touch each other."
+	return _find_problem(lines)
+
+
+## How many lines or loops [method apply_to_faces] would find around these faces.
+static func count_face_lines(mesh: GoBuildMesh, face_indices: Array[int]) -> int:
+	var opened: GoBuildMesh = mesh.copy()
+	return count_lines(opened, _open_groups(opened, face_indices))
+
+
+## Take the groups among [param face_indices] out of [param mesh] that have other faces all
+## around them.  Returns the open edges where a bridge to the groups begins.
+static func _open_groups(mesh: GoBuildMesh, face_indices: Array[int]) -> Array[int]:
+	var unjoined: Dictionary = mesh.find_unjoined_edges()
+	var selected: Dictionary = {}
+	for fi: int in face_indices:
+		if fi >= 0 and fi < mesh.faces.size():
+			selected[fi] = true
+	var ends: Array[Vector2i] = []
+	var removed: Dictionary = {}
+	while not selected.is_empty():
+		var group: Array[int] = [selected.keys()[0]]
+		selected.erase(group[0])
+		var open: Array[Vector2i] = []
+		var inner: Array[Vector2i] = []   # Edges of the faces around the group.
+		var at: int = 0
+		while at < group.size():
+			for ei: int in mesh.edges_of_face(group[at]):
+				var sides: Array[int] = [ei]
+				if unjoined.has(ei):
+					sides.append_array(mesh.find_edges_touching(ei))
+				var is_open: bool = true
+				for side: int in sides:
+					var edge: GoBuildEdge = mesh.edges[side]
+					for fi: int in edge.face_indices:
+						if fi == group[at]:
+							continue
+						is_open = false
+						if selected.has(fi):
+							selected.erase(fi)
+							group.append(fi)
+						elif not group.has(fi):
+							inner.append(Vector2i(edge.vertex_a, edge.vertex_b))
+				if is_open:
+					open.append(Vector2i(mesh.edges[ei].vertex_a, mesh.edges[ei].vertex_b))
+			at += 1
+		if open.is_empty():
+			for fi: int in group:
+				removed[fi] = true
+			open = inner
+		ends.append_array(open)
+
+	var kept: Array[GoBuildFace] = []
+	for fi: int in mesh.faces.size():
+		if not removed.has(fi):
+			kept.append(mesh.faces[fi])
+	mesh.faces = kept
+	mesh.rebuild_edges()
+	var result: Array[int] = []
+	for pair: Vector2i in ends:
+		result.append(mesh.find_edge(pair.x, pair.y))
+	return result
+
+
 ## Why [method apply] cannot bridge these edges, in words for the user, or an empty string
 ## if it can.
 static func find_problem(mesh: GoBuildMesh, edge_indices: Array[int]) -> String:

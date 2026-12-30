@@ -17,12 +17,10 @@
 ## [class_name VertexColorOperation] for applying paint.
 @tool
 class_name GoBuildVertexPaintBrush
-extends RefCounted
-
-## Emitted before a stroke changes the mesh.
-signal stroke_starting
+extends GoBuildBrush
 
 # Self-preloads — dependency order.
+const _BRUSH_SCRIPT_PB      := preload("res://addons/go_build/core/go_build_brush.gd")
 const _MESH_SCRIPT_PB       := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _MESH_INST_SCRIPT_PB := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 const _HELPERS_SCRIPT_PB   := \
@@ -33,45 +31,15 @@ const _VC_OP_SCRIPT_PB      := \
 ## Faces nearer than this to a right angle with the painted one count as turned away.
 const _MIN_FACING := 0.001
 
-var _plugin: EditorPlugin = null
 var _painter: GoBuildVertexPainter = null
-var _active: bool = false
-var _node: GoBuildMeshInstance = null   # That the stroke is on.
-var _snapshot: Dictionary = {}
 var _painted_vertices: Dictionary = {}  # As for paint_vertices().
 var _painted_way: Array = []   # Colour, blend mode, channels and target of _painted_vertices.
-var _has_painted: bool = false
 var _normals: Dictionary = {}   # Face → normal, as far as the stroke needed them.
 var _limit: Dictionary = {}   # The vertices that the stroke may paint, or empty for all.
-var _cursor_screen_pos: Vector2 = Vector2.INF
-var _cursor_world_pos: Vector3 = Vector3.INF
-var _mouse_2d_pos: Vector2 = Vector2.INF
 
-# Resize/strength interaction state.
-# Uses MOUSE_MODE_CAPTURED for infinite-scroll style resizing.
-# Events are routed through plugin._input() (not _forward_3d_gui_input)
-# because CAPTURED mode stops viewport event forwarding.
-var _resizing_radius: bool = false
-var _resizing_strength: bool = false
-var _resize_origin: Vector2 = Vector2.INF
-var _resize_warp_pending: bool = false
-var _saved_mouse_mode: int = Input.MOUSE_MODE_VISIBLE
-
-
-## Begin a paint stroke on [param node].  Takes a snapshot for undo and enters preview mode.
-func begin_stroke(node: GoBuildMeshInstance) -> void:
-	cancel_stroke()
-	if node == null or node.go_build_mesh == null:
-		return
-	stroke_starting.emit()
-	_node = node
-	_snapshot = node.begin_edit()
-	_has_painted = false
+func _begin(node: GoBuildMeshInstance) -> void:
 	_limit = selected_vertices(node) \
 			if _painter != null and _painter.is_limited_to_selection() else {}
-	_active = true
-	node.begin_preview()
-	node.bake_preview()
 
 
 ## Apply paint at the given world position, with the colour, blend mode, channels and
@@ -110,15 +78,8 @@ func paint_at(
 		amounts[vi] *= strength
 	if paint_vertices(
 			mesh, amounts, color, blend_mode, channel_mask, _painted_vertices, target):
-		_has_painted = true
+		_has_changed = true
 		node.bake_preview()
-
-
-## The brush [param radius] in the space of [param node].
-static func local_radius(node: Node3D, radius: float) -> float:
-	var size: Vector3 = node.scale.abs()   # Mirrored nodes have negative scales.
-	var average: float = (size.x + size.y + size.z) / 3.0
-	return radius / average if average > 0.001 else radius
 
 
 ## The vertices within [param reach] of [param local_pos], as vertex → how much the
@@ -207,171 +168,60 @@ static func selected_vertices(node: GoBuildMeshInstance) -> Dictionary:
 	return result
 
 
-## End the paint stroke.  Commits an undo action that restores the snapshot, unless nothing
-## was painted.
-func end_stroke(ur: EditorUndoRedoManager) -> void:
-	if not (_active and _has_painted and is_instance_valid(_node)):
-		cancel_stroke()
-		return
-	_node.end_preview()
-	_node.bake()
-	ur.create_action("Paint Vertex Color")
-	ur.add_do_method(_node, "restore_and_bake", _node.go_build_mesh.take_snapshot())
-	ur.add_undo_method(_node, "restore_and_bake", _snapshot)
-	ur.commit_action()
-	_forget_stroke()
-
-
-## Take back the stroke without an undo action.  Does nothing without one.
-func cancel_stroke() -> void:
-	if _active and is_instance_valid(_node) and _node.go_build_mesh != null:
-		_node.go_build_mesh.restore_snapshot(_snapshot)
-		_node.end_preview()
-		_node.bake()
-	_forget_stroke()
-
-
 func _forget_stroke() -> void:
-	_active = false
-	_node = null
-	_snapshot = {}
+	super()
 	_painted_vertices.clear()
 	_normals.clear()
 
 
-func is_active() -> bool:
-	return _active
-
-
 func setup(plugin: EditorPlugin, painter: GoBuildVertexPainter) -> void:
-	_plugin = plugin
 	_painter = painter
-	_painter.interrupted.connect(_on_interrupted)
+	_setup_brush(plugin, painter, "Paint Vertex Color")
 
 
-# ---------------------------------------------------------------------------
-# Input handling — called from [method EditorPlugin._forward_3d_gui_input]
-# ---------------------------------------------------------------------------
-
-## Handle a 3D viewport input event for painting.
-## Returns non-zero if the event was consumed.
-func handle_input(camera: Camera3D, event: InputEvent, node: GoBuildMeshInstance) -> int:
-	if node == null or node.go_build_mesh == null or _painter == null:
-		return 0
-	if not _painter.is_paint_mode():
-		_cursor_world_pos = Vector3.INF
-		_cursor_screen_pos = Vector2.INF
-		return 0
-	if event is InputEventKey:
-		return _handle_key(event)
-	if event is InputEventMouseMotion:
-		return _handle_motion(camera, event, node)
-	if event is InputEventMouseButton:
-		return _handle_click(camera, event, node)
-	return 0
+func is_on() -> bool:
+	return _painter != null and _painter.is_paint_mode()
 
 
-func _handle_key(event: InputEvent) -> int:
-	var ek: InputEventKey = event as InputEventKey
-	if ek.pressed and not ek.echo:
-		if ek.keycode == KEY_A and ek.shift_pressed:
-			_cycle_blend_mode()
-			return 1
-		# Alt+S = resize radius, Alt+D = resize strength.
-		# Hold the key and drag mouse to adjust; release the key to confirm.
-		if ek.keycode == KEY_S and ek.alt_pressed:
-			_capture_mouse()
-			_resizing_radius = true
-			return 1
-		if ek.keycode == KEY_D and ek.alt_pressed:
-			_capture_mouse()
-			_resizing_strength = true
-			return 1
-	elif not ek.pressed:
-		if ek.keycode == KEY_S and _resizing_radius:
-			_resizing_radius = false
-			_release_mouse()
-			return 1
-		if ek.keycode == KEY_D and _resizing_strength:
-			_resizing_strength = false
-			_release_mouse()
-			return 1
-	return 0
+func handle_shortcut(key: InputEventKey) -> bool:
+	if not key.alt_pressed:
+		return false
+	match key.keycode:
+		KEY_Q: _painter.toggle_channel_r()
+		KEY_W: _painter.toggle_channel_g()
+		KEY_E: _painter.toggle_channel_b()
+		KEY_R: _painter.toggle_channel_a()
+		KEY_T: _painter.toggle_isolate()
+		KEY_1: _painter.select_target_channel(0)
+		KEY_2: _painter.select_target_channel(1)
+		KEY_3: _painter.select_target_channel(2)
+		KEY_4: _painter.select_target_channel(3)
+		KEY_5: _painter.select_target_channel(4)
+		_: return false
+	return true
 
 
-func _handle_motion(camera: Camera3D, event: InputEvent, node: GoBuildMeshInstance) -> int:
-	var mm: InputEventMouseMotion = event as InputEventMouseMotion
-	# During resize, use relative deltas only (cursor is captured).
-	# Discard the first motion after capture (warp artefact).
-	if _resizing_radius or _resizing_strength:
-		if _resize_warp_pending:
-			_resize_warp_pending = false
-			return 1
-		# X axis increases value, Y axis (up) also increases value.
-		var dx: float = mm.relative.x * 0.002
-		var dy: float = -mm.relative.y * 0.002
-		var delta: float = dx + dy
-		if _resizing_radius:
-			_painter.set_brush_radius(clampf(
-					_painter.get_brush_radius() + delta, 0.01, 10.0))
-		if _resizing_strength:
-			_painter.set_brush_strength(clampf(
-					_painter.get_brush_strength() + delta, 0.0, 1.0))
+func _handle_key(event: InputEventKey) -> int:
+	if event.pressed and not event.echo and event.keycode == KEY_A and event.shift_pressed:
+		_cycle_blend_mode()
 		return 1
-	_mouse_2d_pos = mm.position
-	if _active and not mm.button_mask & MOUSE_BUTTON_MASK_LEFT:   # Released elsewhere.
-		end_stroke(_plugin.get_undo_redo())
-	var hit: Dictionary = PickingHelper.nearest_face_hit(
-			camera, mm.position, node, node.go_build_mesh, true)
-	_cursor_world_pos = node.to_global(hit["point"]) if hit["face"] >= 0 else Vector3.INF
-	if _active and hit["face"] >= 0:
-		_paint_brush_dab(node, hit)
-		return 1
-	# Let camera navigation (right/middle click) pass through.
-	# Left-button drag is handled by _handle_click.
-	return 0
+	return super(event)
 
 
-func _handle_click(camera: Camera3D, event: InputEvent, node: GoBuildMeshInstance) -> int:
-	var mb: InputEventMouseButton = event as InputEventMouseButton
-	if mb.button_index != MOUSE_BUTTON_LEFT:
-		return 0
-	if mb.pressed:
-		if is_resizing():
-			return 1
-		if Input.is_key_pressed(KEY_ALT):
-			_eyedrop(camera, mb.position, node)
-			return 1
-		begin_stroke(node)
-		var hit: Dictionary = PickingHelper.nearest_face_hit(
-				camera, mb.position, node, node.go_build_mesh, true)
-		if hit["face"] >= 0:
-			_paint_brush_dab(node, hit)
-	else:
-		end_stroke(_plugin.get_undo_redo())
-	return 1
+func _begins_at(camera: Camera3D, event: InputEventMouse, node: GoBuildMeshInstance) -> bool:
+	if Input.is_key_pressed(KEY_ALT):
+		_eyedrop(camera, event.position, node)
+		return false
+	return true
 
 
-## Clear stored cursor position (call when the edited node changes or painter hides).
-func clear_cursor() -> void:
-	_cursor_world_pos = Vector3.INF
-	_cursor_screen_pos = Vector2.INF
-
-
-func get_cursor_world_pos() -> Vector3:
-	return _cursor_world_pos
-
-
-func get_cursor_screen_pos() -> Vector2:
-	return _cursor_screen_pos
-
-
-func get_mouse_2d_pos() -> Vector2:
-	# During resize, freeze the overlay at the origin so the circle stays still.
-	if _resizing_radius or _resizing_strength:
-		if _resize_origin != Vector2.INF:
-			return _resize_origin
-	return _mouse_2d_pos
+func _get_info() -> PackedStringArray:
+	var line: String = "Paint | %s | %s" % [
+			["Mix", "Add", "Subtract", "Multiply"][_painter.get_blend_mode()], _settings_text()]
+	if _painter.is_limited_to_selection():
+		line += _limit_text()
+	return [line, "Alt+Click=Eyedropper  Alt+S=Size  Alt+D=Strength  Shift+A=Cycle Blend",
+			"Alt+Q/W/E/R=Channels  Alt+T=Isolate  Alt+1-5=Target"]
 
 
 # ---------------------------------------------------------------------------
@@ -380,7 +230,11 @@ func get_mouse_2d_pos() -> Vector2:
 
 ## Paint a single dab at [param hit], from [method PickingHelper.nearest_face_hit], using the
 ## current painter settings.
-func _paint_brush_dab(node: GoBuildMeshInstance, hit: Dictionary) -> void:
+func _stroke_to(
+		_camera: Camera3D, _event: InputEventMouse, node: GoBuildMeshInstance, hit: Dictionary,
+) -> void:
+	if hit["face"] < 0:
+		return
 	var mesh: GoBuildMesh = node.go_build_mesh
 	paint_at(
 		node, node.to_global(hit["point"]),
@@ -425,44 +279,3 @@ func _cycle_blend_mode() -> void:
 		_painter.set_blend_mode(modes[0])
 	else:
 		_painter.set_blend_mode(modes[idx + 1])
-
-
-## Whether the user is currently resizing the brush radius (F held).
-func is_resizing_radius() -> bool:
-	return _resizing_radius
-
-
-## Whether the user is currently adjusting brush strength (S held).
-func is_resizing_strength() -> bool:
-	return _resizing_strength
-
-
-## Whether the user is currently resizing the brush radius or strength.
-func is_resizing() -> bool:
-	return _resizing_radius or _resizing_strength
-
-
-## Keep the mouse in place while a key to adjust the brush is held.
-func _capture_mouse() -> void:
-	if is_resizing():   # The other key did already.
-		return
-	_resize_origin = _mouse_2d_pos
-	_resize_warp_pending = true
-	_saved_mouse_mode = Input.mouse_mode
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-
-
-## Let go of the mouse once neither key is held.
-func _release_mouse() -> void:
-	if is_resizing():
-		return
-	_resize_origin = Vector2.INF
-	Input.mouse_mode = _saved_mouse_mode
-
-
-func _on_interrupted() -> void:
-	cancel_stroke()
-	if is_resizing():
-		_resizing_radius = false
-		_resizing_strength = false
-		_release_mouse()

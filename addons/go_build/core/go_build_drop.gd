@@ -1,4 +1,5 @@
-## Drops nodes, or the selected vertices of one, straight down onto whatever is below them.
+## Drops nodes, or the selected vertices of one, straight down onto whatever is below them, and
+## turns nodes to lie flat on a surface.
 ##
 ## Goes by what is drawn, not by collision: meshes, CSG shapes and Terrain3D.
 @tool
@@ -15,6 +16,8 @@ const _TOUCHING: float = 0.001
 ## ponytail: compares every edge with every edge.  Above this many pairs, which takes about a
 ## second, only corners count.  Sort the edges into cells if that is ever too few.
 const _MAX_EDGE_PAIRS: int = 2_000_000
+## How far [method lay_flat] looks for a surface to the side, in metres.
+const _REACH: float = 100.0
 
 
 ## A side of a triangle, seen from above.
@@ -152,11 +155,7 @@ static func can_drop() -> bool:
 ## Drop each of [param nodes], with its children, until it lies on something in the scene of
 ## [param root].  What is partly sunk into the ground is raised onto it.
 static func drop_nodes(nodes: Array[GoBuildMeshInstance], root: Node, ur: Object) -> void:
-	var waiting: Array[GoBuildMeshInstance] = nodes.filter(
-			func(node: GoBuildMeshInstance) -> bool:
-				return not node.has_meta("_edit_lock_") and not nodes.any(
-						func(above: Node) -> bool: return above.is_ancestor_of(node) \
-								and not above.has_meta("_edit_lock_")))
+	var waiting: Array[GoBuildMeshInstance] = _movable(nodes)
 	var bottoms: Dictionary = {}
 	var before: Dictionary = {}
 	for node: GoBuildMeshInstance in waiting:
@@ -177,9 +176,72 @@ static func drop_nodes(nodes: Array[GoBuildMeshInstance], root: Node, ur: Object
 			node.global_position.y -= fall
 			after[node] = node.global_transform
 		waiting.remove_at(0)
+	_move("Drop to Surface", before, after, ur)
+
+
+## Turn each of [param nodes], with its children, so that its underside lies flat on the nearest
+## thing in the scene of [param root] in the direction of the underside, such as a slope or a
+## wall, or else on what is below it.  [param nodes] do not lie on each other.
+static func lay_flat(nodes: Array[GoBuildMeshInstance], root: Node, ur: Object) -> void:
+	var before: Dictionary = {}
+	var after: Dictionary = {}
+	var is_left_out := func(other: Node) -> bool:
+		return nodes.any(func(node: Node) -> bool:
+				return node == other or node.is_ancestor_of(other))
+	for node: GoBuildMeshInstance in _movable(nodes):
+		var corners: PackedVector3Array = triangles_in(node, AABB(), Callable())
+		var middle: Vector3 = _bounds(corners).get_center()
+		var up: Vector3 = node.global_basis.y.normalized()
+		var surface: Plane = _surface_towards(root, middle, -up, is_left_out)
+		if surface.normal == Vector3.ZERO:
+			surface = _surface_towards(root, middle, Vector3.DOWN, is_left_out)
+		if corners.is_empty() or surface.normal == Vector3.ZERO:
+			continue
+		var axis: Vector3 = up.cross(surface.normal)
+		# Any axis will do to turn it over.
+		if axis.length() < 1e-5:
+			axis = up.cross(Vector3.RIGHT if absf(up.x) < 0.9 else Vector3.UP)
+		var turn := Transform3D(
+				Basis(axis.normalized(), up.angle_to(surface.normal)), Vector3.ZERO)
+		turn = turn.translated_local(-middle).translated(middle)
+		var lowest: float = INF
+		for corner: Vector3 in turn * corners:
+			lowest = minf(lowest, surface.distance_to(corner))
+		var place: Transform3D = (turn * node.global_transform).translated(
+				-surface.normal * lowest)
+		if not place.is_equal_approx(node.global_transform):
+			before[node] = node.global_transform
+			after[node] = place
+	_move("Lay Flat", before, after, ur)
+
+
+## The first thing straight ahead of [param from], facing it.  Without a normal if there is none.
+static func _surface_towards(
+		root: Node, from: Vector3, direction: Vector3, is_left_out: Callable) -> Plane:
+	var box := AABB(from, Vector3.ZERO).expand(from + direction * _REACH)
+	var ground := Shape.new(triangles_in(root, box, is_left_out))
+	var hit: Dictionary = {}
+	if not ground.corners.is_empty():
+		hit = ground._triangles.intersect_ray(from, direction)
+	if hit.is_empty():
+		return Plane()
+	var normal: Vector3 = ground.normals[hit["face_index"]]
+	return Plane(-normal if normal.dot(direction) > 0.0 else normal, hit["position"])
+
+
+## [param nodes] without those that are locked or move along with another one of them.
+static func _movable(nodes: Array[GoBuildMeshInstance]) -> Array[GoBuildMeshInstance]:
+	return nodes.filter(func(node: GoBuildMeshInstance) -> bool:
+			return not node.has_meta("_edit_lock_") and not nodes.any(
+					func(above: Node) -> bool: return above.is_ancestor_of(node) \
+							and not above.has_meta("_edit_lock_")))
+
+
+## Move nodes from the transforms in [param before] to those in [param after], in one undo step.
+static func _move(title: String, before: Dictionary, after: Dictionary, ur: Object) -> void:
 	if after.is_empty():
 		return
-	ur.create_action("Drop to Surface")
+	ur.create_action(title)
 	for node: GoBuildMeshInstance in after:
 		node.global_transform = before[node]
 		ur.add_do_property(node, "global_transform", after[node])

@@ -11,6 +11,7 @@ extends RefCounted
 
 # Self-preloads — dependency order.
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _DISPLACEMENT_SCRIPT := preload("res://addons/go_build/mesh/go_build_displacement.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _AXES_SCRIPT := preload("res://addons/go_build/uv/texture_axes.gd")
 const _EXTRUDE_SCRIPT := preload("res://addons/go_build/mesh/operations/extrude_operation.gd")
@@ -66,6 +67,8 @@ static func apply(
 			TextureAxes.extend_onto(mesh, textures[owner], wall)
 	for fi: int in faces:
 		TextureAxes.extend_onto(mesh, textures[fi], mesh.faces[fi])
+		# The border takes over its part of the shape, so what is left is not to shrink.
+		GoBuildDisplacement.hold(mesh.faces[fi])
 	mesh.compact_vertices()
 	mesh.rebuild_edges()
 

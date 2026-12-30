@@ -5,6 +5,7 @@ extends RefCounted
 
 # Self-preloads — dependency order.
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _DISPLACEMENT_SCRIPT := preload("res://addons/go_build/mesh/go_build_displacement.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 
 
@@ -18,9 +19,10 @@ static func apply(mesh: GoBuildMesh, transform: Transform3D) -> void:
 
 
 ## Update what [param face] itself stores for a [param transform] of its vertices,
-## which are the caller's to move: the texture axes, and the winding if the transform
-## is a reflection.
+## which are the caller's to move: the texture axes, the displacement, and the winding if the
+## transform is a reflection.
 static func apply_to_face(face: GoBuildFace, transform: Transform3D) -> void:
+	GoBuildDisplacement.transform(face, transform)
 	if transform.basis.determinant() < 0.0:
 		face.vertex_indices.reverse()
 		face.uvs.reverse()

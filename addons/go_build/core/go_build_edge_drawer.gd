@@ -10,12 +10,12 @@
 ##   - Call [method GoBuildDrawer.refresh_buttons] on selection-changed events.
 @tool
 class_name GoBuildEdgeDrawer
-extends GoBuildDrawer
+extends GoBuildBridgeDrawer
 
 # Self-preloads — dependency order.
 const _SEL_MGR_SCRIPT_E       := preload("res://addons/go_build/core/selection_manager.gd")
 const _MESH_INST_SCRIPT_E     := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
-const _DRAWER_SCRIPT_E        := preload("res://addons/go_build/core/go_build_drawer.gd")
+const _DRAWER_SCRIPT_E        := preload("res://addons/go_build/core/go_build_bridge_drawer.gd")
 const _MESH_SCRIPT_E          := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _EDGE_SCRIPT_E          := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _WELD_SCRIPT_E          := \
@@ -67,8 +67,6 @@ var _bevel_soft_check: CheckBox = null
 var _bevel_across_check: CheckBox = null
 var _bridge_btn:       Button = null
 var _bridge_steps_btn: Button = null
-var _bridge_steps_spin: SpinBox = null
-var _bridge_twist_spin: SpinBox = null
 var _loop_cut_btn:     Button = null
 var _slide_btn:        Button = null
 var _cut_btn:          Button = null
@@ -77,6 +75,7 @@ var _soft_edge_btn:    Button = null
 var _rip_btn:          Button = null
 var _dissolve_btn:     Button = null
 var _merge_btn:        Button = null
+var _merge_last_btn:   Button = null
 var _snap_btn:         Button = null
 var _snap_corner_btn:  Button = null
 var _merge_line_btn:   Button = null
@@ -192,6 +191,14 @@ func _ready() -> void:
 	grid.add_child(_merge_btn)
 	_register_op(_merge_btn, _cond_edge_merge, true)
 
+	_merge_last_btn = _op_button("Merge to Last",
+		"Merge two selected edges into one where the one you selected last is (Alt+M),\n"
+		+ "instead of halfway between them.  The edges can be of two meshes, which\n"
+		+ "makes them one node.")
+	_merge_last_btn.pressed.connect(trigger_merge_to_last)
+	grid.add_child(_merge_last_btn)
+	_register_op(_merge_last_btn, _cond_edge_snap, true)
+
 	_snap_btn = _op_button("Snap",
 		"Move the edge you selected first exactly onto the one you selected second (I).\n"
 		+ "The second edge stays where it is.  They are not joined; Merge (M) does that.\n"
@@ -253,12 +260,7 @@ func _ready() -> void:
 	_bevel_across_check = _add_check_box(grid, "Width across",
 			"Measure the width of a bevel from one side to the other. Otherwise it is\n"
 			+ "how far each face moves back.")
-	_bridge_steps_spin = _add_spin_box(grid, "Bridge steps:", 1, 128, 1,
-			"Faces from one side of a bridge with steps to the other.")
-	_bridge_steps_spin.value = 4
-	_bridge_twist_spin = _add_spin_box(grid, "Bridge twist:", -100, 100, 1,
-			"Turns a bridge between two loops, by this many edges.")
-	_bridge_twist_spin.value = 0
+	_add_bridge_controls(grid)
 	_arch_steps_spin = _add_spin_box(grid, "Arch steps:", 2, 32, 1,
 			"Pieces in each arch. More = rounder.")
 	_arch_steps_spin.value = 8
@@ -331,6 +333,18 @@ func trigger_merge() -> void:
 	_on_merge_pressed()
 
 
+## Merge two edges where the one that was selected last is.
+func trigger_merge_to_last() -> void:
+	var nodes: Array[GoBuildMeshInstance] = _pair(GoBuildMeshPair.count_edges)
+	if not nodes.is_empty():
+		_merge_pair(nodes, true)
+		return
+	if _spread(trigger_merge_to_last):
+		return
+	if _cond_edge_two() and _plugin != null:
+		_merge_edges(_target.selection.get_selected_edges(), 1.0)
+
+
 ## Move the edge that was selected first onto the second one.
 func trigger_snap() -> void:
 	var nodes: Array[GoBuildMeshInstance] = _pair(GoBuildMeshPair.count_edges)
@@ -373,13 +387,6 @@ func trigger_snap_corner() -> void:
 	_run_op("Snap Edges to Corner", func(mesh: GoBuildMesh) -> void:
 			corner.assign(SnapCornerOperation.apply(mesh, edges[0], edges[1])))
 	_make_select_edges_fn(_target, corner).call()
-
-
-## The two meshes that a tool goes between, or none.  See [method GoBuildMeshPair.find].
-func _pair(count: Callable) -> Array[GoBuildMeshInstance]:
-	if _target == null or _plugin == null:
-		return []
-	return GoBuildMeshPair.find(_target, count)
 
 
 ## Move vertices of several meshes in one undo step: [param targets] holds a dictionary of
@@ -624,37 +631,10 @@ func _on_bridge_pressed() -> void:
 			func(mesh: GoBuildMesh): BridgeOperation.apply(mesh, edges_to_bridge))
 
 
-## [param nodes] as a pair, or [code]null[/code] with a warning if they cannot be bridged.
-func _bridgeable(nodes: Array[GoBuildMeshInstance]) -> GoBuildMeshPair:
-	var pair := GoBuildMeshPair.new(nodes)
-	var problem: String = BridgeOperation.find_problem(pair.mesh, pair.edges)
-	if problem != "":
-		push_warning("GoBuild: cannot bridge. " + problem)
-		return null
-	return pair
-
-
-## Bridge from one mesh to the other, which makes them one node.
-func _bridge_pair(
-		pair: GoBuildMeshPair, title: String, steps: int, curve: float, twist: int) -> void:
-	_unite(pair, title, func(mesh: GoBuildMesh) -> Array[int]:
-			return pair.bridge(mesh, steps, curve, twist))
-
-
-## Make [param pair] one node.  [param join] changes its mesh and returns the edges to select.
-func _unite(pair: GoBuildMeshPair, title: String, join: Callable) -> void:
-	var leader: GoBuildMeshInstance = _target
-	var new_edges: Array[int] = []
-	GoBuildObjectTools.replace(title, [pair.base, pair.other], pair.base,
-			_plugin.get_undo_redo(), func(mesh: GoBuildMesh) -> void:
-				new_edges.assign(join.call(mesh)))
-	_select_in_merged(leader, pair.base, SelectionManager.Mode.EDGE, new_edges)
-
-
 func _on_bridge_steps_pressed() -> void:
 	var nodes: Array[GoBuildMeshInstance] = _pair(GoBuildMeshPair.count_lines)
 	if not nodes.is_empty():
-		_preview_bridge_between(nodes)
+		_preview_bridge_between(nodes, "Bridge Steps")
 		return
 	if _spread(_on_bridge_steps_pressed):
 		return
@@ -668,53 +648,12 @@ func _on_bridge_steps_pressed() -> void:
 		return
 	var new_edges: Array[int] = []
 
-	var preview: GoBuildParamPreview = _new_bridge_preview()
+	var preview: GoBuildParamPreview = _new_bridge_preview("Bridge Steps")
 	preview.apply_fn        = func(curve: float) -> void:
 		new_edges.assign(BridgeOperation.apply(node.go_build_mesh, edges,
 				int(_bridge_steps_spin.value), curve, int(_bridge_twist_spin.value)))
 	preview.post_commit_fn  = _make_select_edges_fn(node, new_edges)
 	_begin_preview(preview)
-
-
-func _new_bridge_preview() -> GoBuildParamPreview:
-	var preview := GoBuildParamPreview.new()
-	preview.action_name     = "Bridge Steps"
-	preview.param_label     = "Curve"
-	preview.param_start     = 1.0
-	preview.param_max       = 5.0
-	preview.scale_by_gizmo  = false
-	preview.radial          = false
-	preview.snap_step       = 0.1
-	preview.wheel_fn        = func(direction: int, alt: bool) -> void:
-		(_bridge_twist_spin if alt else _bridge_steps_spin).value += direction
-	preview.wheel_hint      = "Wheel: steps   Alt+Wheel: twist"
-	return preview
-
-
-func _preview_bridge_between(nodes: Array[GoBuildMeshInstance]) -> void:
-	var pair: GoBuildMeshPair = _bridgeable(nodes)
-	if pair == null:
-		return
-	var preview: GoBuildParamPreview = _new_bridge_preview()
-	preview.node = pair.base
-	preview.apply_fn = func(curve: float) -> void:
-		pair.bridge(pair.base.go_build_mesh,
-				int(_bridge_steps_spin.value), curve, int(_bridge_twist_spin.value))
-	# Not from the preview itself: holding on to that here would keep it forever.
-	var title: String = preview.action_name
-	preview.commit_fn = func(curve: float) -> void:
-		_bridge_pair(pair, title,
-				int(_bridge_steps_spin.value), curve, int(_bridge_twist_spin.value))
-	# The first shows both meshes, so the other shows none.
-	var emptied := GoBuildParamPreview.new()
-	emptied.node = pair.other
-	emptied.param_max = preview.param_max
-	emptied.apply_fn = func(_curve: float) -> void:
-		pair.other.go_build_mesh.faces = []
-		pair.other.go_build_mesh.rebuild_edges()
-	_confirm_merge(nodes, pair.base, func() -> void:
-			_plugin.call("begin_param_preview",
-					[preview, emptied] as Array[GoBuildParamPreview]))
 
 
 func _on_loop_cut_pressed() -> void:
@@ -995,24 +934,30 @@ func _on_merge_pressed() -> void:
 	var sel_edges: Array[int] = _target.selection.get_selected_edges()
 	if sel_edges.size() < 2:
 		return
-	var edges: Array[int] = []
-	edges.assign(sel_edges)
+	_merge_edges(sel_edges)
+
+
+## See [method EdgeMergeOperation.merge_edges].
+func _merge_edges(edges: Array[int], weight: float = 0.5) -> void:
 	_run_op("Merge Edges",
 			func(mesh: GoBuildMesh) -> void:
-				if not EdgeMergeOperation.merge_edges(mesh, edges):
+				if not EdgeMergeOperation.merge_edges(mesh, edges, weight):
 					push_warning("GoBuild: nothing merged. Two edges of the same face would "
 							+ "collapse it, and of more than two edges only those that "
 							+ "touch are joined"))
 
 
-func _merge_pair(nodes: Array[GoBuildMeshInstance]) -> void:
+func _merge_pair(nodes: Array[GoBuildMeshInstance], to_last: bool = false) -> void:
 	var pair := GoBuildMeshPair.new(nodes)
+	var weight: float = 0.5
+	if to_last:
+		weight = 0.0 if _target.partners.last_selected() == pair.base else 1.0
 	if not pair.can_merge():
 		push_warning("GoBuild: nothing merged. Edges of two meshes have to be open")
 		return
 	_confirm_merge(nodes, pair.base, func() -> void:
 			_unite(pair, "Merge Edges", func(mesh: GoBuildMesh) -> Array[int]:
-					return pair.merge(mesh)))
+					return pair.merge(mesh, weight)))
 
 
 func _on_merge_line_pressed() -> void:

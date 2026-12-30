@@ -20,12 +20,14 @@ extends RefCounted
 
 const _DEBUG         := preload("res://addons/go_build/core/go_build_debug.gd")
 const _CONSTANTS      := preload("res://addons/go_build/core/go_build_constants.gd")
+const _DISPLACEMENT   := preload("res://addons/go_build/mesh/go_build_displacement.gd")
 const _FACE           := preload("res://addons/go_build/mesh/go_build_face.gd")
 const _EDGE           := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _TRIANGULATE    := preload("res://addons/go_build/mesh/triangulate.gd")
 
 # ── Layer 1: Depends only on Layer 0 ────────────────────────────────────
 
+const _DISPLACED      := preload("res://addons/go_build/mesh/go_build_displaced_faces.gd")
 const _MESH           := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _MESH_IMPORT    := preload("res://addons/go_build/mesh/mesh_import.gd")
 const _FACE_TREE      := preload("res://addons/go_build/mesh/face_tree.gd")
@@ -64,6 +66,7 @@ const _MIRROR_OP      := preload(
 		"res://addons/go_build/mesh/operations/mirror_operation.gd")
 const _RIP_OP         := preload("res://addons/go_build/mesh/operations/rip_operation.gd")
 const _SUBDIVIDE_OP   := preload("res://addons/go_build/mesh/operations/subdivide_operation.gd")
+const _CLEANUP_OP     := preload("res://addons/go_build/mesh/operations/cleanup_operation.gd")
 const _WELD_OP        := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
 const _DELETE_OP      := preload("res://addons/go_build/mesh/operations/delete_operation.gd")
 const _TRANSFORM_OP   := preload(
@@ -151,6 +154,7 @@ const _DRAWER         := preload("res://addons/go_build/core/go_build_drawer.gd"
 const _SEL_OPTIONS    := preload("res://addons/go_build/core/go_build_selection_options.gd")
 const _SELECTION_DRAWER := preload("res://addons/go_build/core/go_build_selection_drawer.gd")
 const _VERTEX_DRAWER  := preload("res://addons/go_build/core/go_build_vertex_drawer.gd")
+const _BRIDGE_DRAWER  := preload("res://addons/go_build/core/go_build_bridge_drawer.gd")
 const _EDGE_DRAWER    := preload("res://addons/go_build/core/go_build_edge_drawer.gd")
 const _FACE_DRAWER    := preload("res://addons/go_build/core/go_build_face_drawer.gd")
 const _GENERAL_DRAWER := preload("res://addons/go_build/core/go_build_general_drawer.gd")
@@ -158,6 +162,7 @@ const _OBJECT_TOOLS   := preload("res://addons/go_build/core/go_build_object_too
 const _PREVIEW_BAR    := preload("res://addons/go_build/core/go_build_preview_bar.gd")
 const _PATH_PREVIEW   := preload("res://addons/go_build/core/go_build_path_preview.gd")
 const _BOOLEAN_VIEW   := preload("res://addons/go_build/core/go_build_boolean_preview.gd")
+const _DISPLACE_DRAWER := preload("res://addons/go_build/core/go_build_displace_drawer.gd")
 const _OBJECT_DRAWER  := preload("res://addons/go_build/core/go_build_object_drawer.gd")
 const _PROJECTION_DRAWER := preload("res://addons/go_build/core/go_build_projection_drawer.gd")
 const _SURFACE_DRAWER := preload("res://addons/go_build/core/go_build_surface_drawer.gd")
@@ -177,6 +182,8 @@ const _SHAPE_DRAW_OVER := preload("res://addons/go_build/core/go_build_shape_dra
 const _KNIFE_OP       := preload("res://addons/go_build/mesh/operations/knife_operation.gd")
 const _CONNECT_OP     := preload("res://addons/go_build/mesh/operations/connect_operation.gd")
 const _QUAD_SLICE_OP  := preload("res://addons/go_build/mesh/operations/quad_slice_operation.gd")
+const _DISPLACE_OP    := preload("res://addons/go_build/mesh/operations/displace_operation.gd")
+const _SCULPT_OP      := preload("res://addons/go_build/mesh/operations/sculpt_operation.gd")
 const _CUT_CTRL       := preload("res://addons/go_build/core/go_build_cut_controller.gd")
 const _CUT_OVERLAY    := preload("res://addons/go_build/core/go_build_cut_overlay.gd")
 const _GRID           := preload("res://addons/go_build/core/go_build_grid.gd")
@@ -205,6 +212,8 @@ const _PANEL          := preload("res://addons/go_build/core/go_build_panel.gd")
 const _UV_PANEL       := preload("res://addons/go_build/uv/go_build_uv_panel.gd")
 const _VC_PAINTER     := preload(
 		"res://addons/go_build/vertex_paint/go_build_vertex_painter.gd")
+const _BRUSH          := preload("res://addons/go_build/core/go_build_brush.gd")
+const _SCULPT_BRUSH   := preload("res://addons/go_build/core/go_build_sculpt_brush.gd")
 const _VC_BRUSH       := preload(
 		"res://addons/go_build/vertex_paint/go_build_vertex_paint_brush.gd")
 const _SHORTCUTS      := preload("res://addons/go_build/core/go_build_shortcuts.gd")

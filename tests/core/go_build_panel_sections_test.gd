@@ -35,7 +35,7 @@ func test_panel_shows_the_sections_of_the_mode() -> void:
 	assert_array(_titles(panel)).not_contains(["Vertex", "Face"])
 	node.switch_mode(SelectionManager.Mode.FACE)
 	assert_array(_titles(panel)).contains(
-			["Face", "Face Texture", "Face UV", "Surface", "Materials"])
+			["Face", "Displacement", "Face Texture", "Face UV", "Surface", "Materials"])
 	assert_array(_titles(panel)).not_contains(["Create Shape", "Object", "Edge"])
 	panel.set_target(null)
 	assert_array(_titles(panel)).contains(["Create Shape", "Object"])
@@ -92,3 +92,25 @@ func test_justify_puts_the_texture_at_the_side() -> void:
 	TextureAxes.justify(mesh, [0], Vector2(0.5, 0.5))
 	assert_vector(TextureAxes._uv_bounds(mesh, [0]).get_center()) \
 			.is_equal_approx(Vector2.ONE * 0.5, Vector2.ONE * 0.0001)
+
+
+func test_sculpting_needs_a_displaced_face_and_a_mode_with_its_section() -> void:
+	var panel: GoBuildPanel = auto_free(GoBuildPanel.new())
+	add_child(panel)
+	var drawer: GoBuildDisplaceDrawer = panel.displace_drawer
+	var node: GoBuildMeshInstance = _node()
+	node.go_build_mesh.rebuild_edges()
+	panel.set_target(node)
+	assert_bool(drawer._sculpt_toggle.disabled).is_true()
+	DisplaceOperation.set_level(node.go_build_mesh, [0] as Array[int], 2)
+	panel._update_ops_buttons()
+	assert_bool(drawer._sculpt_toggle.disabled).is_false()
+	drawer.set_sculpting(true)
+	assert_bool(drawer.is_sculpting()).is_true()
+	node.switch_mode(SelectionManager.Mode.VERTEX)
+	assert_bool(drawer.is_sculpting()).is_false()
+	node.switch_mode(SelectionManager.Mode.FACE)
+	drawer.set_sculpting(true)
+	DisplaceOperation.set_level(node.go_build_mesh, [0] as Array[int], 0)
+	panel._update_ops_buttons()
+	assert_bool(drawer.is_sculpting()).is_false()

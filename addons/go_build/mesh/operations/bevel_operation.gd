@@ -23,6 +23,7 @@ class_name BevelOperation
 extends RefCounted
 
 const _FACE_SCRIPT := preload("res://addons/go_build/mesh/go_build_face.gd")
+const _DISPLACEMENT_SCRIPT := preload("res://addons/go_build/mesh/go_build_displacement.gd")
 const _EDGE_SCRIPT := preload("res://addons/go_build/mesh/go_build_edge.gd")
 const _MESH_SCRIPT := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _HE_GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge_graph.gd")
@@ -510,6 +511,7 @@ static func _update_faces(
 			continue
 		var face: GoBuildFace = mesh.faces[fi]
 		var old: GoBuildFace = face.clone()
+		GoBuildDisplacement.hold(face)
 		var has_uvs: bool = old.uvs.size() == half_edges.size()
 		var has_uv2s: bool = old.uv2s.size() == half_edges.size()
 		face.vertex_indices.clear()

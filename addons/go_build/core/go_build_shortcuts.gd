@@ -182,6 +182,7 @@ func _handle_face(key: InputEventKey) -> bool:
 		KEY_MASK_SHIFT | KEY_O: _panel.trigger("collapse")
 		KEY_MASK_SHIFT | KEY_T: _panel.trigger("apply")
 		KEY_MASK_SHIFT | KEY_R: _panel.show_material_tools()
+		KEY_MASK_ALT | KEY_B:   _panel.trigger("bridge_faces")
 		KEY_MASK_ALT | KEY_D:   _panel.trigger("slice")
 		KEY_MASK_ALT | KEY_N:   _panel.trigger("separate")
 		KEY_MASK_ALT | KEY_X:   _panel.trigger_extrude_along_path()
@@ -227,6 +228,7 @@ func _handle_edge(key: InputEventKey) -> bool:
 		KEY_I:                _panel.trigger("snap")
 		KEY_MASK_ALT | KEY_L: _panel.trigger_snap_corner()
 		KEY_MASK_ALT | KEY_B: _panel.trigger_bridge_steps()
+		KEY_MASK_ALT | KEY_M: _panel.trigger("merge_to_last")
 		KEY_C:                _panel.trigger("connect")
 		KEY_H:                _panel.trigger_hard_edge()
 		KEY_J:                _panel.trigger_soft_edge()
@@ -305,16 +307,21 @@ func _handle_nodes(key: InputEventKey) -> bool:
 	if not panel_takes_keys() or _plugin.is_tool_active() or (_edited_node != null
 			and not _mode_takes_keys(SelectionManager.Mode.OBJECT)):
 		return false
+	var action: StringName = &""
 	match key.get_keycode_with_modifiers():
 		KEY_PAGEDOWN when GoBuildDrop.can_drop():
-			return _panel.trigger_on_nodes(&"drop")
-		KEY_M when _edited_node == null: return _panel.trigger_on_nodes(&"merge")
-		KEY_END:                return _panel.trigger_on_nodes(&"center")
-		KEY_MASK_ALT | KEY_N:   return _panel.trigger_on_nodes(&"separate")
-		KEY_MASK_SHIFT | KEY_L: return _panel.trigger_on_nodes(&"flip_sideways")
-		KEY_MASK_SHIFT | KEY_I: return _panel.trigger_on_nodes(&"flip_upright")
-		KEY_MASK_SHIFT | KEY_N: return _panel.trigger_on_nodes(&"flip_normals")
-		KEY_MASK_SHIFT | KEY_O: return _panel.trigger_on_nodes(&"select_alike")
+			action = &"drop"
+		KEY_MASK_SHIFT | KEY_PAGEDOWN when GoBuildDrop.can_drop():
+			action = &"lay_flat"
+		KEY_M when _edited_node == null: action = &"merge"
+		KEY_END:                action = &"center"
+		KEY_MASK_ALT | KEY_N:   action = &"separate"
+		KEY_MASK_SHIFT | KEY_L: action = &"flip_sideways"
+		KEY_MASK_SHIFT | KEY_I: action = &"flip_upright"
+		KEY_MASK_SHIFT | KEY_N: action = &"flip_normals"
+		KEY_MASK_SHIFT | KEY_O: action = &"select_alike"
+	if action != &"":
+		return _panel.trigger_on_nodes(action)
 	return _handle_object_mode(key)
 
 

@@ -34,11 +34,14 @@ const _MIRROR_SCRIPT_G      := \
 const _DEBUG_SCRIPT_G       := preload("res://addons/go_build/core/go_build_debug.gd")
 const _EDGE_MERGE_SCRIPT_G  := \
 		preload("res://addons/go_build/mesh/operations/edge_merge_operation.gd")
+const _CLEANUP_SCRIPT_G     := \
+		preload("res://addons/go_build/mesh/operations/cleanup_operation.gd")
 const _UNDO_SPIN_SCRIPT_G   := preload("res://addons/go_build/core/go_build_undo_spin_box.gd")
 
 # Widgets — exposed for tests where useful.
 var _delete_btn:    Button    = null
 var _weld_btn:      Button    = null
+var _cleanup_btn:   Button    = null
 var _clip_btn:      Button    = null
 var _mirror_btn:    Button    = null
 var _cull_check:    CheckBox  = null
@@ -84,6 +87,13 @@ func _ready() -> void:
 	_weld_btn.pressed.connect(_on_weld_pressed)
 	general_grid.add_child(_weld_btn)
 	_register_op(_weld_btn, _cond_has_mesh, true)
+
+	_cleanup_btn = _op_button("Clean Up",
+		"Remove what the whole mesh cannot use: faces without any area or whose outline\n"
+		+ "crosses itself, and vertices without a face.  Tells how many there were.")
+	_cleanup_btn.pressed.connect(trigger_clean_up)
+	general_grid.add_child(_cleanup_btn)
+	_register_op(_cleanup_btn, _cond_has_mesh, true)
 
 	_clip_btn = _op_button("Clip",
 		"Slice the mesh along a line drawn over it (Shift+X).\n"
@@ -672,6 +682,22 @@ func _on_weld_pressed() -> void:
 		GoBuildDebug.log("[WeldMesh] merged=%d verts, removed=%d faces, manifold=%s" \
 			% [report["vertices_merged"], report["faces_removed"], str(report["is_manifold"])])
 	_run_op("Weld Mesh", op)
+
+
+## Remove the bad faces and the unused vertices of the mesh.
+func trigger_clean_up() -> void:
+	if _spread(trigger_clean_up, true):
+		return
+	if _plugin == null or not _cond_has_mesh():
+		return
+	var mesh: GoBuildMesh = _target.go_build_mesh
+	var bad: int = CleanupOperation.find_bad_faces(mesh).size()
+	var unused: int = CleanupOperation.count_unused_vertices(mesh)
+	if bad == 0 and unused == 0:
+		_tell("Nothing to clean up in %s." % _target.name)
+		return
+	_run_op("Clean Up Mesh", CleanupOperation.apply)
+	_tell("Removed %d bad faces and %d unused vertices from %s." % [bad, unused, _target.name])
 
 
 ## Arm the interactive clip tool.  Each clip is its own undo step.

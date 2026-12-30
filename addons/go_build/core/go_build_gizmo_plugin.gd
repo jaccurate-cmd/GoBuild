@@ -131,6 +131,9 @@ var show_vertex_normals: bool = false
 ## Set by plugin.gd when paint mode is active.
 var show_vertex_colors: bool = false
 
+## Set by plugin.gd while the sculpt brush is in use.
+var is_sculpting: bool = false
+
 ## Length of normal-visualiser lines in local mesh units (before gizmo scaling).
 var normal_display_length: float = 0.3
 

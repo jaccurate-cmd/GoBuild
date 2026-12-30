@@ -281,11 +281,19 @@ static func nearest_face_hit(
 	var best_t: float = INF
 	var is_best_away: bool = false
 	var bounds: Array[AABB] = gbm.get_face_bounds()
+	var displaced: GoBuildDisplacedFaces = gbm.get_displaced()
 	for idx: int in gbm.faces.size():
 		if bounds[idx].intersects_ray(ray_origin, ray_dir) == null:
 			continue
 		var face: GoBuildFace = gbm.faces[idx]
 		if face.vertex_indices.size() < 3 or face.hidden:
+			continue
+		if face.is_displaced():
+			var at: float = displaced.cast(idx, ray_origin, ray_dir, cull_backfaces)
+			if at >= 0.0 and at < best_t:
+				best_t = at
+				best_idx = idx
+				is_best_away = false
 			continue
 		if cull_backfaces and ray_dir.dot(gbm.compute_face_normal(face)) >= 0.0:
 			continue

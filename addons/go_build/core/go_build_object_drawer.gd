@@ -78,6 +78,10 @@ func _ready() -> void:
 			"Drop the selected nodes onto what is below them (Page Down).\n"
 			+ "They are raised if they are partly sunk into it.",
 			_on_drop_pressed, _cond_any_node)
+		_add_button(grid, "Lay Flat",
+			"Turn the selected nodes so that their underside lies flat on what it faces,\n"
+			+ "such as a slope or a wall, or else on what is below them (Shift+Page Down).",
+			_on_lay_flat_pressed, _cond_any_node)
 	_add_boolean_controls(grid)
 	_add_copy_controls()
 
@@ -271,6 +275,13 @@ func _on_drop_pressed() -> void:
 		# While a boolean is previewed, the nodes do not show their own meshes.
 		_on_cancel_pressed()
 		GoBuildDrop.drop_nodes(
+				_selected_nodes(), EditorInterface.get_edited_scene_root(), _plugin.get_undo_redo())
+
+
+func _on_lay_flat_pressed() -> void:
+	if _plugin != null:
+		_on_cancel_pressed()
+		GoBuildDrop.lay_flat(
 				_selected_nodes(), EditorInterface.get_edited_scene_root(), _plugin.get_undo_redo())
 
 

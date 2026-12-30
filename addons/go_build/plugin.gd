@@ -39,6 +39,8 @@ const _PANEL_SCRIPT         := preload("res://addons/go_build/core/go_build_pane
 const _UV_PANEL_SCRIPT      := preload("res://addons/go_build/uv/go_build_uv_panel.gd")
 const _VC_PAINTER_SCRIPT   := preload(
 		"res://addons/go_build/vertex_paint/go_build_vertex_painter.gd")
+const _SCULPT_BRUSH_SCRIPT := preload(
+		"res://addons/go_build/core/go_build_sculpt_brush.gd")
 const _PAINT_BRUSH_SCRIPT := preload(
 		"res://addons/go_build/vertex_paint/go_build_vertex_paint_brush.gd")
 const _CONTROLLER_SCRIPT    := preload(
@@ -99,6 +101,7 @@ var _panel_scroll: ScrollContainer               = null
 var _uv_panel: GoBuildUvPanel                    = null
 var _vc_painter: GoBuildVertexPainter            = null
 var _paint_brush: GoBuildVertexPaintBrush        = null
+var _sculpt_brush: GoBuildSculptBrush            = null
 var _project_settings: GoBuildProjectSettings    = null
 var _edited_node: GoBuildMeshInstance            = null
 ## See [method _edit_selected].
@@ -215,6 +218,10 @@ func _enter_tree() -> void:
 	_paint_brush = _PAINT_BRUSH_SCRIPT.new()
 	_paint_brush.setup(self, _vc_painter)
 	_paint_brush.stroke_starting.connect(_panel.end_previews)
+
+	_sculpt_brush = _SCULPT_BRUSH_SCRIPT.new()
+	_sculpt_brush.setup(self, _panel.displace_drawer)
+	_sculpt_brush.stroke_starting.connect(_panel.end_previews)
 
 	_gizmo_plugin = _GIZMO_PLUGIN_SCRIPT.new()
 	_gizmo_plugin.setup(self)
@@ -709,54 +716,10 @@ func _input(event: InputEvent) -> void:
 							update_overlays()
 							get_viewport().set_input_as_handled()
 							return
-	# Route events to the paint brush when it's in resize mode (CAPTURED mouse).
-	# Under MOUSE_MODE_CAPTURED, _forward_3d_gui_input stops receiving events,
-	# so the global _input handler must route them instead.
-	# Also intercept Alt+S / Alt+D key presses in paint mode here so they
-	# never reach the editor's built-in shortcuts (e.g. S = nav).
-	# Also intercept Alt+Q/W/E/R to toggle RGBA channel masks,
-	# and Alt+1–5 to select target channel.
-	if _paint_brush != null and _vc_painter != null and _vc_painter.is_paint_mode():
-		if event is InputEventKey:
-			var key := event as InputEventKey
-			if key.pressed and not key.echo and key.alt_pressed:
-				var handled := true
-				match key.keycode:
-					KEY_Q: _vc_painter.toggle_channel_r()
-					KEY_W: _vc_painter.toggle_channel_g()
-					KEY_E: _vc_painter.toggle_channel_b()
-					KEY_R: _vc_painter.toggle_channel_a()
-					KEY_T: _vc_painter.toggle_isolate()
-					KEY_1: _vc_painter.select_target_channel(0)
-					KEY_2: _vc_painter.select_target_channel(1)
-					KEY_3: _vc_painter.select_target_channel(2)
-					KEY_4: _vc_painter.select_target_channel(3)
-					KEY_5: _vc_painter.select_target_channel(4)
-					_: handled = false
-				if not handled and (key.keycode == KEY_S or key.keycode == KEY_D):
-					var vp: SubViewport = EditorInterface.get_editor_viewport_3d(0)
-					var camera: Camera3D = vp.get_camera_3d() if vp != null else null
-					if camera != null and _edited_node != null:
-						var result: int = _paint_brush.handle_input(camera, event, _edited_node)
-						if result != 0:
-							update_overlays()
-							get_viewport().set_input_as_handled()
-							return
-					handled = true
-				if handled:
-					get_viewport().set_input_as_handled()
-					return
-		if _paint_brush.is_resizing():
-			if event is InputEventMouseMotion or event is InputEventMouseButton or event is InputEventKey:
-				if _edited_node != null and _vc_painter != null:
-					var vp: SubViewport = EditorInterface.get_editor_viewport_3d(0)
-					var camera: Camera3D = vp.get_camera_3d() if vp != null else null
-					if camera != null:
-						var result: int = _paint_brush.handle_input(camera, event, _edited_node)
-						if result != 0:
-							update_overlays()
-							get_viewport().set_input_as_handled()
-							return
+	if _route_to_brush(event):
+		update_overlays()
+		get_viewport().set_input_as_handled()
+		return
 	if _input_controller == null:
 		return
 	if _input_controller.handle_global_input(event):
@@ -856,7 +819,7 @@ func is_tool_active() -> bool:
 			or (_line_tool != null and _line_tool.is_active()) \
 			or (_cut_controller != null and _cut_controller.is_active()) \
 			or (_drag_controller != null and _drag_controller.is_active()) \
-			or (_vc_painter != null and _vc_painter.is_paint_mode())
+			or _brush_in_use() != null
 
 
 func _on_editor_focus_regained() -> void:
@@ -1021,14 +984,17 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 			return result
 		if event is InputEventMouse:
 			return 0   # Moves the camera.  A click must not select anything meanwhile.
-	# Vertex paint brush intercepts LMB when paint mode is active.
-	# When the brush is in resize mode (MOUSE_MODE_CAPTURED), events are routed
+	# A brush intercepts LMB while it is in use.
+	# When it is in resize mode (MOUSE_MODE_CAPTURED), events are routed
 	# through the global _input() handler instead — skip here to avoid conflicts.
-	if _paint_brush != null and _vc_painter != null and _vc_painter.is_paint_mode():
-		if not _paint_brush.is_resizing():
-			var brush_result: int = _handle_paint_brush(camera, event)
-			if brush_result != 0:
-				return brush_result
+	var brush: GoBuildBrush = _brush_in_use()
+	if brush != null and not brush.is_resizing():
+		var brush_result: int = brush.handle_input(camera, event, _edited_node)
+		# Also when it does not take the event, so that the cursor follows the mouse.
+		if brush_result != 0 or event is InputEventMouseMotion:
+			update_overlays()
+		if brush_result != 0:
+			return brush_result
 	if _edited_node == null:
 		return 0
 	# Ahead of the shortcuts, because their keys mean something else outside the tools.  All
@@ -1121,123 +1087,54 @@ func _draw_shape_draw_overlay(overlay: Control) -> void:
 # Brush cursor overlay
 # ---------------------------------------------------------------------------
 
-## Draw the brush cursor circle at the hit point showing the brush radius.
-## When the ray doesn't hit the mesh, draws a simpler circle at the mouse
-## position with a fixed screen-space size so the cursor is always visible.
 func _draw_brush_cursor_overlay(overlay: Control) -> void:
-	if _vc_painter == null or not _vc_painter.is_paint_mode():
-		return
-	if _paint_brush == null:
-		return
-	if _edited_node == null:
-		return
-	var draw_pos: Vector2 = _paint_brush.get_mouse_2d_pos()
-	if draw_pos == Vector2.INF:
-		draw_pos = _paint_brush.get_cursor_screen_pos()
-	if draw_pos == Vector2.INF:
-		return
-	var world_pos: Vector3 = _paint_brush.get_cursor_world_pos()
-	var vp: SubViewport = EditorInterface.get_editor_viewport_3d(0)
-	if vp == null:
-		return
-	var camera: Camera3D = vp.get_camera_3d()
-	if camera == null:
-		return
-	if world_pos == Vector3.INF:
-		var radius: float = _vc_painter.get_brush_radius()
-		var fallback_radius: float = radius * 20.0
-		fallback_radius = clampf(fallback_radius, 4.0, 60.0)
-		overlay.draw_arc(draw_pos, fallback_radius, 0.0, TAU, 64,
-			Color(1.0, 1.0, 1.0, 0.35), 1.0, true)
-		var fb_inner: float = fallback_radius * _brush_ring_fraction()
-		if fb_inner > 1.0:
-			overlay.draw_arc(draw_pos, fb_inner, 0.0, TAU, 64,
-					Color(1.0, 0.85, 0.35, 0.35), 1.0, true)
-		_draw_paint_mode_info(overlay)
-		return
-	var radius: float = _vc_painter.get_brush_radius()
-	var local_radius: float = GoBuildVertexPaintBrush.local_radius(_edited_node, radius)
-	var local_hit: Vector3 = _edited_node.to_local(world_pos)
-	var offset_local: Vector3 = local_hit + Vector3(local_radius, 0.0, 0.0)
-	var offset_world: Vector3 = _edited_node.to_global(offset_local)
-	var center_screen: Vector2 = camera.unproject_position(world_pos)
-	var offset_screen: Vector2 = camera.unproject_position(offset_world)
-	var screen_radius: float = (offset_screen - center_screen).length()
-	screen_radius = clampf(screen_radius, 4.0, 400.0)
-	var color: Color = Color(1.0, 1.0, 1.0, 0.7)
-	overlay.draw_arc(draw_pos, screen_radius, 0.0, TAU, 64, color, 1.5, true)
-	var inner_radius: float = screen_radius * _brush_ring_fraction()
-	if inner_radius > 1.0:
-		overlay.draw_arc(draw_pos, inner_radius, 0.0, TAU, 64,
-				Color(1.0, 0.85, 0.35, 0.55), 1.0, true)
-	# Paint mode info label.
-	_draw_paint_mode_info(overlay)
-
-
-## The size of the inner circle of the brush cursor: the part that paints at full strength, or
-## the strength while that is adjusted.
-func _brush_ring_fraction() -> float:
-	return _vc_painter.get_brush_strength() if _paint_brush.is_resizing_strength() \
-			else _vc_painter.get_brush_hardness()
-
-
-## Draw the paint mode info overlay (bottom-left of viewport).
-func _draw_paint_mode_info(overlay: Control) -> void:
-	if _vc_painter == null or not _vc_painter.is_paint_mode():
-		return
-	var font: Font = ThemeDB.fallback_font
-	var fsize: int = 12
-	var m: float = 8.0
-	var blend_names: Dictionary = {
-		0: "Mix", 1: "Add", 2: "Subtract", 3: "Multiply",
-	}
-	var blend_id: int = _vc_painter.get_blend_mode()
-	var blend_name: String = blend_names.get(blend_id, "Mix")
-	var radius_str: String = "R: %.2f" % _vc_painter.get_brush_radius()
-	var strength_str: String = "S: %.0f%%" % (_vc_painter.get_brush_strength() * 100.0)
-	var line1: String = "Paint | %s | %s | %s | H: %.0f%%" % [
-			blend_name, radius_str, strength_str, _vc_painter.get_brush_hardness() * 100.0]
-	if _vc_painter.is_limited_to_selection():
-		line1 += " | Whole mesh, nothing selected" \
-				if _edited_node == null or _edited_node.selection.is_empty() \
-				else " | Only selected"
-	var line2: String = "Alt+Click=Eyedropper  Alt+S=Size  Alt+D=Strength  Shift+A=Cycle Blend"
-	var line3: String = "Alt+Q/W/E/R=Channels  Alt+T=Isolate  Alt+1-5=Target"
-	var y: float = overlay.size.y - m - 18.0 - 18.0 - 18.0
-	overlay.draw_string(font, Vector2(m + 1.0, y + 1.0), line1,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.0, 0.0, 0.0, 0.55))
-	overlay.draw_string(font, Vector2(m, y), line1,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.65, 1.0, 0.65, 0.90))
-	overlay.draw_string(font, Vector2(m + 1.0, y + 18.0 + 1.0), line2,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.0, 0.0, 0.0, 0.55))
-	overlay.draw_string(font, Vector2(m, y + 18.0), line2,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.65, 0.85, 1.0, 0.75))
-	overlay.draw_string(font, Vector2(m + 1.0, y + 36.0 + 1.0), line3,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.0, 0.0, 0.0, 0.55))
-	overlay.draw_string(font, Vector2(m, y + 36.0), line3,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.65, 0.85, 1.0, 0.75))
+	var brush: GoBuildBrush = _brush_in_use()
+	var camera: Camera3D = view_camera()
+	if brush != null and _edited_node != null and camera != null:
+		brush.draw_cursor(overlay, camera, _edited_node)
 
 
 # ---------------------------------------------------------------------------
-# Vertex paint brush input handling — delegates to GoBuildVertexPaintBrush
+# Brushes
 # ---------------------------------------------------------------------------
 
-## Handle mouse events for the vertex paint brush.
-## Returns non-zero if the event was consumed.
-func _handle_paint_brush(camera: Camera3D, event: InputEvent) -> int:
-	if _edited_node == null or _paint_brush == null or _vc_painter == null:
-		return 0
-	if not _vc_painter.is_paint_mode():
-		_paint_brush.clear_cursor()
-		return 0
-	var result: int = _paint_brush.handle_input(camera, event, _edited_node)
-	# Always refresh the overlay in paint mode so the cursor circle updates
-	# even when the brush doesn't consume the event (hovering without painting).
-	if event is InputEventMouseMotion:
-		update_overlays()
-	if result != 0:
-		update_overlays()
-	return result
+## The brush that takes the mouse now, or [code]null[/code].
+func _brush_in_use() -> GoBuildBrush:
+	for brush: GoBuildBrush in [_paint_brush, _sculpt_brush]:
+		if brush != null and brush.is_on():
+			return brush
+	return null
+
+
+## Called by the Displacement drawer when Sculpt is turned on or off.
+func on_sculpting_changed(is_sculpting: bool) -> void:
+	if is_sculpting and _vc_painter != null:
+		_vc_painter.stop_painting()
+	if _gizmo_plugin != null:
+		_gizmo_plugin.is_sculpting = is_sculpting
+	if _edited_node != null:
+		_edited_node.partners.update_gizmos()
+	update_overlays()
+
+
+## Give the brush its keys before they reach the editor's built-in shortcuts (e.g. S = nav), and
+## all events while its size is changed.  The captured mouse (MOUSE_MODE_CAPTURED) stops
+## _forward_3d_gui_input from receiving them.  Returns whether the event was consumed.
+func _route_to_brush(event: InputEvent) -> bool:
+	var brush: GoBuildBrush = _brush_in_use()
+	if brush == null or not (event is InputEventKey or event is InputEventMouse):
+		return false
+	var key := event as InputEventKey
+	var is_press: bool = key != null and key.pressed and not key.echo
+	if is_press and brush.handle_shortcut(key):
+		return true
+	var is_size_key: bool = is_press and key.alt_pressed and key.keycode in [KEY_S, KEY_D]
+	if not (is_size_key or brush.is_resizing()):
+		return false
+	var camera: Camera3D = view_camera()
+	var is_taken: bool = camera != null and _edited_node != null \
+			and brush.handle_input(camera, event, _edited_node) != 0
+	return is_size_key or is_taken
 
 
 func _draw_material_drag_hint(overlay: Control) -> void:

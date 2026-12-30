@@ -128,6 +128,8 @@ func _redraw() -> void:
 	_scales = _scales_at(cam, _positions)
 	var cam_forward: Vector3 = -cam.global_basis.z.normalized() if cam != null else Vector3.BACK
 
+	# Nothing is to cover what is painted or sculpted.
+	var is_brushed: bool = plugin.show_vertex_colors or plugin.is_sculpting
 	var open_mat: Material = null
 	var unjoined_mat: Material = null
 	if _should_style_open_edges(sel):
@@ -165,7 +167,7 @@ func _redraw() -> void:
 					cam_forward, open_mat, unjoined_mat)
 			_draw_face_centres(gbm, sel, cam, plugin.mat_face_normal,
 					plugin.mat_face_fill if plugin.selection_options.tint_faces \
-					and not plugin.show_vertex_colors else null)
+					and not is_brushed else null)
 
 	if had_legend != [shows_open_edges, shows_unjoined_edges]:
 		plugin.request_redraw()
@@ -180,7 +182,7 @@ func _redraw() -> void:
 	# Not while painting, when it cannot be dragged and would cover the colours.
 	# Those of partners are the handles of the node that leads them.
 	if sel.get_mode() != SelectionManager.Mode.OBJECT and node.partners.has_selection() \
-			and not node.partners.is_led and not plugin.show_vertex_colors:
+			and not node.partners.is_led and not is_brushed:
 		var centroid: Vector3 = GoBuildTransformHelpers.selection_center(node)
 		if centroid.is_finite():
 			_draw_transform_handles(node.global_transform * centroid, cam, plugin)
@@ -548,6 +550,8 @@ func _draw_face_centres(
 	var pts_normal := PackedVector3Array()
 	var ids_normal := PackedInt32Array()
 	var fill_verts := PackedVector3Array()
+	var to_world: Transform3D = _from_world.affine_inverse()
+	var displaced: GoBuildDisplacedFaces = gbm.get_displaced()
 
 	var id_offset: int = gbm.vertices.size()
 
@@ -556,7 +560,9 @@ func _draw_face_centres(
 		if face.vertex_indices.size() < 3 or face.hidden:
 			continue
 
-		if sel.is_face_selected(idx):
+		if sel.is_face_selected(idx) and face.is_displaced():
+			fill_verts.append_array(to_world * gbm.face_corners(idx, displaced))
+		elif sel.is_face_selected(idx):
 			for tri: Array in gbm.face_triangles(idx):
 				for li: int in tri:
 					fill_verts.append(_positions[face.vertex_indices[li]])

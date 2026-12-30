@@ -471,6 +471,8 @@ func apply_operation(
 ## Execute [param operation] and rebake. Called by the undo/redo system.
 func _do_operation(operation: Callable) -> void:
 	own_mesh()
+	if go_build_mesh != null:
+		go_build_mesh.settle_displacements()   # Dragging moves corners without telling.
 	operation.call()
 	if auto_uv_mode != GoBuildFace.UvMode.NONE:
 		_apply_auto_uv()

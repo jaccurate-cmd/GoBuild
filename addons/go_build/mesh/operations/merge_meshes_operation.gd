@@ -43,6 +43,7 @@ static func apply(mesh: GoBuildMesh, source: GoBuildMesh, transform: Transform3D
 
 ## Like [method apply], but joins nothing and leaves the mesh's edges out of date.
 static func append(mesh: GoBuildMesh, source: GoBuildMesh, transform: Transform3D) -> void:
+	source.settle_displacements()   # They are taken from where the corners were last.
 	var first: int = mesh.vertices.size()
 	for vertex: Vector3 in source.vertices:
 		mesh.vertices.append(transform * vertex)

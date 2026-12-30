@@ -106,7 +106,6 @@ static func find_placement(
 		result.parent = best_node
 		# Compute world-space hit point from the closest face.
 		var gbm: GoBuildMesh = best_node.go_build_mesh
-		var face: GoBuildFace = gbm.faces[best_face_idx]
 		var gt: Transform3D = best_node.global_transform
 		var inv_gt: Transform3D = gt.affine_inverse()
 		var local_from: Vector3 = inv_gt * ray_from
@@ -114,10 +113,11 @@ static func find_placement(
 		# Test each rendered triangle to find the exact hit point.
 		var best_local_t: float = INF
 		var best_face_normal: Vector3 = Vector3.UP
-		for tri: Array in gbm.face_triangles(best_face_idx):
-			var v0: Vector3 = gbm.vertices[face.vertex_indices[tri[0]]]
-			var v1: Vector3 = gbm.vertices[face.vertex_indices[tri[1]]]
-			var v2: Vector3 = gbm.vertices[face.vertex_indices[tri[2]]]
+		var corners: PackedVector3Array = gbm.face_corners(best_face_idx)
+		for i: int in range(0, corners.size(), 3):
+			var v0: Vector3 = corners[i]
+			var v1: Vector3 = corners[i + 1]
+			var v2: Vector3 = corners[i + 2]
 			var t: float = PickingHelper.ray_triangle_intersect(
 					local_from, local_dir, v0, v1, v2)
 			if t >= 0.0 and t < best_local_t:

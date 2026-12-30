@@ -249,6 +249,22 @@ func test_merge_edges_moves_endpoints_to_the_midpoint() -> void:
 	assert_bool(found).is_true()
 
 
+func test_merge_edges_can_stay_where_the_second_one_is() -> void:
+	for swap: bool in [false, true]:
+		var mesh := _make_gapped_quads()
+		var edges: Array[int] = [mesh.find_edge(1, 2), mesh.find_edge(4, 7)]
+		if swap:
+			edges.reverse()
+		var last: GoBuildEdge = mesh.edges[edges[1]]
+		var places: Array[Vector3] = [mesh.vertices[last.vertex_a], mesh.vertices[last.vertex_b]]
+		assert_bool(EdgeMergeOperation.merge_edges(mesh, edges, 1.0)).is_true()
+		var shared: Array = mesh.edges.filter(func(edge: GoBuildEdge) -> bool:
+				return edge.face_indices.size() == 2)
+		assert_int(shared.size()).is_equal(1)
+		assert_bool(places.has(mesh.vertices[shared[0].vertex_a])).is_true()
+		assert_bool(places.has(mesh.vertices[shared[0].vertex_b])).is_true()
+
+
 func test_merge_edges_leaves_the_result_manifold() -> void:
 	var mesh := _make_gapped_quads()
 	EdgeMergeOperation.merge_edges(mesh, [mesh.find_edge(1, 2), mesh.find_edge(4, 7)])

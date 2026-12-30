@@ -10,7 +10,7 @@
 ##   - Call [method GoBuildDrawer.refresh_buttons] on selection-changed events.
 @tool
 class_name GoBuildFaceDrawer
-extends GoBuildDrawer
+extends GoBuildBridgeDrawer
 
 ## [method is_previewing] returns something else now.
 signal preview_changed
@@ -20,10 +20,13 @@ const _FACE_SCRIPT_F           := preload("res://addons/go_build/mesh/go_build_f
 const _MESH_SCRIPT_F           := preload("res://addons/go_build/mesh/go_build_mesh.gd")
 const _SEL_MGR_SCRIPT_F       := preload("res://addons/go_build/core/selection_manager.gd")
 const _MESH_INST_SCRIPT_F     := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
-const _DRAWER_SCRIPT_F        := preload("res://addons/go_build/core/go_build_drawer.gd")
+const _DRAWER_SCRIPT_F        := preload("res://addons/go_build/core/go_build_bridge_drawer.gd")
 const _PARAM_PREVIEW_SCRIPT_F := preload("res://addons/go_build/core/go_build_param_preview.gd")
 const _EXTRUDE_SCRIPT_F       := \
 		preload("res://addons/go_build/mesh/operations/extrude_operation.gd")
+const _BRIDGE_SCRIPT_F        := \
+		preload("res://addons/go_build/mesh/operations/bridge_operation.gd")
+const _MESH_PAIR_SCRIPT_F := preload("res://addons/go_build/core/go_build_mesh_pair.gd")
 const _INSET_SCRIPT_F         := \
 		preload("res://addons/go_build/mesh/operations/inset_operation.gd")
 const _SUBDIVIDE_SCRIPT_F     := \
@@ -60,6 +63,7 @@ const _THICKEN_DEFAULT: float = 0.1
 # Buttons — exposed for tests.
 var _extrude_btn:   Button = null
 var _along_path_btn: Button = null
+var _bridge_btn:    Button = null
 var _inset_btn:     Button = null
 var _inset_rings_spin: SpinBox = null
 var _inset_separate_check: CheckBox = null
@@ -106,6 +110,15 @@ func _ready() -> void:
 	_along_path_btn.pressed.connect(_on_along_path_pressed)
 	grid.add_child(_along_path_btn)
 	_register_op(_along_path_btn, _cond_face_any)
+
+	_bridge_btn = _op_button("Bridge",
+		"Connect two groups of selected faces, such as with a tunnel through a wall or a\n"
+		+ "beam between two blocks (Alt+B).  The faces make way for it, but loose sheets stay.\n"
+		+ "Drag sets the curve, the wheel the steps, Alt+wheel the twist.\n"
+		+ "Faces of two meshes are bridged too, which makes them one node.")
+	_bridge_btn.pressed.connect(trigger_bridge_faces)
+	grid.add_child(_bridge_btn)
+	_register_op(_bridge_btn, _cond_bridge)
 
 	_inset_btn = _op_button("Inset",
 		"Put a border of even width around selected face(s) (Shift+I).  Faces that\n"
@@ -227,6 +240,7 @@ func _ready() -> void:
 
 	_inset_rings_spin = _add_spin_box(grid, "Inset rings:", 0, 32, 1,
 			"Extra rings in the border of an inset.  0 = one plain border.")
+	_add_bridge_controls(grid)
 	_slice_x_spin = _add_spin_box(grid, "Slice pieces:", 1, 64, 1,
 			"Pieces along the first edge of the first selected face.")
 	_slice_y_spin = _add_spin_box(grid, "Slice across:", 1, 64, 1,
@@ -257,6 +271,33 @@ func _exit_tree() -> void:
 ## Equivalent to pressing the Extrude button.
 func trigger_extrude() -> void:
 	_on_extrude_pressed()
+
+
+## Connect two groups of selected faces, or one on each of two meshes.
+func trigger_bridge_faces() -> void:
+	var nodes: Array[GoBuildMeshInstance] = []
+	if _cond_bridge():
+		nodes = _pair(GoBuildMeshPair.count_face_groups)
+	if not nodes.is_empty():
+		_preview_bridge_between(nodes, "Bridge Faces")
+		return
+	if _spread(trigger_bridge_faces):
+		return
+	if _plugin == null or not _cond_face_multiple():
+		return
+	var node: GoBuildMeshInstance = _target
+	var faces: Array[int] = node.selection.get_selected_faces()
+	var problem: String = BridgeOperation.find_face_problem(node.go_build_mesh, faces)
+	if problem != "":
+		push_warning("GoBuild: cannot bridge. " + problem)
+		return
+	var new_faces: Array[int] = []
+	var preview: GoBuildParamPreview = _new_bridge_preview("Bridge Faces")
+	preview.apply_fn       = func(curve: float) -> void:
+		new_faces.assign(BridgeOperation.apply_to_faces(node.go_build_mesh, faces,
+				int(_bridge_steps_spin.value), curve, int(_bridge_twist_spin.value)))
+	preview.post_commit_fn = _make_select_faces_fn(node, new_faces)
+	_begin_preview(preview)
 
 
 ## Equivalent to pressing the Along Path button.
@@ -400,6 +441,12 @@ func trigger_unhide() -> void:
 func _cond_sheet() -> bool:
 	return _cond_face_any() and not ThickenOperation.sheet_faces(
 			_target.go_build_mesh, _target.selection.get_selected_faces()).is_empty()
+
+
+## Also with faces on two meshes.
+func _cond_bridge() -> bool:
+	return _target != null and _target.selection.get_mode() == SelectionManager.Mode.FACE \
+			and _target.partners.count_selected() >= 2
 
 
 func _cond_hidden() -> bool:

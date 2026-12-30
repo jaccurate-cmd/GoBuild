@@ -50,7 +50,7 @@ func release() -> void:
 		if not _fits(fitted):
 			_lean(fitted)
 		if _fits(fitted):
-			face.copy_settings_from(fitted)
+			face.copy_look_from(fitted)
 
 
 ## Lean the axes of [param face] out of its plane, which a bent face needs.

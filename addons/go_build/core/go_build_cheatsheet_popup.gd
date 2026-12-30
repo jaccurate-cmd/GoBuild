@@ -208,6 +208,15 @@ static func _get_sections() -> Array[Dictionary]:
 		]
 	})
 	sections.append({
+		title = "── Sculpt (Displacement) ──",
+		rows = [
+			{key = "LMB Drag", desc = "Sculpt displaced faces"},
+			{key = "Shift + LMB Drag", desc = "Smooth"},
+			{key = "Ctrl + LMB Drag", desc = "The opposite of the brush"},
+			{key = "Alt + S / Alt + D + Move", desc = "Size / strength of the brush"},
+		]
+	})
+	sections.append({
 		title = "── Whole Meshes (Object) ──",
 		rows = [
 			{key = "Shift + B", desc = "Draw the last shape again"},

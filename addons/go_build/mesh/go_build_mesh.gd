@@ -20,6 +20,8 @@ const _WELD_SCRIPT := preload("res://addons/go_build/mesh/operations/weld_operat
 const _TRIANGULATE_SCRIPT := preload("res://addons/go_build/mesh/triangulate.gd")
 const _SMOOTH_SCRIPT := preload("res://addons/go_build/mesh/go_build_smooth_normals.gd")
 const _DRAWN_SCRIPT := preload("res://addons/go_build/mesh/go_build_drawn_faces.gd")
+const _DISPLACEMENT_SCRIPT := preload("res://addons/go_build/mesh/go_build_displacement.gd")
+const _DISPLACED_SCRIPT := preload("res://addons/go_build/mesh/go_build_displaced_faces.gd")
 const _HE_GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge_graph.gd")
 
 ## What [method rebuild_edges] makes, for [method rewind].
@@ -116,6 +118,9 @@ var users: Dictionary = {}
 ## O(n) linear scans.  They are invalidated whenever faces change and must be
 ## rebuilt via [method rebuild_edges] before use.
 
+## Goes up when the faces may be others or connected differently.
+var shape_revision: int = 0
+
 ## Maps vertex index → array of face indices containing that vertex.
 var _vertex_to_faces: Dictionary = {}:
 	get:
@@ -163,11 +168,15 @@ var _rewind_derived: Dictionary = {}
 ## and normals already on the GPU.  Emptied by [method rebuild_edges].
 var _baked_triangles: Array = []
 
+## Get it with [method get_displaced].
+var _displaced := GoBuildDisplacedFaces.new()
+
 ## A box around each face, and the vertices that they were made from.  See
 ## [method get_face_bounds].
 var _face_bounds: Array[AABB] = []
 var _bounds: AABB
 var _bounded_vertices: Array[Vector3] = []
+var _bounded_revision: int = -1
 
 
 # ---------------------------------------------------------------------------
@@ -203,6 +212,7 @@ func bake_into(target: ArrayMesh, drawn: GoBuildDrawnFaces = null) -> void:
 func _bake_into(array_mesh: ArrayMesh, drawn: GoBuildDrawnFaces = null) -> void:
 	if faces.is_empty():
 		return
+	get_displaced()   # First, as it can need the edges.
 
 	# Pre-compute face normals for all faces once.
 	var face_normals: Array[Vector3] = []
@@ -273,6 +283,7 @@ func build_vertex_position_buffers() -> Array[PackedByteArray]:
 	var result: Array[PackedByteArray] = []
 	if faces.is_empty():
 		return result
+	var displaced: GoBuildDisplacedFaces = get_displaced()
 
 	for mat_idx in _collect_material_indices():
 		var verts := PackedVector3Array()
@@ -280,9 +291,7 @@ func build_vertex_position_buffers() -> Array[PackedByteArray]:
 			var face: GoBuildFace = faces[fi]
 			if face.material_index != mat_idx or face.hidden:
 				continue
-			for tri: Array in face_triangles(fi):
-				for li: int in tri:
-					verts.append(vertices[face.vertex_indices[li]])
+			verts.append_array(face_corners(fi, displaced))
 		result.append(verts.to_byte_array())
 
 	return result
@@ -339,6 +348,23 @@ func _build_surface(
 			continue
 
 		var ring: Array[int] = face.vertex_indices
+		if face.is_displaced():
+			verts.append_array(_displaced.corners(fi))
+			norms.append_array(_displaced.corner_normals(fi))
+			tangents.append_array(
+					_displaced.corner_tangents(fi, _uv_frame(face, face_normals[fi])))
+			uvs_p.append_array(_displaced.corner_values(fi, &"uvs",
+					_per_corner(face.uvs, ring.size()), TYPE_PACKED_VECTOR2_ARRAY))
+			uv2s_p.append_array(_displaced.corner_values(fi, &"uv2s",
+					_per_corner(face.uv2s, ring.size()), TYPE_PACKED_VECTOR2_ARRAY))
+			if has_colors and not one_color:
+				colors_p.append_array(_displaced_colors(fi, &"vertex_colors"))
+			for i: int in 4:
+				if cc_active[i]:
+					for color: Color in _displaced_colors(
+							fi, StringName("custom_channel_%d" % i)):
+						_color_to_rgba8(color, cc_arrays[i])
+			continue
 		var averaged: PackedVector3Array = smooth_normals[fi]
 		if reuses:
 			var buffers: Array = drawn.buffers_of(fi, face, averaged)
@@ -424,6 +450,18 @@ func _build_surface(
 	return arrays
 
 
+static func _per_corner(uvs: Array[Vector2], count: int) -> Array[Vector2]:
+	var result: Array[Vector2] = uvs.duplicate()
+	result.resize(count)
+	return result
+
+
+func _displaced_colors(fi: int, channel: StringName) -> PackedColorArray:
+	var colors: Array[Color] = get(channel)
+	return _displaced.corner_values(fi, channel, faces[fi].vertex_indices.map(
+			func(vi: int) -> Color: return colors[vi]), TYPE_PACKED_COLOR_ARRAY)
+
+
 ## Return the directions in which U and V increase across [param face], as
 ## [code][u_dir, v_dir][/code].
 ##
@@ -493,10 +531,79 @@ func face_triangles(fi: int) -> Array:
 	return _triangulate_face(faces[fi], compute_face_normal(faces[fi]))
 
 
-func _triangulate_face(face: GoBuildFace, normal: Vector3) -> Array:
+## The corners of the triangles that face [param fi] is drawn with, CW from outside.  Unlike
+## [method face_triangles], this is with its displacement.  Pass [method get_displaced] when
+## asking for many faces.
+func face_corners(fi: int, displaced: GoBuildDisplacedFaces = null) -> PackedVector3Array:
+	if faces[fi].is_displaced():
+		return (get_displaced() if displaced == null else displaced).corners(fi)
+	var result := PackedVector3Array()
+	for tri: Array in face_triangles(fi):
+		for li: int in tri:
+			result.append(vertices[faces[fi].vertex_indices[li]])
+	return result
+
+
+## The displaced faces as they are now.
+func get_displaced() -> GoBuildDisplacedFaces:
+	_displaced.update(self)
+	return _displaced
+
+
+## Whether [method rebuild_edges] was never called.
+func needs_edges() -> bool:
+	return _face_to_edges.size() != faces.size()
+
+
+## Bring all displacements in line with where the corners are, see
+## [method GoBuildDisplacement.settle].  Faces that an operation made hollow, or gave a hole,
+## become triangles, as only those that are not can be displaced.  The first triangle takes the
+## place of the face and the others come last, so no other face gets another number.
+func settle_displacements() -> void:
+	for fi: int in faces.size():
+		var face: GoBuildFace = faces[fi]
+		if not face.is_displaced():
+			continue
+		var points: PackedVector3Array = points_of(face)
+		var is_new: bool = not face.displacement_sources.is_empty() \
+				or face.displacement_cage.size() not in [0, points.size()]
+		if not is_new or GoBuildDisplacement.can_displace(points):
+			GoBuildDisplacement.settle(face, points)
+			continue
+		var parts: Array[GoBuildFace] = _triangles_of(face)
+		for part: GoBuildFace in parts:
+			GoBuildDisplacement.settle(part, points_of(part))
+		if not parts.is_empty():
+			faces[fi] = parts.pop_front()
+			faces.append_array(parts)
+
+
+## A face for each triangle of [param face].
+func _triangles_of(face: GoBuildFace) -> Array[GoBuildFace]:
+	var result: Array[GoBuildFace] = []
+	for corners: Array in _triangulate_face(face, compute_face_normal(face)):
+		var part := GoBuildFace.new()
+		for corner: int in [corners[0], corners[2], corners[1]]:   # From CW to CCW.
+			part.vertex_indices.append(face.vertex_indices[corner])
+			if face.uvs.size() == face.vertex_indices.size():
+				part.uvs.append(face.uvs[corner])
+			if face.uv2s.size() == face.vertex_indices.size():
+				part.uv2s.append(face.uv2s[corner])
+		part.copy_settings_from(face)
+		result.append(part)
+	return result
+
+
+## Where the corners of [param face] are.
+func points_of(face: GoBuildFace) -> PackedVector3Array:
 	var points := PackedVector3Array()
 	for vi: int in face.vertex_indices:
 		points.append(vertices[vi])
+	return points
+
+
+func _triangulate_face(face: GoBuildFace, normal: Vector3) -> Array:
+	var points: PackedVector3Array = points_of(face)
 	return Triangulate.polygon(points, normal) if points.size() >= 3 else []
 
 
@@ -507,12 +614,15 @@ func get_bounds() -> AABB:
 
 
 ## A box around each face, with some room, to rule out most faces before a closer look.
-## Kept until [method rebuild_edges] or until a vertex has moved.
+## Kept until [method rebuild_edges] or until a vertex or a displaced face has moved.
 func get_face_bounds() -> Array[AABB]:
+	var displaced: GoBuildDisplacedFaces = get_displaced()
 	# Vertices are moved from many places, and comparing them all takes next to no time.
-	if _face_bounds.size() == faces.size() and _bounded_vertices == vertices:
+	if _face_bounds.size() == faces.size() and _bounded_vertices == vertices \
+			and _bounded_revision == displaced.revision:
 		return _face_bounds
 	_bounded_vertices = vertices.duplicate()
+	_bounded_revision = displaced.revision
 	_bounds = compute_aabb()
 	_face_bounds.clear()
 	for face: GoBuildFace in faces:
@@ -522,6 +632,9 @@ func get_face_bounds() -> Array[AABB]:
 			box = box.expand(vertices[vi])
 		# Room for rounding, as most of these boxes are flat.
 		_face_bounds.append(box.grow(box.get_longest_axis_size() * 0.1 + 1e-4))
+	for fi: int in displaced.indices():
+		_face_bounds[fi] = _face_bounds[fi].merge(displaced.surface(fi).bounds.grow(1e-4))
+		_bounds = _bounds.merge(displaced.surface(fi).bounds)
 	return _face_bounds
 
 
@@ -544,6 +657,7 @@ func rebuild_edges() -> void:
 	_topology = null
 	_forget_bake()
 	_sync_vertex_colors()
+	settle_displacements()
 	_is_due = true
 	if _rewind_derived.is_empty():
 		_derive()
@@ -610,6 +724,7 @@ func _derive() -> void:
 func _forget_bake() -> void:
 	_baked_triangles.clear()
 	_face_bounds.clear()
+	shape_revision += 1
 
 
 # ---------------------------------------------------------------------------
@@ -1244,6 +1359,7 @@ func shared_vertex_neighbours(vi: int, face_indices: Array[int]) -> Array[int]:
 # ---------------------------------------------------------------------------
 ## Store the returned Dictionary and pass it to [method restore_snapshot] to revert.
 func take_snapshot() -> Dictionary:
+	settle_displacements()
 	var verts_copy: Array[Vector3] = []
 	verts_copy.assign(vertices)
 

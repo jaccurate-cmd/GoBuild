@@ -85,6 +85,8 @@ const _DEFERRED_TRIGGERS: Dictionary = {
 	84: "separate",
 	85: "weld_uvs",
 	86: "snap",
+	88: "merge_to_last",
+	89: "bridge_faces",
 }
 
 ## The items of the context menu that only work on the mesh that leads the others.
@@ -1733,6 +1735,7 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				if sel.get_selected_edges().size() >= 2:
 					popup.add_item("Connect  (C)", 81)
 				if edited_node.partners.count_selected() == 2:
+					popup.add_item("Merge to Last  (Alt+M)", 88)
 					popup.add_item("Snap First to Second  (I)", 79)
 					popup.add_item("Snap to Corner  (Alt+L)", 80)
 				popup.add_item("Merge Line (Collinear)", 29)
@@ -1748,6 +1751,8 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Extrude", 30)
 				popup.add_item("Extrude Along Path  (Alt+X)", 67)
 				popup.add_item("Inset  (Shift+I)", 31)
+				if edited_node.partners.count_selected() >= 2:
+					popup.add_item("Bridge  (Alt+B)", 89)
 				popup.add_item("Subdivide", 33)
 				popup.add_item("Slice  (Alt+D)", 83)
 				popup.add_item("Triangulate", 39)
