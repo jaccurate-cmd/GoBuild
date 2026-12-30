@@ -35,11 +35,11 @@ const _SPH_SCRIPT        := preload("res://addons/go_build/uv/spherical_projecti
 var _uv_param_box: GoBuildUvParamBox = null
 
 # Active-preview state.
-var _uv_preview_snapshot:  Dictionary          = {}
-var _uv_preview_faces:     Array[int]          = []
-var _uv_preview_mode:      GoBuildFace.UvMode  = GoBuildFace.UvMode.NONE
-var _uv_preview_transform: Transform3D         = Transform3D.IDENTITY
-var _uv_preview_active:    bool                = false
+var _uv_preview_mode:   GoBuildFace.UvMode = GoBuildFace.UvMode.NONE
+var _uv_preview_active: bool               = false
+## What is projected, for each mesh that is edited: its [code]node[/code], the
+## [code]snapshot[/code] from before, the [code]faces[/code] and the [code]transform[/code].
+var _uv_preview_parts: Array[Dictionary] = []
 
 # UV buttons — kept for enable/disable via refresh_buttons().
 var _planar_uv_btn:      Button = null
@@ -56,15 +56,22 @@ var _spherical_uv_btn:   Button = null
 func cancel_preview() -> void:
 	if not _uv_preview_active:
 		return
-	_uv_preview_active = false
 	if _uv_param_box != null:
 		_uv_param_box.hide_box()
-	if _target != null and not _uv_preview_snapshot.is_empty():
-		_target.end_preview()
-		_target.go_build_mesh.restore_snapshot(_uv_preview_snapshot)
-		_target.bake()
-	_uv_preview_snapshot = {}
-	_uv_preview_faces    = []
+	for part: Dictionary in _end_uv_preview():
+		part.node.bake()
+
+
+## Put the meshes back to before the preview, and return its parts whose node still exists.
+func _end_uv_preview() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = _uv_preview_parts.filter(
+			func(part: Dictionary) -> bool: return is_instance_valid(part.node))
+	_uv_preview_parts = []
+	_uv_preview_active = false
+	for part: Dictionary in parts:
+		part.node.end_preview()
+		part.node.go_build_mesh.restore_snapshot(part.snapshot)
+	return parts
 
 
 # ---------------------------------------------------------------------------
@@ -111,7 +118,7 @@ func _ready() -> void:
 		+ "Face mode: selected faces. Object mode: all faces.")
 	_planar_uv_btn.pressed.connect(_on_planar_uv_pressed)
 	grid.add_child(_planar_uv_btn)
-	_register_op(_planar_uv_btn, _cond_face_any_or_object)
+	_register_op(_planar_uv_btn, _cond_face_any_or_object, true)
 
 	_box_uv_btn = _op_button("Box UV",
 		"Project selected face(s) using world-space box mapping (%.1f unit tiles).\n"
@@ -120,7 +127,7 @@ func _ready() -> void:
 		+ "Face mode: selected faces. Object mode: all faces.")
 	_box_uv_btn.pressed.connect(_on_box_uv_pressed)
 	grid.add_child(_box_uv_btn)
-	_register_op(_box_uv_btn, _cond_face_any_or_object)
+	_register_op(_box_uv_btn, _cond_face_any_or_object, true)
 
 	_cylindrical_uv_btn = _op_button("Cyl UV",
 		"Project selected face(s) using cylindrical mapping around the Y axis (%.1f unit tiles).\n"
@@ -129,7 +136,7 @@ func _ready() -> void:
 		+ "Face mode: selected faces. Object mode: all faces.")
 	_cylindrical_uv_btn.pressed.connect(_on_cylindrical_uv_pressed)
 	grid.add_child(_cylindrical_uv_btn)
-	_register_op(_cylindrical_uv_btn, _cond_face_any_or_object)
+	_register_op(_cylindrical_uv_btn, _cond_face_any_or_object, true)
 
 	_spherical_uv_btn = _op_button("Sphere UV",
 		"Project selected face(s) using spherical (equirectangular) mapping (%.1f unit tiles).\n"
@@ -138,7 +145,7 @@ func _ready() -> void:
 		+ "Face mode: selected faces. Object mode: all faces.")
 	_spherical_uv_btn.pressed.connect(_on_spherical_uv_pressed)
 	grid.add_child(_spherical_uv_btn)
-	_register_op(_spherical_uv_btn, _cond_face_any_or_object)
+	_register_op(_spherical_uv_btn, _cond_face_any_or_object, true)
 
 	# UV parameter box — lives below the buttons; shown during a live param preview.
 	_uv_param_box = GoBuildUvParamBox.new()
@@ -190,6 +197,11 @@ func _uv_start_preview(
 ) -> void:
 	if _target == null or _plugin == null:
 		return
+	# End a previous preview cleanly before starting a new one.
+	if _joint == null:
+		cancel_preview()
+	if _spread(_uv_start_preview.bind(mode, action_name, has_seam)):
+		return
 	var sel_faces: Array[int] = []
 	if _target.selection.get_mode() == SelectionManager.Mode.OBJECT:
 		# Object mode: apply to all faces.
@@ -203,17 +215,19 @@ func _uv_start_preview(
 		return
 	if sel_faces.is_empty():
 		return
-	# Cancel any previous preview cleanly before starting a new one.
-	if _uv_preview_active:
-		cancel_preview()
-	# Capture the pre-preview state.
-	_uv_preview_snapshot  = _target.begin_edit()
-	_uv_preview_faces.assign(sel_faces)
-	_uv_preview_mode      = mode
-	_uv_preview_transform = _target.global_transform
-	_uv_preview_active    = true
+	_uv_preview_parts.append({
+		"node": _target,
+		"snapshot": _target.begin_edit(),
+		"faces": sel_faces,
+		"transform": _target.global_transform,
+	})
+	_uv_preview_mode   = mode
+	_uv_preview_active = true
 	# Enter preview mode so bake_preview reuses the same ArrayMesh.
 	_target.begin_preview()
+	if _uv_preview_parts.size() > 1:
+		_on_uv_params_preview(_uv_param_box.get_params())
+		return
 	# Seed the param box from the first face's existing params if applicable.
 	var first: GoBuildFace = _target.go_build_mesh.faces[sel_faces[0]]
 	var initial_scale:    float   = 1.0
@@ -231,65 +245,50 @@ func _uv_start_preview(
 
 ## Live-preview handler — restore snapshot, re-project, bake without mesh reassignment.
 func _on_uv_params_preview(params: Dictionary) -> void:
-	if not _uv_preview_active or _target == null:
-		return
-	_target.go_build_mesh.restore_snapshot(_uv_preview_snapshot)
-	_uv_project_batch(
-		_target,
-		_uv_preview_mode,
-		_uv_preview_faces,
-		params.get("scale", 1.0),
-		Vector2(params.get("u_offset", 0.0), params.get("v_offset", 0.0)),
-		params.get("seam_rotation", 0.0),
-		_uv_preview_transform,
-	)
-	_target.bake_preview()
+	for part: Dictionary in _uv_preview_parts:
+		if not is_instance_valid(part.node):
+			continue
+		part.node.go_build_mesh.restore_snapshot(part.snapshot)
+		_uv_project_batch(
+			part.node,
+			_uv_preview_mode,
+			part.faces,
+			params.get("scale", 1.0),
+			Vector2(params.get("u_offset", 0.0), params.get("v_offset", 0.0)),
+			params.get("seam_rotation", 0.0),
+			part.transform,
+		)
+		part.node.bake_preview()
 
 
 ## Commit handler — restore/undo baseline then run the operation via undo/redo.
 func _on_uv_params_apply(params: Dictionary) -> void:
-	if not _uv_preview_active or _target == null or _plugin == null:
+	if not _uv_preview_active or _plugin == null:
 		return
-	_uv_preview_active = false
-	_target.end_preview()
-	# Restore to the pre-preview state so the undo snapshot is clean.
-	_target.go_build_mesh.restore_snapshot(_uv_preview_snapshot)
-	var faces: Array[int]         = _uv_preview_faces.duplicate()
 	var mode:  GoBuildFace.UvMode = _uv_preview_mode
-	var xform: Transform3D        = _uv_preview_transform
 	var scale:    float   = float(params.get("scale", 1.0))
 	var offset:   Vector2 = Vector2(
 			float(params.get("u_offset", 0.0)),
 			float(params.get("v_offset", 0.0)))
 	var seam_rot: float = float(params.get("seam_rotation", 0.0))
-	_uv_preview_snapshot = {}
-	_uv_preview_faces    = []
-	var node: GoBuildMeshInstance = _target
-	_run_op(
-		uv_action_name(mode),
-		func(mesh: GoBuildMesh):
-			for fi: int in faces:
-				var face: GoBuildFace = mesh.faces[fi]
-				face.uv_projection_mode = mode
-				face.uv_scale           = scale
-				face.uv_offset          = offset
-				face.uv_seam_rotation   = seam_rot
-			_uv_project_batch(node, mode, faces, scale, offset, seam_rot, xform),
-		false,
-	)
+	var joint := GoBuildJointEdit.new()
+	for part: Dictionary in _end_uv_preview():
+		var node: GoBuildMeshInstance = part.node
+		joint.run(node, uv_action_name(mode), func() -> void:
+				for fi: int in part.faces:
+					var face: GoBuildFace = node.go_build_mesh.faces[fi]
+					face.uv_projection_mode = mode
+					face.uv_scale           = scale
+					face.uv_offset          = offset
+					face.uv_seam_rotation   = seam_rot
+				_uv_project_batch(
+						node, mode, part.faces, scale, offset, seam_rot, part.transform))
+	joint.commit(_plugin.get_undo_redo())
 
 
 ## Cancel handler — restore preview snapshot and bake.
 func _on_uv_params_cancelled() -> void:
-	if not _uv_preview_active or _target == null:
-		return
-	_uv_preview_active = false
-	if not _uv_preview_snapshot.is_empty():
-		_target.end_preview()
-		_target.go_build_mesh.restore_snapshot(_uv_preview_snapshot)
-		_target.bake()
-	_uv_preview_snapshot = {}
-	_uv_preview_faces    = []
+	cancel_preview()
 
 
 ## Dispatch a UV projection batch without creating an undo entry.

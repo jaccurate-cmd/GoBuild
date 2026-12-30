@@ -89,7 +89,7 @@ const _DEFERRED_TRIGGERS: Dictionary = {
 
 ## The items of the context menu that only work on the mesh that leads the others.
 const _LEADER_ITEMS: Array[int] = [
-	13, 20, 21, 23, 26, 30, 31, 37, 62, 67, 68, 73, 74, 76, 77, 79, 80, 84, 86]
+	37, 67, 76, 77, 79, 80, 84, 86]
 
 # ---------------------------------------------------------------------------
 # External references (set by setup())
@@ -837,22 +837,20 @@ func _should_inset_drag(edited_node: GoBuildMeshInstance) -> bool:
 ## Start a drag that insets the selected faces, with the settings of the Inset button.
 ## Returns false if they cannot be inset.
 func _begin_inset_drag(edited_node: GoBuildMeshInstance, handle_id: int) -> bool:
-	var preview: GoBuildParamPreview = _panel.prepare_inset() if _panel != null else null
-	if preview == null:
+	if _panel == null:
+		return false
+	var previews: Array[GoBuildParamPreview] = _panel.prepare_insets()
+	if previews.is_empty():
 		return false
 	var op := GoBuildDragOperation.new()
-	op.node = edited_node
+	op.take_previews(previews)
 	op.handle_id = handle_id
-	op.snapshot = edited_node.begin_edit()
-	op.action_name = preview.action_name
 	op.delta_mode = GoBuildDragOperation.DeltaMode.INSET
-	op.apply_fn = preview.apply_fn
-	op.param_max = preview.param_max
-	op.units_per_pixel = preview.units_per_pixel * _gizmo_plugin.compute_drag_scale(edited_node)
+	op.units_per_pixel = previews[0].units_per_pixel * _gizmo_plugin.compute_drag_scale(edited_node)
 	op.snap_step = _gizmo_plugin.grid.size()
 	op.snap_to_grid = _gizmo_plugin.grid.is_on
 	op.is_shift_taken = true
-	op.pivot_before = edited_node.selection.pivot
+	op.pivot_before = op.node.selection.pivot
 	op.press_position = _handle_press_pos
 	_drag_controller.begin(op, false)
 	_seed_drag_controller_viewport()
@@ -1759,9 +1757,9 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Duplicate  (Shift+D)", 61)
 				popup.add_item("Copy  (Ctrl+C)", 76)
 				popup.add_item("Cut  (Ctrl+X)", 77)
-				if not ThickenOperation.sheet_faces(
-						edited_node.go_build_mesh,
-						edited_node.selection.get_selected_faces()).is_empty():
+				if edited_node.partners.all().any(func(node: GoBuildMeshInstance) -> bool:
+						return not ThickenOperation.sheet_faces(node.go_build_mesh,
+								node.selection.get_selected_faces()).is_empty()):
 					popup.add_item("Thicken  (G)", 62)
 				popup.add_item("Flip Normals  (Shift+N)", 32)
 				popup.add_separator()

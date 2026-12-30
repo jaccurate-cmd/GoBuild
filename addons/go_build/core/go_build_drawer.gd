@@ -25,6 +25,7 @@ extends VBoxContainer
 # compile time in type annotations and must be pre-registered.
 const _SEL_MGR_SCRIPT       := preload("res://addons/go_build/core/selection_manager.gd")
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
+const _PARAM_PREVIEW_SCRIPT := preload("res://addons/go_build/core/go_build_param_preview.gd")
 const _JOINT_EDIT_SCRIPT    := preload("res://addons/go_build/core/go_build_joint_edit.gd")
 
 # ---------------------------------------------------------------------------
@@ -40,6 +41,8 @@ var _op_entries: Array = []
 
 ## The changes of the tool that [method _spread] is running, or [code]null[/code].
 var _joint: GoBuildJointEdit = null
+## The previews it wants, see [method _begin_preview].
+var _previews: Array[GoBuildParamPreview] = []
 
 ## Interior content container. All subclass UI children go here.
 var _content: VBoxContainer = null
@@ -229,7 +232,8 @@ func _first_mesh_where(condition: Callable) -> GoBuildMeshInstance:
 
 ## Lets a tool work on all meshes that are edited together: if there are several, calls
 ## [param tool] with each of them as [member _target], makes one undo step of what it does with
-## [method _run_op], and returns [code]true[/code].  So a tool starts with
+## [method _run_op], or one preview with [method _begin_preview], and returns
+## [code]true[/code].  So a tool starts with
 ## [codeblock]
 ## func _on_flip_pressed() -> void:
 ##     if _spread(_on_flip_pressed):
@@ -248,7 +252,20 @@ func _spread(tool: Callable, whole: bool = false) -> bool:
 	_joint.commit(_plugin.get_undo_redo())
 	_joint = null
 	refresh()
+	if not _previews.is_empty():
+		var previews: Array[GoBuildParamPreview] = _previews
+		_previews = []
+		_plugin.call("begin_param_preview", previews)
 	return true
+
+
+## Let the user set the parameter of [param preview] for [member _target] with the mouse.
+func _begin_preview(preview: GoBuildParamPreview) -> void:
+	preview.node = _target
+	if _joint != null:
+		_previews.append(preview)
+	else:
+		_plugin.call("begin_param_preview", [preview] as Array[GoBuildParamPreview])
 
 
 ## [code]true[/code] with at least one vertex, edge or face selected.

@@ -485,9 +485,9 @@ func trigger_inset() -> void:
 	if _face_drawer != null: _face_drawer.trigger_inset()
 
 
-## See [method GoBuildFaceDrawer.prepare_inset].
-func prepare_inset() -> GoBuildParamPreview:
-	return _face_drawer.prepare_inset() if _face_drawer != null else null
+## See [method GoBuildFaceDrawer.prepare_insets].
+func prepare_insets() -> Array[GoBuildParamPreview]:
+	return _face_drawer.prepare_insets()
 
 
 ## The drawer whose functions align, turn and shift textures.

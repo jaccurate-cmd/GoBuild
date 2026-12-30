@@ -24,8 +24,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   or select several meshes and press `2`, `3` or `4`. One set of handles and the arrow keys then
   move, rotate and scale all that is selected, in one undo step, and `Shift`+drag extrudes it. Box and lasso select work on the
   added meshes only. A plain click ends it. Most
-  tools, such as delete, flip, merge, dissolve, bridge, materials, textures and smoothing, change
-  all of them in one undo step. Those with a preview, and copy and paste, change only the first
+  tools do the same to each mesh in one undo step, also those with a preview, such as inset and
+  bevel. Cut, Clip, Mirror, extruding along a path, snapping parts together, and copy and paste
+  change only the first
 - **Edge bevel options**: the wheel sets the steps in the preview and `Alt`+wheel the roundness.
   **Soft bevel** shades the new faces smoothly, and **Width across** measures from side to side
 - **The panel shows only the sections for the current mode**: Create Shape and Object in Object

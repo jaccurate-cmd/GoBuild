@@ -69,7 +69,7 @@ func _ready() -> void:
 		+ "Requires Vertex mode with \u22651 vertex selected.")
 	_bevel_btn.pressed.connect(_on_bevel_pressed)
 	grid.add_child(_bevel_btn)
-	_register_op(_bevel_btn, _cond_vertex_selected)
+	_register_op(_bevel_btn, _cond_vertex_selected, true)
 
 	_connect_btn = _op_button("Connect",
 		"Join selected vertices with new edges across the faces they share (C).\n"
@@ -91,7 +91,7 @@ func _ready() -> void:
 		+ "Requires Vertex mode with \u22651 vertex that shares faces with unselected geometry.")
 	_rip_btn.pressed.connect(_on_rip_pressed)
 	grid.add_child(_rip_btn)
-	_register_op(_rip_btn, _cond_vertex_rip)
+	_register_op(_rip_btn, _cond_vertex_rip, true)
 
 	_dissolve_btn = _op_button("Dissolve",
 		"Dissolve selected vertices, merging adjacent faces to fill the gap (Backspace).\n"
@@ -238,6 +238,8 @@ func _on_weld_pressed() -> void:
 
 
 func _on_bevel_pressed() -> void:
+	if _spread(_on_bevel_pressed):
+		return
 	if _plugin == null or not _cond_vertex_selected():
 		return
 	# With the ones in the same place, as a click selects only one of them.
@@ -255,10 +257,12 @@ func _on_bevel_pressed() -> void:
 	preview.apply_fn    = func(width: float) -> void:
 		created.assign(BevelOperation.apply_to_vertices(node.go_build_mesh, corners, width))
 	preview.post_commit_fn = _make_select_vertices_fn(node, created)
-	_plugin.call("begin_param_preview", preview)
+	_begin_preview(preview)
 
 
 func _on_rip_pressed() -> void:
+	if _spread(_on_rip_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.VERTEX:
@@ -305,24 +309,10 @@ func _on_rip_pressed() -> void:
 	preview.apply_fn    = func(p: float) -> void:
 		last_ripped_verts.clear()
 		var result: Array[int] = RipOperation.apply_vertex_drag(
-				_target.go_build_mesh, to_rip, faces_for_rip, direction, p)
+				target_ref.go_build_mesh, to_rip, faces_for_rip, direction, p)
 		last_ripped_verts.assign(result)
-	preview.post_commit_fn = func() -> void:
-		if target_ref == null or not is_instance_valid(target_ref):
-			return
-		GoBuildDebug.log("[RipVertex] post_commit_fn: last_ripped=%s" % str(last_ripped_verts))
-		if last_ripped_verts.is_empty():
-			return
-		var ripped_verts: Array[int] = []
-		ripped_verts.assign(last_ripped_verts)
-		var timer: SceneTreeTimer = target_ref.get_tree().create_timer(0.0)
-		timer.timeout.connect(func() -> void:
-			if target_ref == null or not is_instance_valid(target_ref):
-				return
-			target_ref.selection.set_selected_vertices(ripped_verts)
-			target_ref.update_gizmos()
-		)
-	_plugin.call("begin_param_preview", preview)
+	preview.post_commit_fn = _make_select_vertices_fn(target_ref, last_ripped_verts)
+	_begin_preview(preview)
 
 
 func _on_dissolve_pressed() -> void:

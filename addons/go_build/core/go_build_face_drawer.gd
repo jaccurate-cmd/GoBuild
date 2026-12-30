@@ -96,7 +96,7 @@ func _ready() -> void:
 		+ "Requires Face mode with \u22651 face selected.")
 	_extrude_btn.pressed.connect(_on_extrude_pressed)
 	grid.add_child(_extrude_btn)
-	_register_op(_extrude_btn, _cond_face_any)
+	_register_op(_extrude_btn, _cond_face_any, true)
 
 	_along_path_btn = _op_button("Along Path\u2026",
 		"Extrude selected face(s) along a Path3D node of the scene (Alt+X).\n"
@@ -115,7 +115,7 @@ func _ready() -> void:
 		+ "Requires Face mode with \u22651 face selected.")
 	_inset_btn.pressed.connect(_on_inset_pressed)
 	grid.add_child(_inset_btn)
-	_register_op(_inset_btn, _cond_face_any)
+	_register_op(_inset_btn, _cond_face_any, true)
 
 	_subdivide_btn = _op_button("Subdivide",
 		"Subdivide selected face(s): each N-gon becomes N quads.\n"
@@ -204,7 +204,7 @@ func _ready() -> void:
 		+ "Needs faces with nothing else attached to their edges; Detach them first.")
 	_thicken_btn.pressed.connect(_on_thicken_pressed)
 	grid.add_child(_thicken_btn)
-	_register_op(_thicken_btn, _cond_sheet)
+	_register_op(_thicken_btn, _cond_sheet, true)
 
 	_hide_btn = _op_button("Hide",
 		"Hide selected face(s) to get at what is behind (H).\n"
@@ -412,6 +412,8 @@ func _cond_hidden() -> bool:
 # ---------------------------------------------------------------------------
 
 func _on_extrude_pressed() -> void:
+	if _spread(_on_extrude_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.FACE:
@@ -421,6 +423,7 @@ func _on_extrude_pressed() -> void:
 		return
 	var faces_to_extrude: Array[int] = []
 	faces_to_extrude.assign(sel_faces)
+	var node: GoBuildMeshInstance = _target
 
 	var preview := GoBuildParamPreview.new()
 	preview.action_name = "Extrude Face"
@@ -432,8 +435,8 @@ func _on_extrude_pressed() -> void:
 	preview.snap_to_grid = true
 	preview.screen_direction = _drag_direction(sel_faces, 1.0)
 	preview.apply_fn    = func(p: float) -> void: \
-			ExtrudeOperation.apply(_target.go_build_mesh, faces_to_extrude, p)
-	_plugin.call("begin_param_preview", preview)
+			ExtrudeOperation.apply(node.go_build_mesh, faces_to_extrude, p)
+	_begin_preview(preview)
 
 
 ## Let the user choose one of the paths in the scene, or add one.
@@ -585,6 +588,7 @@ func prepare_inset() -> GoBuildParamPreview:
 		return null
 
 	var preview := GoBuildParamPreview.new()
+	preview.node = node
 	preview.action_name = "Inset Faces"
 	preview.param_label = "Border"
 	preview.param_start = minf(_INSET_DEFAULT_WIDTH, widest / 2.0)
@@ -601,12 +605,26 @@ func prepare_inset() -> GoBuildParamPreview:
 	return preview
 
 
+## Those of [method prepare_inset] for all meshes that are edited together.
+func prepare_insets() -> Array[GoBuildParamPreview]:
+	var previews: Array[GoBuildParamPreview] = []
+	var prepare: Callable = func() -> void:
+		var preview: GoBuildParamPreview = prepare_inset()
+		if preview != null:
+			previews.append(preview)
+	if not _spread(prepare):
+		prepare.call()
+	return previews
+
+
 func _on_inset_pressed() -> void:
+	if _spread(_on_inset_pressed):
+		return
 	if _plugin == null:
 		return
 	var preview: GoBuildParamPreview = prepare_inset()
 	if preview != null:
-		_plugin.call("begin_param_preview", preview)
+		_begin_preview(preview)
 
 
 func _on_subdivide_pressed() -> void:
@@ -697,9 +715,12 @@ func _on_duplicate_pressed() -> void:
 
 
 func _on_thicken_pressed() -> void:
+	if _spread(_on_thicken_pressed):
+		return
 	if not _cond_sheet() or _plugin == null:
 		return
 	var faces: Array[int] = _target.selection.get_selected_faces()
+	var node: GoBuildMeshInstance = _target
 	var preview := GoBuildParamPreview.new()
 	preview.action_name = "Thicken Faces"
 	preview.param_label = "Thickness"
@@ -710,8 +731,8 @@ func _on_thicken_pressed() -> void:
 	preview.snap_step   = 0.1
 	preview.screen_direction = _drag_direction(faces, -1.0)
 	preview.apply_fn    = func(p: float) -> void: \
-			ThickenOperation.apply(_target.go_build_mesh, faces, p, _target.global_transform)
-	_plugin.call("begin_param_preview", preview)
+			ThickenOperation.apply(node.go_build_mesh, faces, p, node.global_transform)
+	_begin_preview(preview)
 
 
 func _on_hide_pressed() -> void:

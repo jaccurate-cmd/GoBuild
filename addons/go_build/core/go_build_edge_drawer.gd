@@ -91,14 +91,14 @@ func _ready() -> void:
 		+ "Requires Edge mode with \u22651 boundary edge selected.")
 	_extrude_edge_btn.pressed.connect(_on_extrude_edge_pressed)
 	grid.add_child(_extrude_edge_btn)
-	_register_op(_extrude_edge_btn, _cond_edge_any)
+	_register_op(_extrude_edge_btn, _cond_edge_any, true)
 
 	_bevel_btn = _op_button("Bevel",
 		"Bevel selected edge(s) at 0.01 units width.\n"
 		+ "Requires Edge mode with \u22651 edge selected.")
 	_bevel_btn.pressed.connect(_on_bevel_pressed)
 	grid.add_child(_bevel_btn)
-	_register_op(_bevel_btn, _cond_edge_any)
+	_register_op(_bevel_btn, _cond_edge_any, true)
 
 	_bridge_btn = _op_button("Bridge/Fill",
 		"Bridge two boundary edge loops with a quad strip, or fill a closed\n"
@@ -115,14 +115,14 @@ func _ready() -> void:
 		+ "Requires Edge mode with \u22652 boundary edges selected.")
 	_bridge_steps_btn.pressed.connect(_on_bridge_steps_pressed)
 	grid.add_child(_bridge_steps_btn)
-	_register_op(_bridge_steps_btn, _cond_edge_bridge)
+	_register_op(_bridge_steps_btn, _cond_edge_bridge, true)
 
 	_loop_cut_btn = _op_button("Loop Cut",
 		"Insert an edge loop through a quad ring at the midpoint of the\n"
 		+ "selected edge(s). Requires Edge mode with \u22651 edge selected.")
 	_loop_cut_btn.pressed.connect(_on_loop_cut_pressed)
 	grid.add_child(_loop_cut_btn)
-	_register_op(_loop_cut_btn, _cond_edge_any)
+	_register_op(_loop_cut_btn, _cond_edge_any, true)
 
 	_slide_btn = _op_button("Slide",
 		"Slide selected edges along the faces beside them (G), such as a loop cut\n"
@@ -132,7 +132,7 @@ func _ready() -> void:
 		+ "meet in one place.")
 	_slide_btn.pressed.connect(_on_slide_pressed)
 	grid.add_child(_slide_btn)
-	_register_op(_slide_btn, _cond_edge_any)
+	_register_op(_slide_btn, _cond_edge_any, true)
 
 	_cut_btn = _op_button("Cut",
 		"Knife: click points to cut the faces between them (K). Start on an edge or\n"
@@ -164,7 +164,7 @@ func _ready() -> void:
 		+ "Requires Edge mode with \u22651 edge selected.")
 	_rip_btn.pressed.connect(_on_rip_pressed)
 	grid.add_child(_rip_btn)
-	_register_op(_rip_btn, _cond_edge_any)
+	_register_op(_rip_btn, _cond_edge_any, true)
 
 	_dissolve_btn = _op_button("Dissolve",
 		"Dissolve selected edge(s), merging the two adjacent faces into one.\n"
@@ -230,7 +230,7 @@ func _ready() -> void:
 		+ "Requires Edge mode with \u22651 edge selected.")
 	_arch_btn.pressed.connect(_on_arch_pressed)
 	grid.add_child(_arch_btn)
-	_register_op(_arch_btn, _cond_edge_any)
+	_register_op(_arch_btn, _cond_edge_any, true)
 	_bevel_steps_spin = _add_spin_box(grid, "Bevel steps:", 1, 32, 1,
 			"Quads across each bevelled edge. The wheel changes it in the preview.")
 	_bevel_roundness_spin = _add_spin_box(grid, "Bevel roundness:", 0, 1, 0.1,
@@ -440,6 +440,8 @@ func _cond_edge_bridge() -> bool:
 # ---------------------------------------------------------------------------
 
 func _on_extrude_edge_pressed() -> void:
+	if _spread(_on_extrude_edge_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
@@ -463,13 +465,15 @@ func _on_extrude_edge_pressed() -> void:
 	preview.apply_fn    = func(p: float) -> void:
 		last_new_edges.clear()
 		var result: Array[int] = EdgeExtrudeOperation.apply(
-				_target.go_build_mesh, edges_to_extrude, p)
+				target_ref.go_build_mesh, edges_to_extrude, p)
 		last_new_edges.assign(result)
 	preview.post_commit_fn = _make_select_edges_fn(target_ref, last_new_edges)
-	_plugin.call("begin_param_preview", preview)
+	_begin_preview(preview)
 
 
 func _on_bevel_pressed() -> void:
+	if _spread(_on_bevel_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
@@ -498,10 +502,12 @@ func _on_bevel_pressed() -> void:
 		spin_box.value += direction * spin_box.step
 	preview.wheel_hint  = "Wheel: steps   Alt+Wheel: roundness"
 	preview.post_commit_fn = _make_select_edges_fn(node, new_edges)
-	_plugin.call("begin_param_preview", preview)
+	_begin_preview(preview)
 
 
 func _on_arch_pressed() -> void:
+	if _spread(_on_arch_pressed):
+		return
 	if _plugin == null or not _cond_edge_any():
 		return
 	var edges: Array[int] = _target.selection.get_selected_edges()
@@ -530,7 +536,7 @@ func _on_arch_pressed() -> void:
 		spin_box.value += direction * spin_box.step
 	preview.wheel_hint  = "Wheel: steps   Alt+Wheel: offset"
 	preview.post_commit_fn = _make_select_edges_fn(node, arch_edges)
-	_plugin.call("begin_param_preview", preview)
+	_begin_preview(preview)
 
 
 func _on_bridge_pressed() -> void:
@@ -555,6 +561,8 @@ func _on_bridge_pressed() -> void:
 
 
 func _on_bridge_steps_pressed() -> void:
+	if _spread(_on_bridge_steps_pressed):
+		return
 	if _plugin == null or not _cond_edge_bridge():
 		return
 	var node: GoBuildMeshInstance = _target
@@ -580,10 +588,12 @@ func _on_bridge_steps_pressed() -> void:
 		(_bridge_twist_spin if alt else _bridge_steps_spin).value += direction
 	preview.wheel_hint      = "Wheel: steps   Alt+Wheel: twist"
 	preview.post_commit_fn  = _make_select_edges_fn(node, new_edges)
-	_plugin.call("begin_param_preview", preview)
+	_begin_preview(preview)
 
 
 func _on_loop_cut_pressed() -> void:
+	if _spread(_on_loop_cut_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
@@ -603,6 +613,7 @@ func _on_loop_cut_pressed() -> void:
 	var preview := GoBuildParamPreview.new()
 	preview.action_name      = "Loop Cut"
 	preview.param_label      = "Position"
+	preview.is_position      = true
 	preview.param_start      = 0.5
 	preview.param_min        = 0.0
 	preview.param_max        = 1.0
@@ -617,10 +628,12 @@ func _on_loop_cut_pressed() -> void:
 	preview.apply_fn         = func(p: float) -> void:
 		new_edges.assign(LoopCutOperation.apply(node.go_build_mesh, edges_to_cut, p))
 	preview.post_commit_fn   = _make_select_edges_fn(node, new_edges)
-	_plugin.call("begin_param_preview", preview)
+	_begin_preview(preview)
 
 
 func _on_slide_pressed() -> void:
+	if _spread(_on_slide_pressed):
+		return
 	if _plugin == null or not _cond_edge_any():
 		return
 	var node: GoBuildMeshInstance = _target
@@ -644,6 +657,7 @@ func _on_slide_pressed() -> void:
 	var preview := GoBuildParamPreview.new()
 	preview.action_name      = "Slide Edges"
 	preview.param_label      = "Slide"
+	preview.is_position      = true
 	preview.param_min        = -1.0 if goes_left else 0.0
 	preview.param_max        = 1.0 if goes_right else 0.0
 	preview.units_per_pixel  = 1.0 / maxf(span.length(), _SLIDE_MIN_SPAN)
@@ -661,7 +675,7 @@ func _on_slide_pressed() -> void:
 	preview.post_commit_fn   = func() -> void:
 		node.selection.set_selected_edges(slid_edges)
 		node.update_gizmos()
-	_plugin.call("begin_param_preview", preview)
+	_begin_preview(preview)
 
 
 ## How far, and which way, the mouse has to go to slide all the way to the right.  Edges follow
@@ -762,6 +776,8 @@ func _on_soft_edge_pressed() -> void:
 
 
 func _on_rip_pressed() -> void:
+	if _spread(_on_rip_pressed):
+		return
 	if _target == null or _plugin == null:
 		return
 	if _target.selection.get_mode() != SelectionManager.Mode.EDGE:
@@ -809,25 +825,16 @@ func _on_rip_pressed() -> void:
 	preview.apply_fn    = func(p: float) -> void:
 		last_ripped_verts.clear()
 		var result: Array[int] = RipOperation.apply_edge_drag(
-				_target.go_build_mesh, edges_to_rip, direction, p)
+				target_ref.go_build_mesh, edges_to_rip, direction, p)
 		last_ripped_verts.assign(result)
+	var select_ripped: Callable = _make_select_vertices_fn(target_ref, last_ripped_verts)
 	preview.post_commit_fn = func() -> void:
-		if target_ref == null or not is_instance_valid(target_ref):
-			return
-		GoBuildDebug.log("[RipEdge] post_commit_fn: last_ripped=%s" % str(last_ripped_verts))
 		if last_ripped_verts.is_empty():
 			return
-		var ripped_verts: Array[int] = []
-		ripped_verts.assign(last_ripped_verts)
-		var timer: SceneTreeTimer = target_ref.get_tree().create_timer(0.0)
-		timer.timeout.connect(func() -> void:
-			if target_ref == null or not is_instance_valid(target_ref):
-				return
-			target_ref.selection.set_mode(SelectionManager.Mode.VERTEX)
-			target_ref.selection.set_selected_vertices(ripped_verts)
-			target_ref.update_gizmos()
-		)
-	_plugin.call("begin_param_preview", preview)
+		# The first mesh takes the others along, but it may not be one that is ripped.
+		_target.selection.set_mode(SelectionManager.Mode.VERTEX)
+		select_ripped.call()
+	_begin_preview(preview)
 
 
 func _on_dissolve_pressed() -> void:

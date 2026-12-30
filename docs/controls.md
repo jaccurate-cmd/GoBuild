@@ -61,7 +61,7 @@ Switches the active gizmo drawn on the selected mesh. These follow Godot's own e
 | `Shift` + Left-click | Additive select | ✅ |
 | `Ctrl` + Left-click | Toggle element in/out of selection | ✅ |
 | `Shift` + Left-click (on another mesh) | Edit that mesh too; a plain click or `Escape` ends it | ✅ |
-| `2`, `3` or `4` with several meshes selected | Edit all of them together. Tools without a preview then change each mesh with a selection | ✅ |
+| `2`, `3` or `4` with several meshes selected | Edit all of them together. Most tools then change each mesh with a selection | ✅ |
 | Left-drag (on the mesh) | Select what the cursor passes over; `Shift` adds, `Ctrl` deselects | ✅ |
 | Left-drag (empty space), `Alt` + left-drag (anywhere) | Box / rubber-band select | ✅ |
 | `Alt+Shift` / `Alt+Ctrl` + left-drag | Lasso: draw around elements to add them / deselect them | ✅ |

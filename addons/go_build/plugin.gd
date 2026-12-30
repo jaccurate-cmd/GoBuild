@@ -1667,32 +1667,25 @@ func cancel_line_tool() -> void:
 
 
 ## Enter parameter-preview mode for the given operation.
-## Called from [GoBuildPanel] via [code]_plugin.call("begin_param_preview", preview)[/code].
-## Takes a mesh snapshot, optionally scales sensitivity by gizmo scale, creates
-## a [GoBuildDragOperation] from the legacy [GoBuildParamPreview], and passes it
-## to the [GoBuildDragController].
-func begin_param_preview(preview: GoBuildParamPreview) -> void:
+## Called from [GoBuildPanel] via [code]_plugin.call("begin_param_preview", previews)[/code].
+## Optionally scales sensitivity by gizmo scale, creates a [GoBuildDragOperation] from
+## [param previews], one for each mesh to change, and passes it to the [GoBuildDragController].
+## What does not depend on the mesh, such as the wheel, goes by the first.
+func begin_param_preview(previews: Array[GoBuildParamPreview]) -> void:
 	if _input_controller == null or _edited_node == null or _gizmo_plugin == null:
 		return
-	preview.node     = _edited_node
-	preview.snapshot = _edited_node.begin_edit()
+	var preview: GoBuildParamPreview = previews[0]
 	if preview.scale_by_gizmo:
 		var s: float = _gizmo_plugin.compute_drag_scale(_edited_node)
 		preview.units_per_pixel *= s
 
 	var op := GoBuildDragOperation.new()
-	op.node = _edited_node
-	op.snapshot = preview.snapshot
-	op.apply_fn = preview.apply_fn
-	op.finish_fn = preview.finish_fn
-	op.action_name = preview.action_name
+	op.take_previews(previews)
 	op.overlay_label = preview.param_label
 	op.delta_mode = GoBuildDragOperation.DeltaMode.PARAM_LINEAR if not preview.radial \
 			else GoBuildDragOperation.DeltaMode.PARAM_RADIAL
 	op.param = preview.param_start
 	op.param_start = preview.param_start
-	op.param_min = preview.param_min
-	op.param_max = preview.param_max
 	op.units_per_pixel = preview.units_per_pixel
 	op.scale_by_gizmo = preview.scale_by_gizmo
 	op.snap_to_start = preview.snap_to_start
@@ -1700,7 +1693,6 @@ func begin_param_preview(preview: GoBuildParamPreview) -> void:
 	op.snap_step = _grid.size() if preview.snap_to_grid else preview.snap_step
 	op.snap_to_grid = preview.snap_to_grid and _grid.is_on
 	op.screen_direction = preview.screen_direction
-	op.post_commit_fn = preview.post_commit_fn
 	op.preview_mode = true
 
 	_drag_controller.begin_with_initial_apply(op)

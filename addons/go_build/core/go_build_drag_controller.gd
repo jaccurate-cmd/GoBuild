@@ -140,6 +140,10 @@ func begin_with_initial_apply(op: GoBuildDragOperation) -> void:
 		else:
 			op.node.bake()
 		op.node.update_gizmos()
+	for partner: GoBuildDragPartner in op.partners:
+		partner.begin(false)
+		partner.apply_param(op.param_start)
+		partner.show()
 
 
 func update(
@@ -249,13 +253,11 @@ func commit() -> void:
 		if not op._gizmo_cumulative_translate.is_zero_approx():
 			moved.emit(op.node.global_basis * op._gizmo_cumulative_translate)
 
-		var fn_valid: bool = op.post_commit_fn.is_valid()
-		GoBuildDebug.log("[DC] commit: calling post_commit_fn valid=%s" % str(fn_valid))
-		if op.post_commit_fn.is_valid():
-			op.post_commit_fn.call()
-
 	_clear_deferred_state()
 	_end()
+	# Only now, because it can switch the mode, and that cancels what is still active.
+	if is_instance_valid(op.node) and op.post_commit_fn.is_valid():
+		op.post_commit_fn.call()
 
 
 func cancel() -> void:
@@ -757,6 +759,8 @@ func _apply_inset() -> void:
 	if _op.delta_mode == GoBuildDragOperation.DeltaMode.INSET:
 		_op.node.go_build_mesh.restore_snapshot(_op.snapshot)
 		_op.apply_fn.call(_op.param)
+		for partner: GoBuildDragPartner in _op.partners:
+			partner.apply_param(_op.param)
 
 
 func _schedule_gizmo_apply(node: GoBuildMeshInstance) -> void:
@@ -864,6 +868,9 @@ func _do_param_apply(node: GoBuildMeshInstance, target: float) -> void:
 	if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
 		node._apply_auto_uv()
 	node.bake_preview()
+	for partner: GoBuildDragPartner in _op.partners:
+		partner.apply_param(target)
+		partner.show(false)
 	if _editor_plugin != null:
 		_editor_plugin.update_overlays()
 
@@ -877,6 +884,8 @@ func _flush_param_apply_sync(node: GoBuildMeshInstance, target_param: float) -> 
 	_op.apply_fn.call(target_param)
 	if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
 		node._apply_auto_uv()
+	for partner: GoBuildDragPartner in _op.partners:
+		partner.apply_param(target_param)
 
 
 # ---------------------------------------------------------------------------

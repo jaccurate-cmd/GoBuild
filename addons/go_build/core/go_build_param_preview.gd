@@ -3,13 +3,14 @@
 ## Created by [GoBuildPanel] when the user presses an operation button that
 ## supports live-parameter adjustment (Bevel, Extrude, Loop Cut, etc.).
 ## Passed to [method plugin.begin_param_preview], which:
-##   1. Fills in [member node] and [member snapshot] from the active edited node.
+##   1. Hands it to a [GoBuildDragOperation], see [method GoBuildDragOperation.take_previews].
 ##   2. Scales [member units_per_pixel] by the gizmo scale factor unless
 ##      [member scale_by_gizmo] is [code]false[/code].
 ##   3. Immediately calls [member apply_fn] with [member param_start] so the
 ##      default result is visible before the user drags.
 ##   4. Passes the object to [SelectionInputController] which drives subsequent
 ##      mouse-motion updates, commit (LMB), and cancel (RMB / Escape).
+## With several meshes edited together, the tool makes one for each of them.
 ##
 ## Mouse-to-parameter mapping:
 ##   [code]param = clamp(param_start
@@ -24,12 +25,8 @@ extends RefCounted
 # Self-preloads — dependency order.
 const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_instance.gd")
 
-## Mesh node being modified.  Filled by [code]plugin.begin_param_preview[/code].
+## Mesh node being modified.
 var node: GoBuildMeshInstance = null
-## Deep snapshot of the mesh taken before the preview started.
-## Filled by [code]plugin.begin_param_preview[/code].
-## Used to restore the mesh on every mouse-motion update and on cancel.
-var snapshot: Dictionary = {}
 
 ## Callable with signature [code](param: float) -> void[/code].
 ## Should apply the operation to [member node]'s mesh using [param param].
@@ -80,6 +77,10 @@ var radial: bool = true
 ## regardless of whether the edge runs horizontally, vertically, or diagonally.
 var screen_direction: Vector2 = Vector2(1.0, 0.0)
 
+## Whether the parameter is a place between two ends, which has to follow the mouse on every
+## mesh, and not a distance.  See [method turn_like].
+var is_position: bool = false
+
 ## Optional callback for a last change to the mesh when the preview is accepted, for one that
 ## would get in the way of the preview.  Called after [member apply_fn], and part of the same
 ## undo step.
@@ -107,3 +108,33 @@ var snap_step: float = 0.0
 ## Whether the parameter is a distance that snaps to the size of the grid, as moves do.
 ## [member snap_step] is not used then.
 var snap_to_grid: bool = false
+
+## Whether the ends have traded places, around [member param_start].
+var _is_turned: bool = false
+
+
+## Trade the ends if this is a position that goes the other way on screen than that of
+## [param first], so that both follow the mouse.
+func turn_like(first: GoBuildParamPreview) -> void:
+	if is_position and screen_direction.dot(first.screen_direction) < 0.0:
+		_is_turned = true
+		var low: float = param_min
+		param_min = 2.0 * param_start - param_max
+		param_max = 2.0 * param_start - low
+
+
+## Call [member apply_fn] with [param param], or the nearest value that this preview allows:
+## another mesh of the same preview can allow more.
+func apply(param: float) -> void:
+	apply_fn.call(_own(param))
+
+
+## Like [method apply], for [member finish_fn].
+func finish(param: float) -> void:
+	if finish_fn.is_valid():
+		finish_fn.call(_own(param))
+
+
+func _own(param: float) -> float:
+	var kept: float = clampf(param, param_min, param_max)
+	return 2.0 * param_start - kept if _is_turned else kept

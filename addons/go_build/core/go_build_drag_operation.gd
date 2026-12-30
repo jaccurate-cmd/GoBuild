@@ -30,6 +30,9 @@ const _MESH_INSTANCE_SCRIPT := preload("res://addons/go_build/core/go_build_mesh
 const _TRANSFORM_HELPERS_SCRIPT := preload(
 		"res://addons/go_build/core/go_build_transform_helpers.gd")
 const _PARTNER_SCRIPT := preload("res://addons/go_build/core/go_build_drag_partner.gd")
+const _PARAM_PREVIEW_SCRIPT := preload("res://addons/go_build/core/go_build_param_preview.gd")
+const _PREVIEW_PARTNER_SCRIPT := preload(
+		"res://addons/go_build/core/go_build_preview_partner.gd")
 
 # Handle-ID range constants — must stay in sync with GoBuildGizmoPlugin.
 const AXIS_HANDLE_OFFSET: int = 1_000_000
@@ -41,7 +44,7 @@ const UNIFORM_SCALE_HANDLE_ID: int = 6_000_000
 
 var node: GoBuildMeshInstance = null
 
-## What moves along on other meshes.  Only for handles that move, rotate or scale.
+## What changes along on other meshes.
 var partners: Array[GoBuildDragPartner] = []
 var snapshot: Dictionary = {}
 var apply_fn: Callable = Callable()
@@ -122,9 +125,35 @@ var press_position: Vector2 = Vector2.INF
 ## Whether Shift chose this operation.  It does not slow the drag until it is pressed again.
 var is_shift_taken: bool = false
 
+## Those of [method take_previews].  Kept here because callables do not keep their object.
+var _previews: Array[GoBuildParamPreview] = []
+
 var _gizmo_cumulative_translate: Vector3 = Vector3.ZERO
 var _gizmo_cumulative_angle: float = 0.0
 var _gizmo_cumulative_scale: float = 1.0
+
+
+## Let one parameter drive [param previews], of which each is for another mesh.  This operation
+## is about the first; the others are [member partners].
+func take_previews(previews: Array[GoBuildParamPreview]) -> void:
+	_previews = previews
+	var first: GoBuildParamPreview = previews[0]
+	node = first.node
+	snapshot = node.begin_edit()
+	action_name = first.action_name
+	apply_fn = first.apply
+	finish_fn = first.finish
+	param_min = first.param_min
+	param_max = first.param_max
+	for preview: GoBuildParamPreview in previews.slice(1):
+		preview.turn_like(first)
+		partners.append(GoBuildPreviewPartner.new(preview))
+		param_min = minf(param_min, preview.param_min)
+		param_max = maxf(param_max, preview.param_max)
+	post_commit_fn = func() -> void:
+		for preview: GoBuildParamPreview in previews:
+			if preview.post_commit_fn.is_valid():
+				preview.post_commit_fn.call()
 
 
 ## Return a default undo/redo action name for [param handle_id].

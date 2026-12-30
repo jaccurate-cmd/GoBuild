@@ -19,6 +19,7 @@ const _ALIGN_SCRIPT := preload("res://addons/go_build/core/go_build_align.gd")
 const _DELETE_SCRIPT := preload("res://addons/go_build/mesh/operations/delete_operation.gd")
 const _FACE_DRAWER_SCRIPT := preload("res://addons/go_build/core/go_build_face_drawer.gd")
 const _PANEL_SCRIPT := preload("res://addons/go_build/core/go_build_panel.gd")
+const _PREVIEW_SCRIPT := preload("res://addons/go_build/core/go_build_param_preview.gd")
 const _NEAR := Vector3.ONE * 1e-3
 
 var _viewport: SubViewport
@@ -279,7 +280,7 @@ func test_buttons_and_selection_tools_count_all_meshes() -> void:
 	_select_tops(false)
 	drawer.refresh_buttons()
 	assert_bool(drawer._flip_btn.disabled).is_false()
-	assert_bool(drawer._inset_btn.disabled).is_true()
+	assert_bool(drawer._inset_btn.disabled).is_false()
 	assert_object(drawer._target).is_same(_leader)
 	panel.trigger_grow()
 	assert_int(_partner.selection.get_selected_faces().size()).is_equal(5)
@@ -311,6 +312,95 @@ func test_lining_up_goes_by_the_furthest_of_all_meshes() -> void:
 	GoBuildAlign.line_up(_leader, Vector3.UP, undo)
 	assert_float(_leader.go_build_mesh.compute_aabb().end.y).is_equal_approx(3.0, 1e-4)
 	assert_float(_partner.go_build_mesh.compute_aabb().end.y).is_equal_approx(1.0, 1e-4)
+
+
+# ---------------------------------------------------------------------------
+# Previews
+# ---------------------------------------------------------------------------
+
+func _inset_previews() -> Array[GoBuildParamPreview]:
+	_select_tops()
+	var drawer: GoBuildFaceDrawer = auto_free(GoBuildFaceDrawer.new())
+	add_child(drawer)
+	var previews: Array[GoBuildParamPreview] = []
+	for node: GoBuildMeshInstance in [_leader, _partner]:
+		drawer.set_target(node)
+		previews.append(drawer.prepare_inset())
+	return previews
+
+
+func test_one_parameter_drives_the_previews_of_all_meshes() -> void:
+	var previews: Array[GoBuildParamPreview] = _inset_previews()
+	# The partner is half as deep.
+	assert_float(previews[0].param_max).is_greater(previews[1].param_max)
+	var committed: Array[Node] = []
+	var controller := GoBuildDragController.new()
+	for preview: GoBuildParamPreview in previews:
+		preview.post_commit_fn = func() -> void:
+				# A switch of mode cancels what is active.
+				assert_bool(controller.is_active()).is_false()
+				committed.append(preview.node)
+	var op := GoBuildDragOperation.new()
+	op.delta_mode = GoBuildDragOperation.DeltaMode.PARAM_LINEAR
+	op.preview_mode = true
+	op.take_previews(previews)
+	op.param_start = 0.1
+	assert_float(op.param_max).is_equal(previews[0].param_max)
+	controller.begin_with_initial_apply(op)
+	assert_array(_face_counts()).contains_exactly([10, 10])
+	assert_bool(_partner.is_previewing()).is_true()
+	# As wide as the leader allows, which is too wide for the partner.
+	controller.set_param(op.param_max)
+	controller.refresh_param()
+	assert_array(_face_counts()).contains_exactly([10, 10])
+	controller.commit()
+	assert_array(_face_counts()).contains_exactly([10, 10])
+	assert_array(committed).contains_exactly([_leader, _partner])
+	assert_bool(_leader.is_previewing() or _partner.is_previewing()).is_false()
+
+
+func test_cancelling_a_preview_restores_all_meshes() -> void:
+	var before: Dictionary = _partner.go_build_mesh.take_snapshot()
+	var op := GoBuildDragOperation.new()
+	op.delta_mode = GoBuildDragOperation.DeltaMode.PARAM_LINEAR
+	op.preview_mode = true
+	op.take_previews(_inset_previews())
+	op.param_start = 0.1
+	var controller := GoBuildDragController.new()
+	controller.begin_with_initial_apply(op)
+	controller.cancel()
+	assert_array(_face_counts()).contains_exactly([6, 6])
+	assert_array(_partner.go_build_mesh.vertices).contains_exactly(before["vertices"])
+	assert_bool(_partner.is_previewing()).is_false()
+
+
+func test_a_preview_keeps_to_its_own_range() -> void:
+	var preview := GoBuildParamPreview.new()
+	var got: Array[float] = []
+	preview.param_max = 1.0
+	preview.apply_fn = func(param: float) -> void: got.append(param)
+	preview.finish_fn = preview.apply_fn
+	preview.apply(3.0)
+	preview.finish(-1.0)
+	assert_array(got).contains_exactly([1.0, 0.0])
+
+
+func test_a_position_follows_the_mouse_where_it_goes_the_other_way() -> void:
+	var first := GoBuildParamPreview.new()
+	var other := GoBuildParamPreview.new()
+	var got: Array[float] = []
+	other.apply_fn = func(param: float) -> void: got.append(param)
+	other.screen_direction = Vector2.LEFT
+	other.param_min = -1.0
+	other.param_max = 0.0
+	other.turn_like(first)
+	other.apply(-0.25)
+	other.is_position = true
+	other.turn_like(first)
+	assert_float(other.param_max).is_equal(1.0)
+	other.apply(0.25)
+	other.apply(-0.5)
+	assert_array(got).contains_exactly([-0.25, -0.25, 0.0])
 
 
 # ---------------------------------------------------------------------------

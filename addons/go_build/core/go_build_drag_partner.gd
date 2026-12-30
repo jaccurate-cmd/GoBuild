@@ -94,13 +94,20 @@ func apply(change: Transform3D) -> void:
 		node.go_build_mesh.vertices[index] = to_mesh * _starts[index]
 
 
-func show() -> void:
+## Change the mesh by the parameter of a preview.  Only [GoBuildPreviewPartner] has one.
+func apply_param(_param: float) -> void:
+	pass
+
+
+## With [param redraws_selection], what is selected is drawn where it is now.
+func show(redraws_selection: bool = true) -> void:
 	if not is_instance_valid(node):
 		return
 	if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
 		node._apply_auto_uv()
 	node.bake_preview()
-	node.update_gizmos()
+	if redraws_selection:
+		node.update_gizmos()
 
 
 func finish() -> void:
