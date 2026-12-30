@@ -244,8 +244,11 @@ func _on_cancel_pressed() -> void:
 
 
 func _on_merge_pressed() -> void:
-	if _plugin != null and _selected_nodes().size() > 1:
-		_select([GoBuildObjectTools.merge(_selected_nodes(), _plugin.get_undo_redo())])
+	if _plugin == null or _selected_nodes().size() < 2:
+		return
+	var nodes: Array[GoBuildMeshInstance] = _selected_nodes()
+	_confirm_merge(nodes, GoBuildObjectTools.node_to_keep(nodes), func() -> void:
+			_select([GoBuildObjectTools.merge(nodes, _plugin.get_undo_redo())]))
 
 
 func _on_separate_pressed() -> void:

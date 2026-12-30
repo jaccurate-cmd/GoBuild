@@ -10,10 +10,14 @@ const _OBJECT_TOOLS_SCRIPT  := preload("res://addons/go_build/core/go_build_obje
 const _MERGE_SCRIPT  := preload(
 		"res://addons/go_build/mesh/operations/merge_meshes_operation.gd")
 const _BRIDGE_SCRIPT := preload("res://addons/go_build/mesh/operations/bridge_operation.gd")
+const _WELD_SCRIPT   := preload("res://addons/go_build/mesh/operations/weld_operation.gd")
 const _SNAP_SCRIPT   := preload(
 		"res://addons/go_build/mesh/operations/edge_merge_operation.gd")
 const _CORNER_SCRIPT := preload(
 		"res://addons/go_build/mesh/operations/snap_corner_operation.gd")
+
+## How far apart edges can be to count as lying on each other.
+const _TOUCHING: float = 1e-4
 
 ## The one that stays if they become one node, see [method GoBuildObjectTools.node_to_keep].
 var base: GoBuildMeshInstance
@@ -42,6 +46,48 @@ static func find(leader: GoBuildMeshInstance, count: Callable) -> Array[GoBuildM
 	if found.size() != 2:
 		found.clear()
 	return found
+
+
+## The two meshes whose selected edges are to be merged: those with one each, or with some that
+## lie on each other.  None if edges are selected on more meshes, or on one.
+static func find_to_merge(leader: GoBuildMeshInstance) -> Array[GoBuildMeshInstance]:
+	var found: Array[GoBuildMeshInstance] = []
+	found.assign(leader.partners.all().filter(func(node: GoBuildMeshInstance) -> bool:
+			return count_edges(node) > 0))
+	if found.size() != 2 or not (found.all(func(node: GoBuildMeshInstance) -> bool:
+			return count_edges(node) == 1) or _touch(found[0], found[1])):
+		found.clear()
+	return found
+
+
+## Whether a selected open edge of one lies on one of the other.
+static func _touch(first: GoBuildMeshInstance, second: GoBuildMeshInstance) -> bool:
+	var ends: PackedVector3Array = _open_ends(first, first)
+	var from: int = ends.size()
+	ends.append_array(_open_ends(second, first))
+	var points: Array[Vector3] = []
+	points.assign(ends)
+	var spots: Array[int] = WeldOperation.group_by_distance(points, _TOUCHING)
+	var places: Dictionary = {}
+	for i: int in range(0, spots.size(), 2):
+		var place := Vector2i(mini(spots[i], spots[i + 1]), maxi(spots[i], spots[i + 1]))
+		if i < from:
+			places[place] = true
+		elif places.has(place):
+			return true
+	return false
+
+
+## The two ends of each selected open edge of [param node], in the mesh space of [param to].
+static func _open_ends(
+		node: GoBuildMeshInstance, to: GoBuildMeshInstance) -> PackedVector3Array:
+	var ends := PackedVector3Array()
+	for ei: int in node.selection.get_selected_edges():
+		var edge: GoBuildEdge = node.go_build_mesh.edges[ei]
+		if edge.is_boundary():
+			ends.append(node.go_build_mesh.vertices[edge.vertex_a])
+			ends.append(node.go_build_mesh.vertices[edge.vertex_b])
+	return GoBuildObjectTools.placement(node, to) * ends
 
 
 ## For [method find]: how many edges are selected.
@@ -74,6 +120,42 @@ func bridge(
 		joined: GoBuildMesh, steps: int = 1, curve: float = 0.0, twist: int = 0) -> Array[int]:
 	var ends: Array[int] = _add_to(joined)
 	return BridgeOperation.apply(joined, ends, steps, curve, twist)
+
+
+## Whether [method merge] can join the selected edges: only open ones can take another face.
+func can_merge() -> bool:
+	return edges.all(func(ei: int) -> bool: return mesh.edges[ei].is_boundary())
+
+
+## Join the selected edges in [param joined], which is as for [method bridge].  Two meet halfway;
+## of more, those that lie on each other are joined.  Returns the selected edges as they are then.
+func merge(joined: GoBuildMesh) -> Array[int]:
+	var picked: Array[int] = _add_to(joined)
+	var places: Array[PackedVector3Array] = []
+	for ei: int in picked:
+		var edge: GoBuildEdge = joined.edges[ei]
+		places.append([joined.vertices[edge.vertex_a], joined.vertices[edge.vertex_b]])
+	if picked.size() == 2:
+		var ends: Vector2i = EdgeMergeOperation.paired_ends(
+				joined, joined.edges[picked[0]], joined.edges[picked[1]])
+		places = [PackedVector3Array([
+				(places[0][0] + joined.vertices[ends.x]) * 0.5,
+				(places[0][1] + joined.vertices[ends.y]) * 0.5])]
+	EdgeMergeOperation.merge_edges(joined, picked)
+	return _edges_at(joined, places)
+
+
+static func _edges_at(joined: GoBuildMesh, places: Array[PackedVector3Array]) -> Array[int]:
+	var found: Array[int] = []
+	for ei: int in joined.edges.size():
+		var a: Vector3 = joined.vertices[joined.edges[ei].vertex_a]
+		var b: Vector3 = joined.vertices[joined.edges[ei].vertex_b]
+		for ends: PackedVector3Array in places:
+			if maxf(a.distance_to(ends[0]), b.distance_to(ends[1])) < _TOUCHING * 2.0 \
+					or maxf(a.distance_to(ends[1]), b.distance_to(ends[0])) < _TOUCHING * 2.0:
+				found.append(ei)
+				break
+	return found
 
 
 ## Where vertices go so that the selected edge of the other mesh lies on that of

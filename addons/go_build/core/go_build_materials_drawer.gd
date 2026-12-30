@@ -212,10 +212,11 @@ func _on_delete_palette_pressed() -> void:
 	if path.is_empty():
 		return
 	var delete_fn := func() -> void: _delete_palette_at(path)
-	_show_confirm_dialog_async(
+	_confirm(
 			"Delete palette '%s'?" % pal.palette_name,
 			"This removes the .tres file from disk. Materials already applied "
 			+ "to meshes are unaffected.",
+			"Delete",
 			delete_fn,
 	)
 
@@ -543,22 +544,6 @@ func _show_name_dialog_async(title: String, default_text: String, on_confirmed: 
 		dialog.queue_free()
 		if not name.is_empty():
 			on_confirmed.call(name)
-	var on_cancel_fn := func() -> void:
-		dialog.queue_free()
-	dialog.confirmed.connect(on_confirm_fn)
-	dialog.canceled.connect(on_cancel_fn)
-
-
-func _show_confirm_dialog_async(title: String, message: String, on_confirmed: Callable) -> void:
-	var dialog := ConfirmationDialog.new()
-	dialog.title = title
-	dialog.dialog_text = message
-	dialog.ok_button_text = "Delete"
-	dialog.cancel_button_text = "Cancel"
-	EditorInterface.popup_dialog_centered(dialog)
-	var on_confirm_fn := func() -> void:
-		dialog.queue_free()
-		on_confirmed.call()
 	var on_cancel_fn := func() -> void:
 		dialog.queue_free()
 	dialog.confirmed.connect(on_confirm_fn)

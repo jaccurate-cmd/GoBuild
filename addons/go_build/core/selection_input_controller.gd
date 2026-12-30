@@ -1727,8 +1727,9 @@ func _show_context_menu(edited_node: GoBuildMeshInstance, at: Vector2) -> bool:
 				popup.add_item("Rip  (V)", 26)
 				popup.add_item("Dissolve  (Backspace)", 27)
 				popup.add_item("Collapse  (Shift+O)", 82)
-				if sel.get_selected_edges().size() >= 2:
+				if edited_node.partners.count_selected() >= 2:
 					popup.add_item("Merge Edges  (M)", 28)
+				if sel.get_selected_edges().size() >= 2:
 					popup.add_item("Connect  (C)", 81)
 				if edited_node.partners.count_selected() == 2:
 					popup.add_item("Snap First to Second  (I)", 79)

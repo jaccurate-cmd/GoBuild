@@ -186,10 +186,11 @@ func _ready() -> void:
 		+ "to the midpoint between them, and welded, closing the seam without\n"
 		+ "adding geometry. With more than two selected, every pair that touches\n"
 		+ "(yellow) is joined. Requires Edge mode with \u22652 edges selected;\n"
-		+ "two edges of the same face cannot be merged.")
+		+ "two edges of the same face cannot be merged.\n"
+		+ "Edges of two meshes are merged too, which makes them one node.")
 	_merge_btn.pressed.connect(_on_merge_pressed)
 	grid.add_child(_merge_btn)
-	_register_op(_merge_btn, _cond_edge_several, true)
+	_register_op(_merge_btn, _cond_edge_merge, true)
 
 	_snap_btn = _op_button("Snap",
 		"Move the edge you selected first exactly onto the one you selected second (I).\n"
@@ -463,6 +464,10 @@ func _cond_edge_two() -> bool:
 	return _cond_edge_several() and _target.selection.get_selected_edges().size() == 2
 
 
+func _cond_edge_merge() -> bool:
+	return _cond_edge_several() or _cond_edge_snap()
+
+
 func _cond_edge_snap() -> bool:
 	return _cond_edge_two() or not _pair(GoBuildMeshPair.count_edges).is_empty()
 
@@ -596,7 +601,8 @@ func _on_bridge_pressed() -> void:
 	if not nodes.is_empty():
 		var pair: GoBuildMeshPair = _bridgeable(nodes)
 		if pair != null:
-			_bridge_pair(pair, "Bridge Edge Loops", 1, 0.0, 0)
+			_confirm_merge(nodes, pair.base, func() -> void:
+					_bridge_pair(pair, "Bridge Edge Loops", 1, 0.0, 0))
 		return
 	if _spread(_on_bridge_pressed):
 		return
@@ -631,11 +637,17 @@ func _bridgeable(nodes: Array[GoBuildMeshInstance]) -> GoBuildMeshPair:
 ## Bridge from one mesh to the other, which makes them one node.
 func _bridge_pair(
 		pair: GoBuildMeshPair, title: String, steps: int, curve: float, twist: int) -> void:
+	_unite(pair, title, func(mesh: GoBuildMesh) -> Array[int]:
+			return pair.bridge(mesh, steps, curve, twist))
+
+
+## Make [param pair] one node.  [param join] changes its mesh and returns the edges to select.
+func _unite(pair: GoBuildMeshPair, title: String, join: Callable) -> void:
 	var leader: GoBuildMeshInstance = _target
 	var new_edges: Array[int] = []
 	GoBuildObjectTools.replace(title, [pair.base, pair.other], pair.base,
 			_plugin.get_undo_redo(), func(mesh: GoBuildMesh) -> void:
-				new_edges.assign(pair.bridge(mesh, steps, curve, twist)))
+				new_edges.assign(join.call(mesh)))
 	if leader == pair.other:
 		# It was below the other in the scene and is gone, so go on with that one.
 		EditorInterface.get_selection().add_node(pair.base)
@@ -705,7 +717,9 @@ func _preview_bridge_between(nodes: Array[GoBuildMeshInstance]) -> void:
 	emptied.apply_fn = func(_curve: float) -> void:
 		pair.other.go_build_mesh.faces = []
 		pair.other.go_build_mesh.rebuild_edges()
-	_plugin.call("begin_param_preview", [preview, emptied] as Array[GoBuildParamPreview])
+	_confirm_merge(nodes, pair.base, func() -> void:
+			_plugin.call("begin_param_preview",
+					[preview, emptied] as Array[GoBuildParamPreview]))
 
 
 func _on_loop_cut_pressed() -> void:
@@ -972,6 +986,11 @@ func _on_dissolve_pressed() -> void:
 
 
 func _on_merge_pressed() -> void:
+	if _joint == null and _plugin != null and _target != null:
+		var nodes: Array[GoBuildMeshInstance] = GoBuildMeshPair.find_to_merge(_target)
+		if not nodes.is_empty():
+			_merge_pair(nodes)
+			return
 	if _spread(_on_merge_pressed):
 		return
 	if _target == null or _plugin == null:
@@ -989,6 +1008,16 @@ func _on_merge_pressed() -> void:
 					push_warning("GoBuild: nothing merged. Two edges of the same face would "
 							+ "collapse it, and of more than two edges only those that "
 							+ "touch are joined"))
+
+
+func _merge_pair(nodes: Array[GoBuildMeshInstance]) -> void:
+	var pair := GoBuildMeshPair.new(nodes)
+	if not pair.can_merge():
+		push_warning("GoBuild: nothing merged. Edges of two meshes have to be open")
+		return
+	_confirm_merge(nodes, pair.base, func() -> void:
+			_unite(pair, "Merge Edges", func(mesh: GoBuildMesh) -> Array[int]:
+					return pair.merge(mesh)))
 
 
 func _on_merge_line_pressed() -> void:

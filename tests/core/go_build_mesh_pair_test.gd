@@ -7,6 +7,7 @@ const _CUBE_SCRIPT := preload("res://addons/go_build/mesh/generators/cube_genera
 const _PLANE_SCRIPT := preload("res://addons/go_build/mesh/generators/plane_generator.gd")
 const _DELETE_SCRIPT := preload("res://addons/go_build/mesh/operations/delete_operation.gd")
 const _PAIR_SCRIPT := preload("res://addons/go_build/core/go_build_mesh_pair.gd")
+const _DRAWER_SCRIPT := preload("res://addons/go_build/core/go_build_drawer.gd")
 const _TOOLS_SCRIPT := preload("res://addons/go_build/core/go_build_object_tools.gd")
 const _OP := preload("res://addons/go_build/core/go_build_drag_operation.gd")
 const _CONTROLLER_SCRIPT := preload("res://addons/go_build/core/go_build_drag_controller.gd")
@@ -195,3 +196,50 @@ func test_preview_with_a_commit_function_is_undone_before_that_runs() -> void:
 	assert_float(_first.go_build_mesh.vertices[0].y).is_equal(0.5)
 	controller.commit()
 	assert_array(got).contains_exactly([0.5])
+
+
+func test_merge_joins_one_edge_of_each_halfway() -> void:
+	_add_sheets(Transform3D(Basis(), Vector3(3, 1, 0)))
+	var nodes := GoBuildMeshPair.find_to_merge(_first)
+	assert_array(nodes).contains_exactly([_first, _second])
+	var pair := GoBuildMeshPair.new(nodes)
+	assert_bool(pair.can_merge()).is_true()
+	var mesh: GoBuildMesh = _first.go_build_mesh.copy()
+	var merged: Array[int] = pair.merge(mesh)
+	assert_int(merged.size()).is_equal(1)
+	assert_int(mesh.edges[merged[0]].face_indices.size()).is_equal(2)
+	assert_int(mesh.vertices.size()).is_equal(6)
+	assert_vector((mesh.vertices[mesh.edges[merged[0]].vertex_a]
+			+ mesh.vertices[mesh.edges[merged[0]].vertex_b]) * 0.5) \
+			.is_equal_approx(Vector3(1.5, 0.5, 0), Vector3.ONE * 1e-4)
+
+
+func test_merge_closes_openings_that_lie_on_each_other() -> void:
+	_add_open_boxes(Transform3D(Basis(Vector3.UP, PI), Vector3(2, 0, 0)))
+	var pair := GoBuildMeshPair.new(GoBuildMeshPair.find_to_merge(_first))
+	var mesh: GoBuildMesh = _first.go_build_mesh.copy()
+	assert_int(pair.merge(mesh).size()).is_equal(4)
+	assert_array(_open_edges(mesh)).is_empty()
+	assert_int(mesh.faces.size()).is_equal(10)
+	assert_float(_volume(mesh)).is_equal_approx(6.0 * 16.0, 0.01)
+
+
+func test_merge_leaves_meshes_apart_that_do_not_touch_or_are_closed() -> void:
+	_add_open_boxes(Transform3D(Basis(), Vector3(6, 0, 0)))
+	assert_array(GoBuildMeshPair.find_to_merge(_first)).is_empty()
+	for node: GoBuildMeshInstance in [_first, _second]:
+		for ei: int in node.go_build_mesh.edges.size():
+			if not node.go_build_mesh.edges[ei].is_boundary():
+				node.selection.set_selected_edges([ei] as Array[int])
+	var pair := GoBuildMeshPair.new(GoBuildMeshPair.find_to_merge(_first))
+	assert_bool(pair.can_merge()).is_false()
+
+
+func test_question_names_what_goes_and_what_stays() -> void:
+	_add_sheets(Transform3D.IDENTITY)
+	_first.name = "Wall"
+	_second.name = "Floor"
+	assert_str(GoBuildDrawer.merge_question([_first, _second], _first)) \
+			.starts_with("Merge \"Floor\" into \"Wall\"?")
+	assert_str(GoBuildDrawer.merge_question([_first, _second, _second], _first)) \
+			.starts_with("Merge 2 meshes into \"Wall\"?")

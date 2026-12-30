@@ -230,6 +230,37 @@ func _first_mesh_where(condition: Callable) -> GoBuildMeshInstance:
 	return found
 
 
+## Ask before going on with [param on_confirmed].
+static func _confirm(
+		title: String, message: String, ok_text: String, on_confirmed: Callable) -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = title
+	dialog.dialog_text = message
+	dialog.ok_button_text = ok_text
+	dialog.confirmed.connect(on_confirmed)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	EditorInterface.popup_dialog_centered(dialog)
+
+
+## Ask before [param nodes] become the one node [param kept].
+static func _confirm_merge(
+		nodes: Array[GoBuildMeshInstance], kept: GoBuildMeshInstance,
+		on_confirmed: Callable) -> void:
+	_confirm("Merge Meshes", merge_question(nodes, kept), "Merge", on_confirmed)
+
+
+static func merge_question(
+		nodes: Array[GoBuildMeshInstance], kept: GoBuildMeshInstance) -> String:
+	var names := PackedStringArray()
+	for node: GoBuildMeshInstance in nodes:
+		if node != kept:
+			names.append("\"%s\"" % node.name)
+	var gone: String = names[0] if names.size() == 1 else "%d meshes" % names.size()
+	return ("Merge %s into \"%s\"?\n" % [gone, kept.name]
+			+ "They become one node. Undo brings them back.")
+
+
 ## Lets a tool work on all meshes that are edited together: if there are several, calls
 ## [param tool] with each of them as [member _target], makes one undo step of what it does with
 ## [method _run_op], or one preview with [method _begin_preview], and returns

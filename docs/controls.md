@@ -117,10 +117,10 @@ needing to click a panel button.
 | Key | Context | Action | Status |
 |---|---|---|---|
 | `Delete` or `X` | Any sub-element mode | Delete selected elements | ✅ |
-| `F` | Edge mode | Bridge two lines or loops of open edges, or fill a single loop. Lines on two meshes make them one node | ✅ |
+| `F` | Edge mode | Bridge two lines or loops of open edges, or fill a single loop. Lines on two meshes make them one node; it asks first | ✅ |
 | `Alt+B` | Edge mode | Bridge in steps along a curve. Drag curve, wheel steps, `Alt`+wheel twist | ✅ |
 | `M` | Vertex mode | Merge vertices | ✅ |
-| `M` | Edge mode | Merge the two selected edges, or every touching pair of more | ✅ |
+| `M` | Edge mode | Merge the two selected edges, or every touching pair of more. Edges of two meshes make them one node; it asks first | ✅ |
 | `I` | Edge mode | Snap the edge selected first onto the one selected second, without joining them; also between two meshes | ✅ |
 | `Alt+L` | Edge mode | Extend or shorten two open edges until they meet in a corner, and join them | ✅ |
 | `B` | Vertex / Edge mode | Bevel the selected corners or edges | ✅ |
@@ -175,7 +175,7 @@ needing to click a panel button.
 | `Shift` + arrows, `Alt+Shift` + arrows | Object | Move / rotate a copy | ✅ |
 | `Shift+L` / `Shift+I` | Object | Flip sideways / upside down, as seen in the view | ✅ |
 | `Shift+O` | Object | Select the meshes built alike | ✅ |
-| `M` | Object, several meshes | Merge them | ✅ |
+| `M` | Object, several meshes | Merge them; it asks first | ✅ |
 | `End` | Object | Center the origin | ✅ |
 | `Alt+G` / `/` | Any | Snap / lengths on and off | ✅ |
 | `F` / `G` | Clip and Mirror tools | Turn the plane around the line | ✅ |
