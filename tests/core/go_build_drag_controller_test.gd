@@ -338,3 +338,31 @@ func test_drag_op_default_cumulative_angle() -> void:
 func test_drag_op_default_cumulative_scale() -> void:
 	var op := _make_op()
 	assert_float(op._gizmo_cumulative_scale).is_equal_approx(1.0, 0.001)
+
+
+# ---------------------------------------------------------------------------
+# Updating the mesh
+# ---------------------------------------------------------------------------
+
+func test_mesh_is_only_made_again_when_the_parameter_changed() -> void:
+	var node: GoBuildMeshInstance = auto_free(GoBuildMeshInstance.new())
+	node.go_build_mesh = CubeGenerator.generate(2.0, 2.0, 2.0)
+	var made: Array[float] = []
+	var op := _make_op()
+	op.delta_mode = GoBuildDragOperation.DeltaMode.PARAM_LINEAR
+	op.node = node
+	op.snapshot = node.begin_edit()
+	op.preview_mode = true
+	op.param_start = 1.0
+	op.apply_fn = func(param: float) -> void: made.append(param)
+	var ctrl := _make_ctrl()
+	ctrl.begin_with_initial_apply(op)
+	for param: float in [1.0, 1.0, 1.5, 1.5, 1.0]:
+		ctrl._schedule_param_apply(node, param)
+		ctrl._flush_param_apply_deferred()
+	assert_array(made).is_equal([1.0, 1.5, 1.0] as Array[float])
+	# Such as after the wheel changed another setting.
+	ctrl.refresh_param()
+	assert_int(made.size()).is_equal(4)
+	ctrl.cancel()
+	assert_dict(node.go_build_mesh._rewind_derived).is_empty()

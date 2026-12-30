@@ -73,7 +73,8 @@ static func apply_vertices(
 	if mesh == null or vertex_indices.is_empty():
 		return []
 
-	mesh.rebuild_edges()
+	if mesh.edges.is_empty():
+		mesh.rebuild_edges()
 
 	var sel_verts: Dictionary = {}
 	for vi: int in vertex_indices:
@@ -249,7 +250,8 @@ static func apply_edges(
 	if mesh == null or edge_indices.is_empty():
 		return []
 
-	mesh.rebuild_edges()
+	if mesh.edges.is_empty():
+		mesh.rebuild_edges()
 
 	var verts: Array[int] = []
 	for ei: int in edge_indices:

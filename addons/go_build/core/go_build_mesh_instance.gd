@@ -318,6 +318,8 @@ func is_previewing() -> bool:
 ## reassign [member mesh] properly (with cull overrides and [signal mesh_changed]).
 func end_preview() -> void:
 	_preview_mesh = null
+	if go_build_mesh != null:
+		go_build_mesh.end_rewinding()
 
 
 ## Preview-only bake: repopulates [member _preview_mesh] in-place without

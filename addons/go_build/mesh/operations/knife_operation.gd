@@ -131,7 +131,6 @@ var _is_changed: bool = false
 
 func _init(source: GoBuildMesh) -> void:
 	mesh = GoBuildMesh.new()
-	mesh.keeps_topology = false
 	mesh.restore_snapshot(source.take_snapshot())
 
 

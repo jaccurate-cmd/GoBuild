@@ -242,7 +242,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   Each face corner becomes a directed `GoBuildHalfEdge` (`origin`/`twin`/`next`/
   `prev`/`face`/`edge`) linked into a cyclic face loop, and every edge with only one
   adjacent face gains a synthesised boundary half-edge, so twins are total and holes
-  are walkable. `GoBuildEdge.half_edge` is the entry point from an edge selection.
+  are walkable. `GoBuildHalfEdgeGraph.half_edge_of()` is the entry point from an edge selection.
   New mesh API: `half_edge_between`, `half_edges_of_face`, `outgoing_half_edges`,
   `half_edge_destination`, `face_across_edge`, `is_manifold`, `is_closed`,
   `non_manifold_edges`, `boundary_vertex_loops`. Non-manifold input (an edge used by
@@ -289,6 +289,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   or imported. Auto UV leaves these faces alone; projecting a face again clears it
 
 ### Changed
+- **Previews on large meshes are 2 to 4 times faster**, also with several meshes. While snapping,
+  the mesh is only made again when the value changes. `GoBuildMesh.topology` is now built when it is
+  first used, which makes all other changes to a mesh faster too. `GoBuildEdge.half_edge` is now
+  `GoBuildHalfEdgeGraph.half_edge_of()`, and `GoBuildMesh.keeps_topology` is gone
 - Selected edges and vertices show through walls, the others no longer do: **X-Ray** is now off by
   default. The tint of selected faces never shows through, so both sides of a mesh do not mix
 - **Origin to Sel.** is now **Origin Here** in the General section, next to the pivot buttons, and

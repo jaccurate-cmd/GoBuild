@@ -5,7 +5,7 @@
 ## every adjacency question — what is across this edge, what surrounds this
 ## vertex, where are the holes, is this mesh manifold — is answered here.
 ##
-## The graph is rebuilt wholesale by [method GoBuildMesh.rebuild_edges]; it is
+## [member GoBuildMesh.topology] builds the graph wholesale when it is needed; it is
 ## never mutated incrementally.  Operations change faces and vertices, then let
 ## the rebuild re-derive connectivity.
 ##
@@ -50,6 +50,9 @@ var _vertex_outgoing: Dictionary = {}
 ## Parallel to [member GoBuildMesh.faces]; [code]-1[/code] for degenerate faces.
 var _face_first: Array[int] = []
 
+## Maps edge index → one of its half-edges.  See [method half_edge_of].
+var _edge_first: Array[int] = []
+
 ## Maps directed key [code]"origin_destination"[/code] → half-edge index.
 var _directed_lookup: Dictionary = {}
 
@@ -62,6 +65,7 @@ func clear() -> void:
 	interior_count = 0
 	_vertex_outgoing.clear()
 	_face_first.clear()
+	_edge_first.clear()
 	_directed_lookup.clear()
 
 
@@ -79,6 +83,7 @@ func build(faces: Array[GoBuildFace], edge_lookup: Dictionary, vertex_count: int
 	_match_twins()
 	_build_boundary()
 	_index_vertices(vertex_count)
+	_index_edges(edge_lookup.size())
 
 
 ## Key identifying the undirected edge between two vertices, in either order.
@@ -205,6 +210,16 @@ func _index_vertices(vertex_count: int) -> void:
 		(_vertex_outgoing[origin] as Array).append(hi)
 
 
+## Interior half-edges come first, so they are preferred.
+func _index_edges(edge_count: int) -> void:
+	_edge_first.resize(edge_count)
+	_edge_first.fill(-1)
+	for hi: int in half_edges.size():
+		var ei: int = half_edges[hi].edge
+		if ei != -1 and _edge_first[ei] == -1:
+			_edge_first[ei] = hi
+
+
 ## Record [param ei] as non-manifold, ignoring repeats and unresolved edges.
 func _record_non_manifold(ei: int) -> void:
 	if ei != -1 and not non_manifold_edges.has(ei):
@@ -221,6 +236,12 @@ func get_half_edge(hi: int) -> GoBuildHalfEdge:
 	if hi < 0 or hi >= half_edges.size():
 		return null
 	return half_edges[hi]
+
+
+## Returns one of the two half-edges along edge [param ei] of [member GoBuildMesh.edges], one with
+## a face if there is any, or [code]-1[/code].  This is where to start from a selected edge.
+func half_edge_of(ei: int) -> int:
+	return _edge_first[ei] if ei >= 0 and ei < _edge_first.size() else -1
 
 
 ## Returns the vertex index this half-edge points toward, or [code]-1[/code]

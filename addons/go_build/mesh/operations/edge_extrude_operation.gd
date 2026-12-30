@@ -98,13 +98,9 @@ static func apply(
 	# Re-locate new boundary edges by matching the na/nb pairs.
 	var result: Array[int] = []
 	for pair in new_vert_pairs:
-		var na: int = pair[0]
-		var nb: int = pair[1]
-		for new_ei: int in mesh.edges.size():
-			var e: GoBuildEdge = mesh.edges[new_ei]
-			if e.connects(na, nb) and e.is_boundary():
-				result.append(new_ei)
-				break
+		var new_ei: int = mesh.find_edge(pair[0], pair[1])
+		if new_ei != -1 and mesh.edges[new_ei].is_boundary():
+			result.append(new_ei)
 	return result
 
 

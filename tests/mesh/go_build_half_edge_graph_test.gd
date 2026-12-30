@@ -158,9 +158,12 @@ func test_half_edge_between_returns_minus_one_for_a_missing_edge() -> void:
 
 func test_edge_half_edge_points_at_an_interior_half_edge() -> void:
 	var mesh := CubeGenerator.generate()
-	for edge: GoBuildEdge in mesh.edges:
-		assert_int(edge.half_edge).is_not_equal(-1)
-		assert_bool(mesh.topology.half_edges[edge.half_edge].is_boundary()).is_false()
+	for ei: int in mesh.edges.size():
+		var hi: int = mesh.topology.half_edge_of(ei)
+		assert_int(hi).is_not_equal(-1)
+		assert_int(mesh.topology.edge_of(hi)).is_equal(ei)
+		assert_bool(mesh.topology.half_edges[hi].is_boundary()).is_false()
+	assert_int(mesh.topology.half_edge_of(mesh.edges.size())).is_equal(-1)
 
 
 # ---------------------------------------------------------------------------

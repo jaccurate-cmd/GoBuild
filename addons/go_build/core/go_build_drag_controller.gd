@@ -48,6 +48,9 @@ var _overlay_only: bool = false
 var _apply_scheduled: bool = false
 var _apply_node: GoBuildMeshInstance = null
 var _apply_target_param: float = 0.0
+## The parameter that the mesh was last made with.  With snapping, most mouse movements do not
+## change it, and then there is nothing to do.
+var _shown_param: float = NAN
 var _apply_target_vec: Vector3 = Vector3.ZERO
 
 var _cached_camera: Camera3D = null
@@ -92,6 +95,7 @@ func begin(op: GoBuildDragOperation, overlay_only: bool = false) -> void:
 	_apply_scheduled = false
 	_apply_node = null
 	_apply_target_param = 0.0
+	_shown_param = NAN
 	_apply_target_vec = Vector3.ZERO
 	_cached_camera = null
 	_raw_translate = Vector3.ZERO
@@ -134,6 +138,7 @@ func begin_with_initial_apply(op: GoBuildDragOperation) -> void:
 		if op.apply_fn.is_valid():
 			op.apply_fn.call(op.param_start)
 		op.param = op.param_start
+		_shown_param = op.param
 		if op.preview_mode:
 			op.node.begin_preview()
 			op.node.bake_preview()
@@ -762,7 +767,7 @@ static func _stretch(axis: Vector3, ratio: float) -> Basis:
 ## wide it is.
 func _apply_inset() -> void:
 	if _op.delta_mode == GoBuildDragOperation.DeltaMode.INSET:
-		_op.node.go_build_mesh.restore_snapshot(_op.snapshot)
+		_op.node.go_build_mesh.rewind(_op.snapshot)
 		_op.apply_fn.call(_op.param)
 		for partner: GoBuildDragPartner in _op.partners:
 			partner.apply_param(_op.param)
@@ -782,6 +787,10 @@ func _flush_gizmo_apply_deferred() -> void:
 		return
 	var node: GoBuildMeshInstance = _apply_node
 	_apply_node = null
+	if _op.delta_mode == GoBuildDragOperation.DeltaMode.INSET:
+		if _op.param == _shown_param:
+			return
+		_shown_param = _op.param
 	_apply_inset()
 	if _op.moves_only_pivot:
 		pass
@@ -860,7 +869,7 @@ func _flush_param_apply_deferred() -> void:
 	var node := _apply_node
 	var target := _apply_target_param
 	_apply_node = null
-	if node == null or not is_instance_valid(node) or _op == null:
+	if node == null or not is_instance_valid(node) or _op == null or target == _shown_param:
 		return
 	_do_param_apply(node, target)
 
@@ -868,7 +877,8 @@ func _flush_param_apply_deferred() -> void:
 func _do_param_apply(node: GoBuildMeshInstance, target: float) -> void:
 	if _op == null:
 		return
-	node.go_build_mesh.restore_snapshot(_op.snapshot)
+	_shown_param = target
+	node.go_build_mesh.rewind(_op.snapshot)
 	_op.apply_fn.call(target)
 	if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
 		node._apply_auto_uv()
@@ -885,7 +895,7 @@ func _flush_param_apply_sync(node: GoBuildMeshInstance, target_param: float) -> 
 	_apply_node = null
 	if _op == null:
 		return
-	node.go_build_mesh.restore_snapshot(_op.snapshot)
+	node.go_build_mesh.rewind(_op.snapshot)
 	_op.apply_fn.call(target_param)
 	if node.auto_uv_mode != GoBuildFace.UvMode.NONE:
 		node._apply_auto_uv()

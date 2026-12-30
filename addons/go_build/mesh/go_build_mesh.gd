@@ -20,6 +20,12 @@ const _WELD_SCRIPT := preload("res://addons/go_build/mesh/operations/weld_operat
 const _TRIANGULATE_SCRIPT := preload("res://addons/go_build/mesh/triangulate.gd")
 const _HE_GRAPH_SCRIPT := preload("res://addons/go_build/mesh/go_build_half_edge_graph.gd")
 
+## What [method rebuild_edges] makes, for [method rewind].
+const _DERIVED: Array[StringName] = [
+	&"edges", &"coincident_groups", &"_vertex_to_faces", &"_vertex_to_edges",
+	&"_face_to_edges", &"_edge_lookup", &"_topology",
+]
+
 ## All vertex positions. Faces reference these by index.
 @export var vertices: Array[Vector3] = []
 
@@ -60,17 +66,19 @@ var edges: Array[GoBuildEdge] = []
 ##
 ## [member vertices] and [member GoBuildFace.vertex_indices] are the serialised
 ## authoring form; this graph is what every adjacency question is answered from.
-## Rebuilt alongside [member edges] by [method rebuild_edges].
+## Built when it is first used after [method rebuild_edges], as it takes longer than all else
+## there and few operations need it.  So use it before changing [member faces], not halfway.
 ##
 ## Use it for traversal that the flat edge list cannot express: crossing an edge
 ## to the face opposite ([method GoBuildHalfEdgeGraph.opposite_face]), walking
 ## the fan around a vertex ([method GoBuildHalfEdgeGraph.outgoing_half_edges]),
 ## or walking a hole ([method GoBuildHalfEdgeGraph.boundary_loops]).
-var topology: GoBuildHalfEdgeGraph = GoBuildHalfEdgeGraph.new()
-
-## Turn this off to leave [member topology] empty, which halves the time that
-## [method rebuild_edges] takes.  For working copies that only use the edge list.
-var keeps_topology: bool = true
+var topology: GoBuildHalfEdgeGraph:
+	get:
+		if _topology == null:
+			_topology = GoBuildHalfEdgeGraph.new()
+			_topology.build(faces, _edge_lookup, vertices.size())
+		return _topology
 
 
 ## Coincident-vertex group map.  Parallel to [member vertices] — same size.
@@ -112,6 +120,13 @@ var _face_to_edges: Array = []
 ## Maps [method GoBuildHalfEdgeGraph.edge_key] → edge index.
 ## Provides O(1) lookup for [method find_edge] instead of O(E) scan.
 var _edge_lookup: Dictionary = {}
+
+## [member topology], or null if that is still to be built.
+var _topology: GoBuildHalfEdgeGraph = null
+
+## The snapshot of the last [method rewind], and what was derived from it, by property.
+var _rewind_snapshot: Dictionary = {}
+var _rewind_derived: Dictionary = {}
 
 ## Triangulation of each face as of the last bake, parallel to [member faces].
 ## Position-only updates must reuse it: dragging a vertex can turn a face concave
@@ -238,15 +253,6 @@ func _compute_face_regions() -> Array[int]:
 	if edges.is_empty():
 		return result
 
-	# Build face → adjacent edge indices for fast BFS traversal.
-	var face_edge_map: Array = []
-	face_edge_map.resize(faces.size())
-	for fi in faces.size():
-		face_edge_map[fi] = []
-	for ei in edges.size():
-		for fi in edges[ei].face_indices:
-			face_edge_map[fi].append(ei)
-
 	var next_region: int = 0
 	for start_fi in faces.size():
 		if faces[start_fi].smooth_group == 0:
@@ -260,7 +266,7 @@ func _compute_face_regions() -> Array[int]:
 		while qi < queue.size():
 			var fi: int = queue[qi]
 			qi += 1
-			for ei: int in face_edge_map[fi]:
+			for ei: int in edges_of_face(fi):
 				if edges[ei].is_hard:
 					continue
 				for fi2: int in edges[ei].face_indices:
@@ -538,13 +544,14 @@ func compute_face_area(face: GoBuildFace) -> float:
 ## [member coincident_groups] so the two derived structures stay in sync.
 ## Call this after any operation that adds, removes, or modifies faces.
 func rebuild_edges() -> void:
-	edges.clear()
-	_vertex_to_faces.clear()
-	_vertex_to_edges.clear()
-	_face_to_edges.clear()
-	_edge_lookup.clear()
-	_baked_triangles.clear()
-	_face_bounds.clear()
+	# New ones each time, because [method rewind] keeps those of its snapshot.
+	edges = []
+	_vertex_to_faces = {}
+	_vertex_to_edges = {}
+	_face_to_edges = []
+	_edge_lookup = {}
+	_topology = null
+	_forget_bake()
 
 	# Build a fast lookup for persisted hard edges.
 	var hard_set: Dictionary = {}
@@ -563,7 +570,7 @@ func rebuild_edges() -> void:
 		for i: int in vc:
 			var va: int = ring[i]
 			var vb: int = ring[(i + 1) % vc]
-			(_vertex_to_faces[va] as Array).append(fi)
+			_vertex_to_faces[va].append(fi)
 			var key: int = GoBuildHalfEdgeGraph.edge_key(va, vb)
 			var ei: int = _edge_lookup.get(key, -1)
 			if ei == -1:
@@ -572,41 +579,27 @@ func rebuild_edges() -> void:
 				edge.vertex_a = va
 				edge.vertex_b = vb
 				edge.is_hard = hard_set.has(Vector2i(mini(va, vb), maxi(va, vb)))
+				edge.face_indices.append(fi)
 				edges.append(edge)
 				_edge_lookup[key] = ei
-				(_vertex_to_edges[va] as Array).append(ei)
+				_vertex_to_edges[va].append(ei)
 				if vb != va:
-					(_vertex_to_edges[vb] as Array).append(ei)
-			if not edges[ei].face_indices.has(fi):
-				edges[ei].face_indices.append(fi)
+					_vertex_to_edges[vb].append(ei)
+			else:
+				var sides: Array[int] = edges[ei].face_indices
+				if not sides.has(fi):
+					sides.append(fi)
 			face_edges.append(ei)
 		_face_to_edges[fi] = face_edges
 
-	_rebuild_topology()
 	rebuild_coincident_groups()
 	_sync_vertex_colors()
 
 
-## Rebuild [member topology] from the freshly derived faces and edges, then
-## point every [member GoBuildEdge.half_edge] at one of its two half-edges,
-## preferring the interior one so callers can step straight into a face loop.
-func _rebuild_topology() -> void:
-	if not keeps_topology:
-		topology.clear()
-		return
-	topology.build(faces, _edge_lookup, vertices.size())
-	for edge: GoBuildEdge in edges:
-		edge.half_edge = -1
-	for hi: int in topology.half_edges.size():
-		var he: GoBuildHalfEdge = topology.half_edges[hi]
-		if he.edge == -1 or he.is_boundary():
-			continue
-		if edges[he.edge].half_edge == -1:
-			edges[he.edge].half_edge = hi
-	for hi: int in range(topology.interior_count, topology.half_edges.size()):
-		var he: GoBuildHalfEdge = topology.half_edges[hi]
-		if he.edge != -1 and edges[he.edge].half_edge == -1:
-			edges[he.edge].half_edge = hi
+## Forget what was kept of the last bake, because the faces are others now.
+func _forget_bake() -> void:
+	_baked_triangles.clear()
+	_face_bounds.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -975,7 +968,7 @@ func half_edge_destination(hi: int) -> int:
 func face_across_edge(fi: int, ei: int) -> int:
 	if ei < 0 or ei >= edges.size():
 		return -1
-	var hi: int = edges[ei].half_edge
+	var hi: int = topology.half_edge_of(ei)
 	if hi == -1:
 		return -1
 	if topology.face_of(hi) == fi:
@@ -1291,6 +1284,35 @@ func copy() -> GoBuildMesh:
 ## Deep-copies face objects from the snapshot so subsequent operations cannot
 ## corrupt the snapshot's face references.  Automatically rebuilds the edge list.
 func restore_snapshot(snapshot: Dictionary) -> void:
+	_restore_data(snapshot)
+	rebuild_edges()
+
+
+## Like [method restore_snapshot], for going back to the same [param snapshot] again and again, as
+## previews do: from the second time on, the edges and such are not derived anew.  Call
+## [method end_rewinding] afterwards.
+func rewind(snapshot: Dictionary) -> void:
+	if not is_same(_rewind_snapshot, snapshot):
+		restore_snapshot(snapshot)
+		_rewind_snapshot = snapshot
+		for property: StringName in _DERIVED:
+			_rewind_derived[property] = get(property)
+		_rewind_derived[&"_topology"] = topology   # Built now, so that it is kept as well.
+		return
+	_restore_data(snapshot)
+	for property: StringName in _DERIVED:
+		set(property, _rewind_derived[property])
+	_forget_bake()
+	_sync_vertex_colors()
+
+
+## Free what [method rewind] keeps.
+func end_rewinding() -> void:
+	_rewind_snapshot = {}
+	_rewind_derived = {}
+
+
+func _restore_data(snapshot: Dictionary) -> void:
 	vertices.assign(snapshot["vertices"])
 	var restored_pairs: Array[Vector2i] = []
 	restored_pairs.assign(snapshot.get("hard_edge_pairs", []))
@@ -1309,5 +1331,3 @@ func restore_snapshot(snapshot: Dictionary) -> void:
 			self[cc_name].assign(snapshot[cc_name])
 		else:
 			self[cc_name].clear()
-	rebuild_edges()
-

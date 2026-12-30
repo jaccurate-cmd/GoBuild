@@ -20,7 +20,7 @@ func _init(preview: GoBuildParamPreview) -> void:
 func apply_param(param: float) -> void:
 	_param = param
 	if is_instance_valid(node):
-		node.go_build_mesh.restore_snapshot(_snapshot)
+		node.go_build_mesh.rewind(_snapshot)
 		_preview.apply(param)
 
 

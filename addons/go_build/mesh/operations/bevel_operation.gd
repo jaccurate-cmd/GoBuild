@@ -90,7 +90,7 @@ static func apply(
 		return created
 	var selected: Dictionary = {}   # edge → how far its faces move back per unit of width
 	for ei: int in edge_indices:
-		if ei >= 0 and ei < mesh.edges.size() and mesh.edges[ei].half_edge != -1:
+		if ei >= 0 and ei < mesh.edges.size() and mesh.topology.half_edge_of(ei) != -1:
 			selected[ei] = _setback(mesh, mesh.edges[ei]) if across else 1.0
 	if selected.is_empty():
 		return created
@@ -208,7 +208,7 @@ static func _moved_boundary_edges(
 			ends[mesh.topology.prev_of(fan.corners[i])] = fan.starts[i].index
 	var result: Array[Vector2i] = []
 	for ei: int in selected:
-		var h: int = mesh.edges[ei].half_edge
+		var h: int = mesh.topology.half_edge_of(ei)
 		if mesh.edges[ei].is_boundary():
 			result.append(Vector2i(starts[h], ends[h]))
 	return result
@@ -243,7 +243,7 @@ static func _collect_fans(mesh: GoBuildMesh, selected: Dictionary) -> Array[Fan]
 	var fans: Array[Fan] = []
 	var visited: Dictionary = {}
 	for ei: int in selected:
-		var h: int = mesh.edges[ei].half_edge
+		var h: int = mesh.topology.half_edge_of(ei)
 		for corner: int in [h, graph.next_of(h)]:
 			_collect_fan(mesh, corner, selected, visited, fans)
 	# On an edge whose faces disagree on direction, the second side is a fan of its
@@ -435,7 +435,7 @@ static func _create_arcs(
 
 ## Fill the gap along selected edge [param ei].
 static func _add_strip(mesh: GoBuildMesh, ei: int, segments: int, arcs: Dictionary) -> void:
-	var h: int = mesh.edges[ei].half_edge
+	var h: int = mesh.topology.half_edge_of(ei)
 	var twin: int = mesh.topology.twin_of(h)
 	if not arcs.has(h) or not arcs.has(twin):
 		return   # Boundary edge.
